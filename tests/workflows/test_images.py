@@ -647,6 +647,7 @@ def test_layer_cache_resolve_accepts_oci_index_and_header_trailing_ows_and_cacer
     [
         [{"code": "MANIFEST_UNKNOWN"}],
         [{"code": "NAME_UNKNOWN"}],
+        [{"code": "NOT_FOUND"}],
         [{"code": "NAME_UNKNOWN"}, {"code": "MANIFEST_UNKNOWN"}],
     ],
 )

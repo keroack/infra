@@ -171,7 +171,7 @@ function image_cache_resolve() {
       jq -nc --arg requested "$tag_ref" --arg digest "$digest" '{status: "resolved", requested: $requested, digest: $digest}'
     elif [[ "$http_code" == 404 ]] && jq -se '
         length == 1 and (.[0] | type == "object") and (.[0].errors | type == "array" and length > 0)
-        and all(.[0].errors[]; type == "object" and (.code == "MANIFEST_UNKNOWN" or .code == "NAME_UNKNOWN"))
+        and all(.[0].errors[]; type == "object" and (.code == "MANIFEST_UNKNOWN" or .code == "NAME_UNKNOWN" or .code == "NOT_FOUND"))
       ' "$work/body" > /dev/null 2>&1; then
       printf 'layer-cache: cold miss for %s\n' "$tag_ref" >&2
       jq -nc --arg requested "$tag_ref" '{status: "cold", requested: $requested, digest: null}'

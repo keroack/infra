@@ -502,8 +502,8 @@ organization use their eligible private preparation and direct artifact route.
 - For missing targets (`reused` images skip cache probes and exports), `tools/internal/images/layer-cache.sh`
   reads `DOCKER_CONFIG/config.json` without exposing secret values, runs one native HTTPS `curl` manifest
   GET using an optional CA bundle (`--cacert` / `KEROACK_LAYER_CACHE_CA`), pins `cache-from` to the
-  returned body digest `@sha256:...` (omitting `cache-from` on structured `404` `MANIFEST_UNKNOWN` or
-  `NAME_UNKNOWN` cold misses and failing before solving on any other response), sets `cache-to`
+  returned body digest `@sha256:...` (omitting `cache-from` on structured `404` `MANIFEST_UNKNOWN`,
+  `NAME_UNKNOWN`, or `NOT_FOUND` cold misses and failing before solving on any other response), sets `cache-to`
   `mode=max` to `PREFIX/TARGET:cache-v2-SHA256(TARGET:refs/heads/main)`, and accepts the solve only
   after `--progress=plain` (`PROGRESS_NO_TRUNC=1`) shows terminal `DONE` import completion with no vertex
   errors. Explicit cache sharing across `main` jobs relies on the estate's procedural writer trust

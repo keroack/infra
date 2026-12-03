@@ -2250,7 +2250,7 @@ def test_remote_explicit_layer_cache_is_independent_of_image_policy(
 
 
 @pytest.mark.heavy
-@pytest.mark.parametrize("error_code", ["MANIFEST_UNKNOWN", "NAME_UNKNOWN"])
+@pytest.mark.parametrize("error_code", ["MANIFEST_UNKNOWN", "NAME_UNKNOWN", "NOT_FOUND"])
 def test_remote_explicit_layer_cache_cold_miss_omits_cache_from(
     tmp_path: Path, error_code: str
 ) -> None:
