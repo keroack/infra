@@ -627,7 +627,12 @@ def action_workspace(tmp_path: Path) -> tuple[Path, str]:
 
 def image_adapter_fixture(tmp_path: Path) -> tuple[Path, Path]:
     infra = tmp_path / "infra"
-    for file in (".github/actions/images/build.sh", "tools/internal/images/scoped.sh"):
+    for file in (
+        ".github/actions/images/build.sh",
+        "tools/internal/images/scoped.sh",
+        "tools/internal/lib/lib.sh",
+        "tools/internal/lib/temporary.sh",
+    ):
         destination = infra / file
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPOSITORY_ROOT / file, destination)

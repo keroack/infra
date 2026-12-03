@@ -85,6 +85,7 @@ function ensure_infra_submodule() {
   )
   GIT_TERMINAL_PROMPT=0 git --no-replace-objects "${sub_cfg[@]}" \
     submodule update --init --depth 1 --checkout -- "$infra"
+  trust_git_directory "$(cd -- "$infra" && pwd -P)"
   head="$(git --no-replace-objects --no-optional-locks -C "$infra" rev-parse --verify 'HEAD^{commit}')" ||
     die "Unable to read initialized $infra HEAD."
   [[ "$head" == "$pin" ]] ||
@@ -239,6 +240,14 @@ function main() {
   require_command git
   require_command jq
   require_command sha256sum
+
+  scrub_ambient_git_environment
+  local checkout_root
+  checkout_root="$(pwd -P)"
+  trust_git_directory "$checkout_root"
+  if [[ "$PWD" == /* && "$PWD" != "$checkout_root" ]]; then
+    trust_git_directory "$PWD"
+  fi
 
   check_action_pin
 

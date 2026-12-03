@@ -177,6 +177,16 @@ if [[ -n "${TARGETS:-}" && -n "${TARGETS//[[:space:]]/}" ]]; then
   explicit_targets=true
 fi
 if [[ "$CLIENT" == remote ]]; then
+  if [[ "$estate_job" != true ]]; then
+    # shellcheck source=tools/internal/lib/lib.sh
+    source "$GITHUB_ACTION_PATH/../../../tools/internal/lib/lib.sh"
+    scrub_ambient_git_environment
+    workspace_root="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
+    trust_git_directory "$workspace_root"
+    if [[ "$GITHUB_WORKSPACE" == /* && "$GITHUB_WORKSPACE" != "$workspace_root" ]]; then
+      trust_git_directory "$GITHUB_WORKSPACE"
+    fi
+  fi
   # The consumer stub's runner image supplies Buildx. Both callers use the runner's daemon.
   # shellcheck source=tools/internal/images/scoped.sh
   source "$GITHUB_ACTION_PATH/../../../tools/internal/images/scoped.sh"

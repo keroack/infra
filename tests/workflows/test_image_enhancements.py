@@ -406,3 +406,84 @@ def test_build_cli_resolves_relative_buildkit_tls_dir_before_cd(tmp_path: Path) 
     assert f"cacert={rel_tls / 'ca.crt'}" in create_call["argv"]
     assert f"cert={rel_tls / 'tls.crt'}" in create_call["argv"]
     assert f"key={rel_tls / 'tls.key'}" in create_call["argv"]
+
+
+@pytest.mark.heavy
+def test_images_action_trusts_different_owner_checkout(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    before = multi_image_repo(repo)
+    (repo / "services/api/app.txt").write_text("v2\n", encoding="utf-8")
+    head = commit_all(repo, "edit api under different-owner checkout")
+
+    sync = bash(
+        PREPARE_SCRIPT,
+        "--sync",
+        cwd=repo,
+        env={
+            **NEUTRAL_PREPARE_ENV,
+            "GITHUB_ACTION_PATH": str(PREPARE_SCRIPT.parent),
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_BEFORE_SHA": before,
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+        },
+        check=False,
+    )
+    assert sync.returncode == 0, sync.stderr
+
+    _, out = run_prepare(
+        repo,
+        tmp_path,
+        {
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_BEFORE_SHA": before,
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+        },
+    )
+    assert out["present"] == "true"
+    assert out["changed"] == "true"
+    assert out["commit_oid"] == head
+
+    # Verify .github/actions/images/build.sh also trusts a different-owner workspace in remote mode.
+    import shutil
+
+    action_dir = tmp_path / "action-repo"
+    for rel in (
+        "tools/internal/lib",
+        "tools/internal/images",
+        "tools/cmd/images",
+        ".github/actions/images",
+    ):
+        shutil.copytree(REPOSITORY_ROOT / rel, action_dir / rel)
+    log = tmp_path / "buildx-owner.jsonl"
+    fake_buildx = make_fake_buildx(tmp_path, log)
+    build_sh = action_dir / ".github/actions/images/build.sh"
+    build_sh.write_text(
+        build_sh.read_text(encoding="utf-8").replace(
+            "buildx=/usr/local/lib/docker/cli-plugins/docker-buildx", f"buildx={fake_buildx}", 1
+        ),
+        encoding="utf-8",
+    )
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
+    github_output = tmp_path / "build-output.txt"
+    github_output.write_text("", encoding="utf-8")
+    built = bash(
+        build_sh,
+        cwd=repo,
+        env={
+            "ACT": "",
+            "CLIENT": "remote",
+            "COMMIT_OID": head,
+            "GIT_REF": "refs/heads/main",
+            "GITHUB_ACTION_PATH": str(action_dir / ".github/actions/images"),
+            "GITHUB_OUTPUT": str(github_output),
+            "GITHUB_WORKSPACE": str(repo),
+            "RUNNER_TEMP": str(runner_temp),
+            "BUILDKIT_HOST": "tcp://127.0.0.1:1234",
+            "TARGETS": "api",
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+        },
+        check=False,
+    )
+    assert built.returncode == 0, built.stderr
+    assert "receipt=" in github_output.read_text(encoding="utf-8")

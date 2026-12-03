@@ -661,3 +661,23 @@ def test_bake_initializes_only_public_infra_submodule_when_uninitialized(tmp_pat
         repo, tmp_path, env={"GITHUB_EVENT_NAME": "workflow_dispatch", "TARGETS": "core-ci"}
     )
     assert len(sub_log.read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.heavy
+def test_bake_trusts_different_owner_checkout(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    before = sample_ci_repo(repo)
+    (repo / "services/core/main.rs").write_text("fn main() { /* edited */ }\n", encoding="utf-8")
+    commit_all(repo, "edit core under different-owner checkout")
+
+    _, calls, out = run_bake(
+        repo,
+        tmp_path,
+        env={
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_BEFORE_SHA": before,
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+        },
+    )
+    assert out == {"selected": "core-ci", "skipped": "false"}
+    assert calls[-1]["argv"][-1] == "core-ci"

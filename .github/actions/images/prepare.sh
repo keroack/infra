@@ -5,8 +5,18 @@
 
 set -euo pipefail
 
+# shellcheck source=tools/internal/lib/lib.sh
+source "$GITHUB_ACTION_PATH/../../../tools/internal/lib/lib.sh"
 # shellcheck source=tools/internal/images/scoped.sh
 source "$GITHUB_ACTION_PATH/../../../tools/internal/images/scoped.sh"
+if [[ "${ACT:-}" != true ]]; then
+  scrub_ambient_git_environment
+fi
+checkout_root="$(pwd -P)"
+trust_git_directory "$checkout_root"
+if [[ "$PWD" == /* && "$PWD" != "$checkout_root" ]]; then
+  trust_git_directory "$PWD"
+fi
 declare descriptor=.keroack/images.json client record common targets_json
 declare -a selected_targets=()
 commit="$(scoped_git rev-parse --verify 'HEAD^{commit}')"
