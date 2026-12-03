@@ -57,6 +57,40 @@ function check_action_pin() {
     die "the workflow pins Infra at $ref, and this checkout's gitlink is $gitlink: pin the action to the gitlink"
 }
 
+function ensure_infra_submodule() {
+  local infra="third_party/keroack/infra"
+  local url="https://github.com/keroack/infra.git"
+  [[ -f .gitmodules && ! -L .gitmodules ]] || return 0
+  local recorded pin path_cfg url_cfg head
+  recorded="$(git --no-replace-objects --no-optional-locks ls-files --stage -- "$infra" 2> /dev/null || true)"
+  [[ -n "$recorded" ]] || return 0
+  read -r _ pin _ _ <<< "$recorded"
+  [[ "$pin" =~ ^[0-9a-f]{40}$ && "$recorded" == "160000 $pin 0"$'\t'"$infra" ]] ||
+    die "$infra requires a recorded stage-zero gitlink."
+  path_cfg="$(git --no-replace-objects --no-optional-locks config -f .gitmodules --get-all submodule.keroack/infra.path 2> /dev/null || true)"
+  url_cfg="$(git --no-replace-objects --no-optional-locks config -f .gitmodules --get-all submodule.keroack/infra.url 2> /dev/null || true)"
+  [[ "$path_cfg" == "$infra" && "$url_cfg" == "$url" ]] || return 0
+  if [[ -e "$infra/.git" || -L "$infra/.git" ]]; then
+    return 0
+  fi
+  [[ ! -e "$infra" || -z "$(find "$infra" -mindepth 1 -maxdepth 1 -print -quit)" ]] ||
+    die "$infra is not an empty uninitialized submodule."
+  # Native gap: actions/checkout submodules: true also clones private sibling submodules without credentials;
+  # initialize only the public keroack/infra submodule cleanly.
+  local -a sub_cfg=(
+    -c "submodule.keroack/infra.url=$url"
+    -c "credential.helper="
+    -c "http.followRedirects=false"
+    -c "protocol.file.allow=never"
+  )
+  GIT_TERMINAL_PROMPT=0 git --no-replace-objects "${sub_cfg[@]}" \
+    submodule update --init --depth 1 --checkout -- "$infra"
+  head="$(git --no-replace-objects --no-optional-locks -C "$infra" rev-parse --verify 'HEAD^{commit}')" ||
+    die "Unable to read initialized $infra HEAD."
+  [[ "$head" == "$pin" ]] ||
+    die "Initialized $infra HEAD ($head) does not match gitlink ($pin)."
+}
+
 function resolve_explicit_targets() {
   local descriptor="$1" raw="$2" target
   local -a requested=()
@@ -229,6 +263,8 @@ function main() {
     write_outputs "" true
     exit 0
   fi
+
+  ensure_infra_submodule
 
   local backend
   backend="$(select_backend)"

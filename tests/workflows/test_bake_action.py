@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shutil
 import stat
 import sys
 from collections.abc import Mapping
@@ -546,3 +547,117 @@ def test_bake_handles_blobless_clone_rename_and_non_ascii_paths_without_promisor
         seed, tmp_path, env={"GITHUB_EVENT_NAME": "push", "GITHUB_BEFORE_SHA": before_unicode}
     )
     assert out_u == {"selected": "core-ci", "skipped": "false"}
+
+
+@pytest.mark.heavy
+def test_bake_initializes_only_public_infra_submodule_when_uninitialized(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    sample_ci_repo(repo)
+    pin = "b" * 40
+    private_pin = "c" * 40
+    (repo / ".gitmodules").write_text(
+        '[submodule "keroack/infra"]\n'
+        "\tpath = third_party/keroack/infra\n"
+        "\turl = https://github.com/keroack/infra.git\n"
+        '[submodule "keroack/private"]\n'
+        "\tpath = third_party/keroack/private\n"
+        "\turl = https://github.com/keroack/private.git\n",
+        encoding="utf-8",
+    )
+    git(repo, "add", ".gitmodules")
+    git(repo, "update-index", "--add", "--cacheinfo", f"160000,{pin},third_party/keroack/infra")
+    git(
+        repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{private_pin},third_party/keroack/private",
+    )
+    (repo / "third_party/keroack/infra").mkdir(parents=True, exist_ok=True)
+    (repo / "third_party/keroack/private").mkdir(parents=True, exist_ok=True)
+    before = commit_all(repo, "register infra and private submodules")
+
+    # Fake git shim intercepts ONLY `submodule update` so no real network call runs.
+    shim_bin = tmp_path / "stubs"
+    shim_bin.mkdir(exist_ok=True)
+    sub_log = tmp_path / "submodule-calls.jsonl"
+    real_git = shutil.which("git")
+    assert real_git is not None
+    git_shim = shim_bin / "git"
+    git_shim.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, pathlib, subprocess, sys\n"
+        f"REAL_GIT = {real_git!r}\n"
+        f"LOG = pathlib.Path({str(sub_log)!r})\n"
+        f"PIN = {pin!r}\n"
+        "argv = sys.argv[1:]\n"
+        "if 'submodule' in argv and 'update' in argv:\n"
+        "    rec = {'argv': argv, 'prompt': os.environ.get('GIT_TERMINAL_PROMPT')}\n"
+        "    with LOG.open('a', encoding='utf-8') as f:\n"
+        "        f.write(json.dumps(rec) + '\\n')\n"
+        "    infra = pathlib.Path('third_party/keroack/infra')\n"
+        "    infra.mkdir(parents=True, exist_ok=True)\n"
+        "    (infra / '.git').write_text('gitdir: fake\\n', encoding='utf-8')\n"
+        "    sys.exit(0)\n"
+        "if '-C' in argv and 'third_party/keroack/infra' in argv and 'rev-parse' in argv:\n"
+        "    print(PIN)\n"
+        "    sys.exit(0)\n"
+        "sys.exit(subprocess.call([REAL_GIT, *argv]))\n",
+        encoding="utf-8",
+    )
+    git_shim.chmod(0o755)
+
+    # Zero-change push skips Bake and must NOT initialize the submodule.
+    (repo / "README.md").write_text("unrelated\n", encoding="utf-8")
+    commit_all(repo, "unrelated doc change")
+    _, calls_skip, out_skip = run_bake(
+        repo, tmp_path, env={"GITHUB_EVENT_NAME": "push", "GITHUB_BEFORE_SHA": before}
+    )
+    assert out_skip == {"selected": "", "skipped": "true"}
+    assert calls_skip == []
+    assert not sub_log.exists()
+
+    # Non-empty uninitialized third_party/keroack/infra must fail closed.
+    stray = repo / "third_party/keroack/infra/stray.txt"
+    stray.write_text("stray\n", encoding="utf-8")
+    bad, _, _ = run_bake(
+        repo,
+        tmp_path,
+        env={"GITHUB_EVENT_NAME": "workflow_dispatch", "TARGETS": "core-ci"},
+        check=False,
+    )
+    assert bad.returncode != 0
+    assert "empty uninitialized submodule" in bad.stderr
+    stray.unlink()
+
+    # Selected target initializes only third_party/keroack/infra (never private sibling).
+    _, calls_run, out_run = run_bake(
+        repo, tmp_path, env={"GITHUB_EVENT_NAME": "workflow_dispatch", "TARGETS": "core-ci"}
+    )
+    assert out_run == {"selected": "core-ci", "skipped": "false"}
+    assert len(calls_run) == 1
+    sub_calls = [json.loads(line) for line in sub_log.read_text(encoding="utf-8").splitlines()]
+    assert len(sub_calls) == 1
+    assert sub_calls[0]["prompt"] == "0"
+    argv = sub_calls[0]["argv"]
+    assert "submodule.keroack/infra.url=https://github.com/keroack/infra.git" in argv
+    assert "credential.helper=" in argv
+    assert "http.followRedirects=false" in argv
+    assert "protocol.file.allow=never" in argv
+    assert argv[-8:] == [
+        "submodule",
+        "update",
+        "--init",
+        "--depth",
+        "1",
+        "--checkout",
+        "--",
+        "third_party/keroack/infra",
+    ]
+    assert not any("private" in a for a in argv)
+
+    # Already initialized submodule skips re-running submodule update.
+    _, _, _ = run_bake(
+        repo, tmp_path, env={"GITHUB_EVENT_NAME": "workflow_dispatch", "TARGETS": "core-ci"}
+    )
+    assert len(sub_log.read_text(encoding="utf-8").splitlines()) == 1
