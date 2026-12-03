@@ -1,0 +1,59 @@
+{
+  "@@locale": "en",
+  "appTitle": "__PROJECT_TITLE__",
+  "homeDestinationLabel": "Home",
+  "aboutDestinationLabel": "About",
+  "homeHeading": "Welcome to __PROJECT_TITLE__",
+  "homeIntroduction": "A focused starter for every Flutter platform.",
+  "counterHeading": "Counter",
+  "counterValue": "{count, plural, =0 {No steps yet} =1 {1 step} other {{count} steps}}",
+  "@counterValue": {
+    "description": "The current counter value.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "counterSemanticsLabel": "Counter value: {count}",
+  "@counterSemanticsLabel": {
+    "description": "Accessible label for the current counter value.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "counterStatusReady": "Ready",
+  "counterStatusIncreased": "Increased",
+  "counterStatusDecreased": "Decreased",
+  "counterStatusReset": "Reset",
+  "counterStatusRestored": "Restored",
+  "incrementTooltip": "Increase counter",
+  "decrementTooltip": "Decrease counter",
+  "resetButtonLabel": "Reset",
+  "counterKeyboardHelp": "Use the up and down arrow keys to change the counter.",
+  "aboutHeading": "About __PROJECT_TITLE__",
+  "aboutDescription": "A Material 3 Flutter application with responsive navigation, localization, and restorable state.",
+  "packageLabel": "Package",
+  "versionLabel": "Version",
+  "platformLabel": "Platform",
+  "platformAndroid": "Android",
+  "platformFuchsia": "Fuchsia",
+  "platformIOS": "iOS",
+  "platformLinux": "Linux",
+  "platformMacOS": "macOS",
+  "platformWeb": "Web",
+  "platformWindows": "Windows",
+  "unknownLocationHeading": "Page not found",
+  "unknownLocationMessage": "The location “{location}” is not available.",
+  "@unknownLocationMessage": {
+    "description": "Message shown for an unknown application location.",
+    "placeholders": {
+      "location": {
+        "type": "String"
+      }
+    }
+  },
+  "returnHomeButtonLabel": "Return home"
+}

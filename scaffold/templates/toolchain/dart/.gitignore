@@ -1,0 +1,39 @@
+# Developer environment variables and credentials
+.env
+.secret
+
+# Editor and IDE files
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings_recommended.json
+
+# Local caches and logs
+.cache/
+
+# Dart tooling and generated output
+.dart_tool/
+.packages
+.pub-cache/
+build/
+coverage/
+doc/api/
+
+# Python tooling environment
+__pycache__/
+*.py[cod]
+.venv/
+.direnv/
+
+# Local execution records, provider drafts, and workspaces
+.agents/PLANS.md
+.agents/TASKS.md
+.agents/plans/
+.agents/worktrees/
+.claude/worktrees/
+.qwen/worktrees/
+.qwen/tmp/
+.zcode/plans/
+.zcode/workflow-drafts/
+.zcode/workflow-runs/

@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "Dart-Code.dart-code",
+    "editorconfig.editorconfig",
+    "esbenp.prettier-vscode",
+    "redhat.vscode-yaml",
+    "tamasfe.even-better-toml"
+  ]
+}

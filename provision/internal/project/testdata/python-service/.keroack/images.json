@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "bake_file": "docker-bake.json",
+  "images": {
+    "service": {
+      "repository": "registry.example.invalid/demo",
+      "build_paths": ["Dockerfile"]
+    }
+  }
+}

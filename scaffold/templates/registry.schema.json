@@ -1,0 +1,706 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keroack/infra/blob/main/scaffold/templates/registry.schema.json",
+  "title": "Keroack registry",
+  "description": "scaffold/templates/registry.toml: every toolchain a project's parts are detected as, the starters project create starts a project from, and the platforms targets build for. The provision engine decodes it strictly; a test keeps this schema's keys equal to the engine's.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "toolchains",
+    "platforms",
+    "modes",
+    "pin-reach",
+    "project",
+    "stages"
+  ],
+  "properties": {
+    "toolchains": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/toolchain" }
+    },
+    "starters": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/starter" },
+      "description": "What project create starts a project from, and nothing after it reads."
+    },
+    "platforms": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/platform" }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/links" }
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/variables" },
+      "propertyNames": { "$ref": "#/$defs/host" },
+      "description": "Every lane's environment beneath its own, by the registry host the lane runs on."
+    },
+    "project": { "$ref": "#/$defs/project" },
+    "modes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/modeRule" },
+      "description": "The test modes and when their lanes run, light's first, in the order the plan adds their lanes; membership follows native selections and exclusions."
+    },
+    "shared": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "The files every project carries as Infra renders them, Infra's own root included."
+    },
+    "reports": {
+      "type": "object",
+      "description": "How each runner reports its tests, by the name a toolchain's tests rule gives it.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["record", "filter"],
+        "properties": {
+          "capabilities": { "$ref": "#/$defs/names" },
+          "record": {
+            "type": "string",
+            "description": "What fills {report} in a test command: it keeps the runner's own record of each test in $KEROACK_REPORT.raw."
+          },
+          "no-tests-exit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127,
+            "description": "The native exit status for no tests. Zero or absence leaves status handling unchanged."
+          },
+          "filter": {
+            "type": "string",
+            "description": "The jq filter (jq -nR) that turns the record's lines into the report's {\"tests\": [{\"id\", \"outcome\"}]}."
+          }
+        }
+      }
+    },
+    "stages": {
+      "type": "object",
+      "description": "The tests each trigger's lanes run: those its change reaches, by the impact map where it covers the lane's mode, a manifest change running the parts it reaches whole; or every test.",
+      "additionalProperties": { "enum": ["mapped", "full"] }
+    },
+    "pin-reach": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pinReach" },
+      "description": "What moving the Infra pin reaches in a consumer, by the Infra paths the move changes: the first row matching a path gives its reach, the move the widest; the last row's paths hold **."
+    }
+  },
+  "$defs": {
+    "pinReach": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reach", "paths"],
+      "properties": {
+        "reach": { "enum": ["plan", "rendered", "suites"] },
+        "modes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "description": "The modes whose every test a suites row runs; a lane of another mode runs what the consumer's own change reaches."
+        },
+        "paths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        }
+      },
+      "if": { "properties": { "reach": { "const": "suites" } } },
+      "then": { "required": ["modes"] },
+      "else": { "not": { "required": ["modes"] } }
+    },
+    "doctor": {
+      "type": "array",
+      "description": "Ask whether offline runs have what they need.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["what", "run"],
+        "properties": {
+          "what": { "type": "string" },
+          "run": { "type": "string" }
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What every project holds and runs before its own part's toolchain's, whatever it is; a component runs its own toolchain's alone.",
+      "required": ["quality"],
+      "properties": {
+        "layers": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Every project's template layers in render order, before its toolchain's."
+        },
+        "stubs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What Infra owns in every consumer beyond the shared files: its bootstrap and CI callers, and AGENTS.md, before its options'."
+        },
+        "links": {
+          "$ref": "#/$defs/names",
+          "description": "The link sets every project carries, before its toolchain's."
+        },
+        "manifests": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Globs from the root: a change to one runs every test."
+        },
+        "lock": {
+          "type": "string",
+          "description": "The lock that makes a directory below the root a project of its own, whose manifests reach only what reads them."
+        },
+        "requires": { "type": "array", "items": { "type": "string" } },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What every lane of a project provisions for the sync it runs first."
+        },
+        "develop": {
+          "$ref": "#/$defs/names",
+          "description": "What every project develops with, before its toolchains' capabilities."
+        },
+        "sync": { "$ref": "#/$defs/commands" },
+        "warm": { "$ref": "#/$defs/commands" },
+        "doctor": { "$ref": "#/$defs/doctor" },
+        "quality": {
+          "$ref": "#/$defs/projectQuality",
+          "description": "Every project's hooks and declared quality commands, with what the project's own part's toolchain adds."
+        },
+        "ci": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What a project carries where its root tracks its Bake CI descriptor, .keroack/ci.json, whatever its parts are.",
+          "properties": {
+            "validation": { "type": "array", "items": { "type": "string" } },
+            "layers": { "type": "array", "items": { "type": "string" } },
+            "stubs": { "type": "array", "items": { "type": "string" } },
+            "capabilities": { "$ref": "#/$defs/names" }
+          }
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What a project carries where its root tracks its image descriptor, .keroack/images.json, whatever its parts are.",
+          "properties": {
+            "validation": { "type": "array", "items": { "type": "string" } },
+            "layers": { "type": "array", "items": { "type": "string" } },
+            "stubs": { "type": "array", "items": { "type": "string" } },
+            "capabilities": { "$ref": "#/$defs/names" }
+          }
+        },
+        "commands": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pinned",
+            "fix",
+            "lane",
+            "own-lane",
+            "native-lane",
+            "test",
+            "ci",
+            "own-ci",
+            "job",
+            "own-job"
+          ],
+          "description": "What a coordinator runs for every project: the fix, one lane ({lane} its id) through act, given test files, and local CI, which gates a candidate and records its impact map; Infra's own checkout runs own-lane and own-ci.",
+          "properties": {
+            "pinned": {
+              "type": "string",
+              "description": "What {pinned} names in a consumer's commands: the check that the pinned Infra is its gitlink's, before its engine runs."
+            },
+            "fix": { "type": "string" },
+            "lane": { "type": "string" },
+            "own-lane": { "type": "string" },
+            "job": {
+              "type": "string",
+              "description": "Local CI's one workflow job ({job} its name) under act, with its needs: the plan's commands.jobs, one a job its lanes run in."
+            },
+            "own-job": { "type": "string" },
+            "native-lane": { "type": "string" },
+            "test": { "type": "string" },
+            "ci": { "type": "string" },
+            "own-ci": { "type": "string" }
+          }
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tests", "code", "run"],
+      "description": "The test-first rule: globs under the part's path for a change's tests, their support and its code, and the command that runs given test files fail-fast after the sync.",
+      "properties": {
+        "tests": { "type": "array", "items": { "type": "string" } },
+        "support": { "type": "array", "items": { "type": "string" } },
+        "code": { "type": "array", "items": { "type": "string" } },
+        "run": { "type": "string" },
+        "select": {
+          "type": "string",
+          "description": "Bash whose positional parameters are the selected test files, from the part's path, printing each argument its runner takes for them NUL-terminated, which {selected} then names."
+        },
+        "collect": {
+          "type": "string",
+          "pattern": "^[A-Z_][A-Z0-9_]*=",
+          "description": "The variable, NAME=value, that makes a test command collect its tests, under its marker expression, and run none: collection reports the files holding them."
+        },
+        "report": {
+          "type": "string",
+          "description": "The reports row of the runner whose record fills {report} in the toolchain's test commands; Python's plugin reports without one."
+        },
+        "reruns": {
+          "type": "string",
+          "description": "The arguments that retry a failed test in its runner's own run, which fill {reruns} in the test commands of a mode that reruns."
+        },
+        "manifests": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Globs from the part's path: a change to one runs the part's every test."
+        },
+        "indirect": {
+          "type": "string",
+          "description": "A regular expression for tags given in a way no mode's find pattern reads, such as by a name: a file it matches, or any test file beside a support file it matches, may hold every mode's tests. A toolchain that takes another's modes takes its indirect pattern too."
+        },
+        "records-impact": {
+          "type": "boolean",
+          "description": "Whether a recorder maps which files each test file touches, so a change runs the test files it reaches: each test command of the toolchain's lanes and of the modes a candidate runs names them by {selected}."
+        }
+      }
+    },
+    "variables": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Rules and skills a project links to in the pinned Infra, each under .agents and .claude.",
+      "properties": {
+        "rules": { "$ref": "#/$defs/names" },
+        "skills": { "$ref": "#/$defs/names" }
+      }
+    },
+    "names": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+    },
+    "commands": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "bash commands, run in order; {root} is the repository root, {package} the Dart package."
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "An environment table key; the engine validates references."
+    },
+    "hosts": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/host" }
+    },
+    "mark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "description": "A file its toolchain's own tool reads, at a part's path, which marks the part: there, defining a TOML key (holding value), holding or lacking text a pattern matches, or a bake target building the named Dockerfile from the file's directory.",
+      "properties": {
+        "file": { "type": "string", "pattern": "^[^/]+$" },
+        "key": { "type": "string" },
+        "value": { "type": "string" },
+        "pattern": { "type": "string" },
+        "lacks": { "type": "string" },
+        "bake": { "type": "string" }
+      }
+    },
+    "marks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/mark" },
+      "minItems": 1
+    },
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["markers"],
+      "description": "What a project's own part of the toolchain carries where its markers mark the root, and the commands a component's lane adds where they mark its path.",
+      "properties": {
+        "markers": { "$ref": "#/$defs/marks" },
+        "validation": { "type": "array", "items": { "type": "string" } },
+        "layers": { "type": "array", "items": { "type": "string" } },
+        "stubs": { "type": "array", "items": { "type": "string" } },
+        "capabilities": { "$ref": "#/$defs/names" },
+        "links": { "$ref": "#/$defs/names" },
+        "commands": { "$ref": "#/$defs/commands" }
+      }
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["markers"],
+      "properties": {
+        "markers": {
+          "$ref": "#/$defs/marks",
+          "description": "The files that mark a part as the toolchain's."
+        },
+        "validation": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Infra-relative validation fragments, rendered once in project/component order through the selected source view; {platforms} in one names the platforms the project builds for."
+        },
+        "component-of": {
+          "type": "string",
+          "description": "The toolchain whose component form this is: its modes are shared, and that toolchain runs as a component only in this form."
+        },
+        "mode-check": { "type": "string" },
+        "mode-join": { "type": "string" },
+        "test-suffix": {
+          "type": "string",
+          "description": "The one exact unquoted suffix estate test commands may end with; command substitution remains forbidden."
+        },
+        "exclude-deferred": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["runner", "prefix", "with", "join"],
+            "properties": {
+              "runner": { "type": "string", "minLength": 1 },
+              "prefix": { "type": "string" },
+              "with": { "type": "string" },
+              "join": { "type": "string" },
+              "terms": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              }
+            }
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Template layers in render order, after the project's; a toolchain with none is a component's alone."
+        },
+        "capabilities": {
+          "$ref": "#/$defs/names",
+          "description": "Development capabilities beyond every project's."
+        },
+        "hosts": {
+          "$ref": "#/$defs/hosts",
+          "description": "The systems a project of the toolchain develops on; any when unnamed."
+        },
+        "links": {
+          "$ref": "#/$defs/names",
+          "description": "The link sets its projects carry."
+        },
+        "trees": {
+          "type": "boolean",
+          "description": "The part builds for each target whose tree at the root holds a tracked file."
+        },
+        "platforms-file": {
+          "type": "string",
+          "description": "The file whose platforms field names the targets the part builds for, every one where it names none."
+        },
+        "requires": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Files a project (or a component, under its path) must hold."
+        },
+        "shared": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "The toolchain's own shared files, each by its template under scaffold/templates, which a project carries at its root when the toolchain is its own part's or a component's."
+        },
+        "pre-commit": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+          "description": "The scaffold/pre-commit layers the toolchain adds to the base, as a project's own part's or as a component's."
+        },
+        "sync": {
+          "$ref": "#/$defs/commands",
+          "description": "Install the locked dependencies; development and every lane of the toolchain run them first."
+        },
+        "warm": {
+          "$ref": "#/$defs/commands",
+          "description": "Fetch what offline runs need."
+        },
+        "tests": { "$ref": "#/$defs/tests" },
+        "scratch": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What the toolchain's test runner writes where a read-only mode's tests may not: bash words, each a path from the part's path."
+        },
+        "temporary": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
+          "description": "The variables that name fresh directories the toolchain's test runner writes in a read-only mode."
+        },
+        "modes": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "How the toolchain runs the tests of the modes table's other modes, in lanes of their own beside each lane that runs light ones, for the modes its part declares.",
+          "properties": {
+            "contract": { "$ref": "#/$defs/mode" },
+            "heavy": { "$ref": "#/$defs/mode" },
+            "host": { "$ref": "#/$defs/mode" },
+            "native": { "$ref": "#/$defs/mode" },
+            "e2e": { "$ref": "#/$defs/mode" },
+            "billable": { "$ref": "#/$defs/mode" },
+            "quarantine": { "$ref": "#/$defs/mode" }
+          }
+        },
+        "doctor": { "$ref": "#/$defs/doctor" },
+        "quality": { "$ref": "#/$defs/quality" },
+        "lane": {
+          "$ref": "#/$defs/lane",
+          "description": "The toolchain's own lane: quality-<toolchain> beside the project's quality lane, quality-<component> as a component's."
+        },
+        "package": {
+          "$ref": "#/$defs/option",
+          "description": "A Python package's option: its hatch configuration reads version.py."
+        },
+        "images": {
+          "$ref": "#/$defs/option",
+          "description": "A Python service's option: its bake builds its root Dockerfile."
+        },
+        "targets": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/target" },
+          "description": "A lane per selected platform, named target-<platform>."
+        }
+      }
+    },
+    "starter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolchain", "layers"],
+      "properties": {
+        "toolchain": {
+          "type": "string",
+          "description": "The toolchain its files mark as the new project's own part, whose layers render first."
+        },
+        "layers": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Template layers create renders after the toolchain's: its options', then its own, holding no stub and no shared file."
+        },
+        "modes": { "$ref": "#/$defs/names" },
+        "reserved": {
+          "$ref": "#/$defs/names",
+          "description": "Its templates' dependencies, which a project's package name must not take."
+        }
+      }
+    },
+    "lane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "runner", "host", "timeout"],
+      "properties": {
+        "host": { "$ref": "#/$defs/host" },
+        "name": { "type": "string" },
+        "runner": {
+          "type": "string",
+          "description": "The hosted runner label."
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Minutes."
+        },
+        "capabilities": {
+          "$ref": "#/$defs/names",
+          "description": "What the lane provisions, beyond every project lane's."
+        },
+        "env": { "$ref": "#/$defs/variables" },
+        "commands": { "$ref": "#/$defs/commands" },
+        "tests": {
+          "$ref": "#/$defs/commands",
+          "description": "Its light tests, after the commands: with the network off."
+        }
+      }
+    },
+    "projectQuality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "runner", "host", "timeout"],
+      "properties": {
+        "host": { "$ref": "#/$defs/lane/properties/host" },
+        "name": { "$ref": "#/$defs/lane/properties/name" },
+        "runner": { "$ref": "#/$defs/lane/properties/runner" },
+        "timeout": { "$ref": "#/$defs/lane/properties/timeout" },
+        "capabilities": { "$ref": "#/$defs/lane/properties/capabilities" },
+        "env": { "$ref": "#/$defs/lane/properties/env" },
+        "commands": { "$ref": "#/$defs/lane/properties/commands" }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Capabilities each part adds to the hooks lane, and commands it adds to its part's lane: the hooks lane for the own part, its own lane for a component.",
+      "properties": {
+        "capabilities": { "$ref": "#/$defs/names" },
+        "commands": { "$ref": "#/$defs/commands" }
+      }
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeout", "tests"],
+      "properties": {
+        "select": {
+          "type": "string",
+          "description": "The native lane selection that fills {select} in its test commands."
+        },
+        "find": {
+          "type": "string",
+          "description": "A regular expression that matches such a test in the toolchain's test files."
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Minutes."
+        },
+        "tests": { "$ref": "#/$defs/commands" }
+      }
+    },
+    "modeRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "triggers", "blocking"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "label": {
+          "type": "string",
+          "description": "What the mode's lanes are named, for a mode a toolchain runs in lanes of its own."
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "enum": ["candidate", "landing", "weekly", "release", "grant"]
+          },
+          "description": "The runs that select the mode's lanes."
+        },
+        "hosts": {
+          "$ref": "#/$defs/hosts",
+          "description": "Eligible lane hosts, independently of once; any host when unnamed."
+        },
+        "once": {
+          "type": "boolean",
+          "description": "A part runs its lane of the mode beside its first eligible lane alone."
+        },
+        "blocking": {
+          "type": "boolean",
+          "description": "A lane of the mode that fails fails the checks."
+        },
+        "offline": {
+          "type": "boolean",
+          "description": "The mode's tests run with neither the network nor the local Docker daemon."
+        },
+        "read-only": {
+          "type": "boolean",
+          "description": "The mode's tests write their toolchain's scratch and temporary directories alone."
+        },
+        "grant": {
+          "type": "boolean",
+          "description": "The mode's lanes run only with the user's grant (KEROACK_BILLABLE_TESTS=1); a run without it names them as grant only."
+        },
+        "reruns": {
+          "type": "boolean",
+          "description": "A lane of the mode runs each test that failed alone, as its toolchain's tests rule says; one that then passes is flaky and fails no check."
+        },
+        "placement": {
+          "enum": ["self-hosted"],
+          "description": "Where the mode's lanes run: self-hosted, on the machine its runner names, rather than a job container."
+        },
+        "runner": {
+          "type": "string",
+          "description": "The runner label the mode's lanes run on, in place of their toolchain's."
+        },
+        "job": {
+          "type": "string",
+          "description": "The workflow job that runs the mode's lanes, in place of lane."
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commands"],
+      "properties": {
+        "capabilities": {
+          "$ref": "#/$defs/names",
+          "description": "What the target's lane provisions, beyond every project lane's."
+        },
+        "hosts": {
+          "$ref": "#/$defs/hosts",
+          "description": "Where development builds it; its platform's host when unnamed."
+        },
+        "develop": {
+          "$ref": "#/$defs/names",
+          "description": "Development capabilities on those hosts."
+        },
+        "checks": { "$ref": "#/$defs/checks" },
+        "commands": { "$ref": "#/$defs/commands" },
+        "tests": {
+          "$ref": "#/$defs/commands",
+          "description": "Its light tests, after the commands."
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "per-entry", "modes"],
+      "description": "Tests that run, when the target is selected, beside the own part's lane, the lanes of the components of the toolchains it names and their mode lanes, in entries of their own: each runs its lane's sync, then a mode's tests on a share of the files.",
+      "properties": {
+        "components": {
+          "$ref": "#/$defs/names",
+          "description": "Toolchains of the project's components whose lanes the entries run beside too."
+        },
+        "hosts": {
+          "$ref": "#/$defs/hosts",
+          "description": "Where the entries run; any host when unnamed."
+        },
+        "capabilities": {
+          "$ref": "#/$defs/names",
+          "description": "What the entries provision, beyond their lane's."
+        },
+        "files": {
+          "type": "string",
+          "description": "A glob, under the lane's path, of the files the entries share, dealt round-robin in their sorted order."
+        },
+        "per-entry": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most files one entry runs."
+        },
+        "modes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "light": { "$ref": "#/$defs/commands" },
+            "contract": { "$ref": "#/$defs/commands" },
+            "heavy": { "$ref": "#/$defs/commands" },
+            "host": { "$ref": "#/$defs/commands" },
+            "e2e": { "$ref": "#/$defs/commands" },
+            "quarantine": { "$ref": "#/$defs/commands" }
+          },
+          "description": "Each mode's tests: {files} spells an entry's share, {lane} its id."
+        }
+      }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "runner", "host", "timeout"],
+      "properties": {
+        "label": { "type": "string" },
+        "runner": { "type": "string" },
+        "host": {
+          "$ref": "#/$defs/host",
+          "description": "Where it builds."
+        },
+        "timeout": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

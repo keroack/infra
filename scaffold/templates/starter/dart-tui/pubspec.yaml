@@ -1,0 +1,21 @@
+name: __PACKAGE_NAME__
+description: __PROJECT_TITLE__ terminal application.
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+platforms:
+  # __IF_PLATFORM_LINUX__
+  linux:
+  # __END_PLATFORM__
+  # __IF_PLATFORM_MACOS__
+  macos:
+  # __END_PLATFORM__
+  # __IF_PLATFORM_WINDOWS__
+  windows:
+  # __END_PLATFORM__
+
+dependencies:
+  dart_tui: 2.1.0
+
+dev_dependencies:
+  lints: 6.1.0
+  test: 1.32.0

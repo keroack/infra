@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Resolve Package Conflicts
+  short_description: Diagnose and resolve Pub version constraint conflicts
+  default_prompt: Use $dart-resolve-package-conflicts to diagnose and resolve Pub
+    package version constraint conflicts.
+policy:
+  allow_implicit_invocation: true

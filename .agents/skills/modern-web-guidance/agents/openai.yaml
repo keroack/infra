@@ -1,0 +1,7 @@
+interface:
+  display_name: Modern Web Guidance
+  short_description: Modern HTML/CSS, UI patterns, and web platform APIs
+  default_prompt: Use $modern-web-guidance to apply modern web development best practices,
+    CSS features, and web APIs.
+policy:
+  allow_implicit_invocation: true

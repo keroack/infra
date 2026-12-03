@@ -1,0 +1,7 @@
+interface:
+  display_name: "Screenshot"
+  short_description: "Capture screens, windows, regions, or headless pages and read the result back"
+  default_prompt: "Use $screenshot to capture what needs seeing and read the returned image."
+
+policy:
+  allow_implicit_invocation: true

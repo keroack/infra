@@ -1,0 +1,216 @@
+minimum_pre_commit_version: "4.6.2"
+default_stages: [pre-commit]
+exclude: (^|/)\.cache/|^\.agents/worktrees/
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=512]
+        # {infra-decoder-exclusion}
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
+      - id: check-merge-conflict
+      - id: check-shebang-scripts-are-executable
+      - id: check-symlinks
+        # Lanes reach Claude Code's worktrees through this link; no clone holds that folder.
+        exclude: ^\.agents/worktrees$
+      - id: destroyed-symlinks
+      - id: check-toml
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+        files: \.ya?ml$
+      - id: detect-private-key
+      # Git symlink blobs are newline-less link targets; verbatim files are originals kept byte for byte.
+      - id: end-of-file-fixer
+        exclude: |
+          (?x)^(
+            {links}|
+            {verbatim}
+            \.agents/worktrees
+          )$
+      - id: mixed-line-ending
+        args: [--fix=no]
+        exclude: |
+          (?x)^(
+            {links}|
+            {verbatim}
+            \.agents/worktrees
+          )$
+      # A patch's context lines keep the trailing spaces of the lines they patch.
+      - id: trailing-whitespace
+        exclude: |
+          (?x)^(
+            {links}|
+            {verbatim}
+            \.agents/worktrees
+          )$
+        exclude_types: [diff]
+
+  - repo: https://github.com/rbubley/mirrors-prettier
+    rev: 331f33fa4dfbcbca7c3da3620c137fde0faab273  # v3.9.10
+    hooks:
+      # The provisioned Node runs it: pre-commit takes no Node under the home directory for an
+      # installed one, and nodeenv's default is Node's newest release, a prerelease included.
+      - id: prettier
+        language_version: system
+        types: [file, text]
+        files: \.(md|markdown|jsonc?|code-workspace|arb)$
+        args: [--ignore-path=.prettierignore]
+        exclude: |
+          (?x)(
+            (^|/)(third_party|node_modules|\.venv|\.dart_tool|\.pub|\.pub-cache|build|dist|coverage|htmlcov)/|
+            (^|/)(package-lock\.json|npm-shrinkwrap\.json|app\.[^/]*\.map\.json)$|
+            ^({links})|
+            ^\.claude/(agents/|worktrees/)|
+            ^\.agents/(roles/|agents/|skills/|PLANS\.md$|TASKS\.md$|plans/|worktrees/)|
+            ^\.(grok|qwen)/agents/|
+            ^\.qwen/worktrees/|
+            ^\.zcode/(plans|workflow-drafts|workflow-runs)/
+          )
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: cba56bcde1fdd01c1deb3f945e69764c291a6530  # v1.38.0
+    hooks:
+      - id: yamllint
+        args: [--strict, "--config-file={infra}/.yamllint.yaml"]
+        files: \.ya?ml$
+
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: 479be5958357ba5ab65ce47172117348516860e9  # v3.14.1-1
+    hooks:
+      - id: shfmt
+        args: [-w, -i, "2", -ci, -sr]
+        files: \.sh$
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: a6564f5d57444e123433a5c9af733e3975c77229  # v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+        args: [-x]
+        files: \.sh$
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: 57b21406f092110c18776e39b0bda50d37c945c8  # v2.4.3
+    hooks:
+      - id: codespell
+        args: ["--ignore-words-list=crate,fo"]
+        exclude: (^|/)(uv|pubspec)\.lock$
+
+  # The stubs Infra renders are linted where they are written, in Infra's templates too.
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # v1.7.12
+    hooks:
+      - id: actionlint
+        files: ^(scaffold/templates/(base|starter/[^/]+|toolchain/[^/]+)/)?\.github/workflows/.*\.ya?ml$
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c92afdf2c6ca336aaa8f39e2bd8d48f62dbd8e1f  # v1.31.1
+    hooks:
+      - id: zizmor
+        args: [--offline, --config, "{infra}/.github/zizmor.yml"]
+
+  - repo: local
+    hooks:
+      # Each commit subject is a Conventional Commit, or Git's own merge, revert, fixup, squash
+      # or amend subject. --multiline reads the
+      # message whole, with . matching newlines, and --negate fails a message the pattern misses.
+      - id: conventional-commit
+        name: Conventional Commits
+        language: pygrep
+        args: [--multiline, --negate]
+        entry: |
+          (?x)\A(?:(?:Merge|Revert|fixup!|squash!|amend!)[ ]
+          |(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([^()\n]+\))?!?:[ ])
+          [^\n]*\S
+        stages: [commit-msg]
+      # Billable tests run only where the user grants them for one task, or within the standing
+      # budget a release run's plan gives them, so no tracked script or configuration
+      # turns them on: a line, outside a comment, that sets the opt-in or a budget fails.
+      - id: billable-opt-in
+        name: Billable tests stay opted out in tracked files
+        language: pygrep
+        entry: '^[^#]*\bKEROACK_BILLABLE_(?:TESTS["'']?\s*[:=]\s*["'']?1\b|BUDGET_USD["'']?\s*[:=]\s*["'']?[0-9.])'
+        files: (\.(sh|bash|ya?ml|toml|env)|(^|/)\.envrc)$
+      # Native first (AGENTS.md): every production script or sourced entrypoint opens with
+      # a nonempty same-line reason for the missing native facility, after only the
+      # preambles its interpreter requires (a shebang, a Python encoding declaration,
+      # consecutive PowerShell #Requires). --multiline reads each file whole, \A anchors the
+      # opening, and --negate fails a file the pattern misses, so an absent, empty,
+      # whitespace-only, misleading, or misplaced reason — below code, a docstring, an
+      # ordinary comment or a footer — fails. types keeps symlinks, submodules and binary
+      # content out; the selector's own lookaheads keep test, fixture and testdata trees
+      # and the imported pytest plugin out, so no exclude: here can mask a project's
+      # declared verbatim originals, which only the whitespace fixers may skip.
+      - id: native-gap
+        name: Production scripts open with a Native gap reason
+        language: pygrep
+        args: [--multiline, --negate]
+        types: [file, text]
+        entry: |
+          (?x)\A
+          (?:\#![^\r\n]+\r?\n)?
+          (?:\#[^\r\n]*coding[:=][ \t]*[-\w.]+[^\r\n]*\r?\n)?
+          (?:(?i:\#requires)[ \t]+\S[^\r\n]*\r?\n)*
+          (?:\#|//[ ]\#|(?i:@?rem)[ ]\#)[ ]Native[ ]gap:
+          [ \t]+\S[^\r\n]*(?:\r?\n|\Z)
+        files: |
+          (?x)^
+          (?!.*(^|/)(tests?|testdata|fixtures?|__tests__)/)
+          (?!.*(^|/)tools/pytest/)
+          (
+            .*\.(sh|bash|zsh|dash|ksh|ps1|psm1|bat|cmd)$|
+            .*(^|/)\.envrc$|
+            .*(^|/)(bin|binx)/[^/.]+$|
+            .*(^|/)(tools|scripts|helpers|references)/.*\.(py|js)$|
+            .*(^|/)(__main__|generate)\.py$
+          )
+      # AGENTS.md's map opens each item with a path that exists and names every top-level
+      # directory; a new directory changes no AGENTS.md, so it runs on every commit.
+      - id: repository-map
+        name: AGENTS.md's repository map matches the tree
+        entry: bash {infra}/provision/packages.sh project map --root .
+        language: system
+        pass_filenames: false
+        always_run: true
+      # Declared version.txt files hold strict SemVer 2.0.0, advance monotonically when changed,
+      # and match any release tag on the checked commit.
+      - id: semver-versions
+        name: Version files follow SemVer 2.0.0 and match release tags
+        entry: bash {infra}/provision/packages.sh project check-versions --root .
+        language: system
+        pass_filenames: false
+        always_run: true
+      # The files Infra owns here match what the pinned Infra renders; a pin move changes none
+      # of them, so it runs on every commit too.
+      - id: infra-drift
+        name: Infra-owned files match the pinned Infra
+        entry: bash setup.sh refresh --check
+        language: system
+        pass_filenames: false
+        always_run: true
+      # A job that names one of this repository's actions copies GitHub's archive of the commit
+      # following every link, and a link whose target it lacks fails the job before its first
+      # step. Git lists the tracked paths whose own export-ignore is not set, and a link among
+      # them fails the commit; a change to .gitattributes can add one, so it runs on every commit.
+      - id: archive-links
+        name: No symbolic link enters the repository's archive
+        entry: bash -c
+        args:
+          - >-
+            kept="$(git ls-files --stage -- ':(exclude,attr:export-ignore)')" &&
+            awk '$1 == "120000" { print; found = 1 } END { exit found }' <<< "$kept"
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: psscriptanalyzer
+        name: PSScriptAnalyzer
+        entry: >-
+          pwsh -NoLogo -NoProfile -NonInteractive -File
+          {infra}/tools/cmd/project/lint-powershell.ps1
+        language: system
+        args: [-AnalyzerVersion, "1.25.0"]
+        types: [file]
+        files: (?i)\.(ps1|psm1|psd1)$
+        require_serial: true

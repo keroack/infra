@@ -1,0 +1,16 @@
+# A bare run is light: every mode's tagged tests are skipped, and --run-skipped with --tags
+# runs a mode's (the registry's modes table says what each is for). A billable test also
+# calls requireBillableTestsEnabled() before it spends.
+tags:
+  contract:
+    skip: "contract: --run-skipped --tags contract runs it"
+  heavy:
+    skip: "heavy: --run-skipped --tags heavy runs it"
+  host:
+    skip: "host: --run-skipped --tags host runs it"
+  e2e:
+    skip: "e2e: --run-skipped --tags e2e runs it"
+  billable:
+    skip: "billable: --run-skipped --tags billable runs it, where the billable opt-in is set"
+  quarantine:
+    skip: "quarantine: --run-skipped --tags quarantine runs it"

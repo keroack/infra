@@ -1,0 +1,12 @@
+{
+  "overrides": [
+    {
+      "files": "*.arb",
+      "options": { "parser": "json" }
+    },
+    {
+      "files": "**/SKILL.md",
+      "options": { "parser": "markdown" }
+    }
+  ]
+}

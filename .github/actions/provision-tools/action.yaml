@@ -1,0 +1,22 @@
+name: Provision tools
+description: Install an explicit catalog selection with an explicit elevation policy.
+
+inputs:
+  capabilities:
+    description: Space-separated capabilities, or all for every package the platform has.
+    required: true
+
+  elevation:
+    description: Elevation policy for this runner, never or allow.
+    required: false
+    default: never
+
+runs:
+  using: composite
+  steps:
+    - name: Provision tools
+      shell: bash
+      env:
+        CAPABILITIES: ${{ inputs.capabilities }}
+        ELEVATION: ${{ inputs.elevation }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"

@@ -1,0 +1,35 @@
+# Developer environment variables and credentials
+.env
+.secret
+
+# Editor and IDE files
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings_recommended.json
+
+# Local caches and logs
+.cache/
+
+# Python tooling environment
+__pycache__/
+*.egg-info/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.direnv/
+.coverage
+htmlcov/
+
+# Local execution records, provider drafts, and workspaces
+.agents/PLANS.md
+.agents/TASKS.md
+.agents/plans/
+.agents/worktrees/
+.claude/worktrees/
+.qwen/worktrees/
+.qwen/tmp/
+.zcode/plans/
+.zcode/workflow-drafts/
+.zcode/workflow-runs/

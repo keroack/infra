@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Build CLI App
+  short_description: Design CLI entrypoints and cross-platform scripts
+  default_prompt: Use $dart-build-cli-app to design CLI entrypoints, exit codes, and
+    cross-platform command-line scripts.
+policy:
+  allow_implicit_invocation: true

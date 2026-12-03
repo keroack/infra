@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keroack/infra/blob/main/provision/internal/project/plan.schema.json",
+  "title": "Keroack project plan",
+  "description": "What `keroack-provision project plan` prints: a repository's parts, its own and the components .keroack/project.toml names, each detected as a toolchain of scaffold/templates/registry.toml, planned for one execution scope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "execution",
+    "host",
+    "stubs",
+    "shared",
+    "templates",
+    "commands",
+    "requires",
+    "platforms",
+    "development",
+    "sync",
+    "warm",
+    "doctor",
+    "lanes",
+    "deferred",
+    "expected_lanes",
+    "max_parallel"
+  ],
+  "properties": {
+    "schema": { "const": 11 },
+    "preview": {
+      "const": true,
+      "description": "A plan without a pin, outside a Git checkout or without a gitlink: no job runs its lanes. Every other plan's lanes name their pin."
+    },
+    "artifact_server": {
+      "type": "boolean",
+      "description": "Whether this Infra's git act passes a nonempty KEROACK_ARTIFACT_SERVER_PATH to act as --artifact-server-path. A plan without it comes from an Infra whose act runs record no artifacts."
+    },
+    "records_impact": {
+      "type": "boolean",
+      "description": "Whether a part records an impact map, which a coordinator keeps current on every landed tip."
+    },
+    "name": { "type": "string", "description": "project.name." },
+    "execution": {
+      "enum": ["hosted", "act", "host", "estate"],
+      "description": "Hosted runners, act on this machine, this host, or an estate runner set."
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "The machine's system."
+    },
+    "stubs": {
+      "$ref": "#/$defs/strings",
+      "description": "What Infra owns in a consumer beyond the shared files: its bootstrap and CI callers."
+    },
+    "shared": {
+      "$ref": "#/$defs/strings",
+      "description": "The files every project carries as Infra renders them, Infra's own root included, then its toolchains' own."
+    },
+    "templates": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "The template under scaffold/templates of each shared file a toolchain adds; the others render from the last of the layers holding them."
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fix", "test", "ci"],
+      "description": "What a coordinator runs for the project, its own policy deciding when; each lane names its own.",
+      "properties": {
+        "fix": {
+          "type": "string",
+          "description": "Every hook over every file."
+        },
+        "test": {
+          "type": "string",
+          "description": "Given test files, named after it: each part's after its sync, failing fast."
+        },
+        "ci": {
+          "type": "string",
+          "description": "Local CI under act; Infra's own checkout runs its own workflow's quality job. With KEROACK_TRIGGER=candidate and a KEROACK_BASE it gates a committed candidate; without a base it runs every candidate lane whole and records the impact map."
+        },
+        "jobs": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Local CI by workflow job, as ci runs it: each job its planned act lanes run in (lane, host-lane), by its name, act running the job's needs and its matrix of those lanes alone."
+        }
+      }
+    },
+    "requires": {
+      "$ref": "#/$defs/strings",
+      "description": "Files the project must hold."
+    },
+    "platforms": {
+      "$ref": "#/$defs/strings",
+      "description": "The platforms the project's own part builds for, detected, in its toolchain's order."
+    },
+    "development": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capabilities", "notes"],
+      "properties": {
+        "capabilities": {
+          "$ref": "#/$defs/strings",
+          "description": "What development provisions: every project's, its own part's toolchain's and options', the components', the declared tools and the targets this host builds."
+        },
+        "notes": {
+          "$ref": "#/$defs/strings",
+          "description": "What this host cannot do: a toolchain it does not develop, selected platforms it cannot build."
+        }
+      }
+    },
+    "sync": {
+      "$ref": "#/$defs/strings",
+      "description": "Commands that install the locked dependencies, with the project's hooks."
+    },
+    "warm": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/step" },
+      "description": "What `setup.sh warm` runs, per path."
+    },
+    "doctor": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/step" },
+      "description": "What `setup.sh doctor --offline` asks, per path."
+    },
+    "lanes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/lane" },
+      "description": "The lanes that run under this execution scope, one job each."
+    },
+    "deferred": {
+      "$ref": "#/$defs/strings",
+      "description": "Lanes another host runs."
+    },
+    "expected_lanes": { "type": "integer", "minimum": 0 },
+    "max_parallel": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many lanes run at once; container executions run one."
+    },
+    "grant_only": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "A run's billable lanes, at its trigger, which only the user's grant runs."
+    },
+    "test_first": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tests", "code"],
+      "description": "Globs from the root naming a change's tests and its code, for a coordinator that classes a change's paths itself: each part's, the deepest part's first.",
+      "properties": {
+        "tests": { "$ref": "#/$defs/strings" },
+        "code": { "$ref": "#/$defs/strings" }
+      }
+    }
+  },
+  "$defs": {
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "run"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Where it runs, relative to the root."
+        },
+        "what": {
+          "type": "string",
+          "description": "What a passing check confirms."
+        },
+        "run": { "type": "string", "description": "A bash command." }
+      }
+    },
+    "lane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "runner",
+        "timeout",
+        "capabilities",
+        "path",
+        "mode",
+        "sync",
+        "triggers",
+        "blocking",
+        "run",
+        "commands",
+        "tests",
+        "job",
+        "pin"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "name": { "type": "string" },
+        "runner": {
+          "type": "string",
+          "description": "The runner label: a hosted one, or the self-hosted one its mode names."
+        },
+        "placement": {
+          "enum": ["self-hosted"],
+          "description": "Self-hosted: the lane runs on the machine its runner names, outside a job container."
+        },
+        "pin": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})?$",
+          "description": "The Infra commit that planned the lane, the consumer's gitlink, which the planning Infra must be, unchanged, or Infra's own HEAD; the lane action refuses to run it under another. Empty only in a preview."
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The lane's part: root, the project's own lanes, or its component's name, which pairs a lane across plans whose ids differ. Optional: older pins' plans lack it."
+        },
+        "job": {
+          "enum": ["lane", "host-lane"],
+          "description": "The workflow job that runs the lane: lane, or host-lane for the self-hosted lanes."
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Minutes."
+        },
+        "capabilities": {
+          "$ref": "#/$defs/strings",
+          "description": "What the lane provisions."
+        },
+        "platform": {
+          "type": "string",
+          "description": "A target lane's platform."
+        },
+        "component": {
+          "type": "string",
+          "description": "A component lane's component."
+        },
+        "path": {
+          "type": "string",
+          "description": "Where its commands run, relative to the root."
+        },
+        "run": {
+          "type": "string",
+          "description": "The command that runs the lane, from the root."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "mode": {
+          "enum": [
+            "light",
+            "contract",
+            "heavy",
+            "host",
+            "native",
+            "e2e",
+            "billable",
+            "quarantine"
+          ],
+          "description": "Which tests it runs: light ones with the network off, or another mode's; billable ones only with KEROACK_BILLABLE_TESTS=1."
+        },
+        "sync": {
+          "$ref": "#/$defs/strings",
+          "description": "Its part's sync, which its commands start with."
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "enum": ["candidate", "landing", "weekly", "release", "grant"]
+          },
+          "description": "The runs that select it: a change before it lands, its landing, the weekly full suite, a release, and any run the user grants billable tests; none for a lane that runs only when asked by name."
+        },
+        "blocking": {
+          "type": "boolean",
+          "description": "Whether its failure fails the checks."
+        },
+        "commands": {
+          "$ref": "#/$defs/strings",
+          "description": "bash commands, run in order under set -euo pipefail; the first failure fails the lane."
+        },
+        "tests": {
+          "$ref": "#/$defs/strings",
+          "description": "bash commands that run its tests, after the commands, in its mode."
+        },
+        "no_tests_exit": { "type": "integer", "minimum": 1, "maximum": 127 },
+        "mode_check": {
+          "type": "string",
+          "description": "Whole-part proof of undeclared modes, after ordinary tests under the entry's confinement."
+        },
+        "report": {
+          "type": "string",
+          "description": "The jq filter (jq -nR) that turns its tests' record, KEROACK_REPORT's .raw, into the report KEROACK_REPORT names; none where its runner writes the report itself."
+        },
+        "confine": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "How its tests run, as its mode says: with neither the network nor the local Docker daemon, and writing beneath the writable paths (bash words, from its path) and fresh directories the temporary variables name alone.",
+          "properties": {
+            "offline": { "type": "boolean" },
+            "read_only": { "type": "boolean" },
+            "writable": { "$ref": "#/$defs/strings" },
+            "temporary": { "$ref": "#/$defs/strings" }
+          }
+        },
+        "trigger": {
+          "type": "string",
+          "description": "The trigger of the run that planned it, whose stage selects its tests."
+        },
+        "base": {
+          "type": "string",
+          "description": "The commit the run's change starts from, which a mapped stage selects its tests by."
+        },
+        "execution": {
+          "type": "string",
+          "enum": ["hosted", "act", "host", "estate"],
+          "description": "The execution scope under which the run planned this lane."
+        }
+      }
+    }
+  },
+  "if": { "not": { "required": ["preview"] } },
+  "then": {
+    "properties": {
+      "lanes": { "items": { "properties": { "pin": { "minLength": 1 } } } }
+    }
+  }
+}

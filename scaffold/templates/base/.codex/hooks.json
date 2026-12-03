@@ -1,0 +1,30 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash -c 'test -e .git || { echo keroack hook: the session must start at the top level of its checkout\\; refused >&2; exit 1; }; exec /bin/bash .agents/hooks/run.sh codex'",
+            "commandWindows": "& (Join-Path (git --exec-path) ../../../bin/bash.exe) -c 'test -e .git || { echo keroack hook: the session must start at the top level of its checkout\\; refused >&2; exit 1; }; exec /bin/bash .agents/hooks/run.sh codex'",
+            "timeout": 30,
+            "statusMessage": "Loading the project's rules"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash -c 'test -e .git || { echo keroack hook: the session must start at the top level of its checkout\\; refused >&2; exit 1; }; exec /bin/bash .agents/hooks/run.sh codex'",
+            "commandWindows": "& (Join-Path (git --exec-path) ../../../bin/bash.exe) -c 'test -e .git || { echo keroack hook: the session must start at the top level of its checkout\\; refused >&2; exit 1; }; exec /bin/bash .agents/hooks/run.sh codex'",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

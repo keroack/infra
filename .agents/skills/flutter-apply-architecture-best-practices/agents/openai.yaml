@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Architecture Best Practices
+  short_description: Structure Flutter applications across UI, Logic, Data layers
+  default_prompt: Use $flutter-apply-architecture-best-practices to structure Flutter
+    applications across UI, Logic, and Data layers.
+policy:
+  allow_implicit_invocation: true

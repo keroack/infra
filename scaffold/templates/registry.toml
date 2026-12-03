@@ -1,0 +1,1415 @@
+#:schema ./registry.schema.json
+# Every toolchain a project's parts are checked with, the starters project create starts a project
+# from, and the platforms targets build for. `keroack-provision project plan` reads a repository's
+# .keroack/project.toml, which names its components, each at a path, and detects each part's
+# toolchain from the files its own tool reads, at the root and at each component's path alone,
+# among the files Git tracks (outside a Git checkout, the worktree's). A toolchain's markers say
+# which: a file, a TOML key (with its value), text a pattern matches or lacks, or a bake target
+# building a Dockerfile. A toolchain with template layers can be the project's own part, the one
+# detected at the root whose marker file no component's path names; one with a lane can be a
+# component, whose path is a directory holding one such toolchain's markers, or one marker file.
+# `component-of` names the toolchain whose component form this is: it runs that toolchain's
+# modes, and that toolchain runs as a component only in this form.
+# Nothing else branches on a toolchain.
+#
+# A toolchain names its template layers in render order, after the [project] table's, what it
+# develops with beyond every project's and the systems it develops on (any, unless hosts names
+# them), and the files a project must hold. The Python toolchain's options add their markers'
+# layers, stubs, capabilities and links where they mark the project's own part: a package whose
+# hatch configuration reads version.py, a service whose bake builds its root Dockerfile. A project
+# that tracks .keroack/images.json carries what the [project.images] table names, whatever its
+# parts are. A lane or
+# target lists what it provisions beyond the [project] table's capabilities and its own part's
+# scoped tools. Its sync commands
+# install the locked dependencies, after the [project] table's in a project: development runs
+# them, and so does every lane of the toolchain before its own commands (a project's pre-sync hook
+# is sourced before the first, its post-sync command runs after the last). warm fetches what
+# offline runs need and doctor asks whether it is there.
+# A toolchain's scratch is what its test runner writes where its tests may not, bash words that
+# each name a path from the part's path, and its temporary variables name the fresh directories
+# the runner writes besides.
+# Commands run in bash under `set -euo pipefail`, from the part's path; {root} is the
+# repository root, {package} the Dart package that pubspec.yaml names and, in a tests rule's
+# run, {engine} the engine that project test runs. A lane runs its
+# commands, then its tests: light tests, the bare test command's, which run with the network
+# off. A toolchain's modes say how it runs the tests of the modes
+# table's other modes, in lanes of their own the plan adds beside each light lane: the modes the
+# part declares in its project manifest, none where it declares none. Each base light testing
+# entry proves undeclared modes through mode-check, using each mode's select; mode-join
+# combines selectors for runners that take a union. Find and indirect select target shard files.
+# A toolchain's tests rule
+# names, as globs under its path, what a change's tests, their support and its code are, and
+# runs given test files fail-fast after the sync; its manifests are globs whose change runs the
+# part's every test, and a toolchain that records impact has Infra's recorder map which files each test file
+# touches, so a change runs the test files it reaches. Its run and each test command of its lanes
+# and of the modes a candidate runs name the selected test files by {selected}, from the lane's
+# path, none where every test runs (a lane run alone, as CI runs it), which its select, where it
+# has one, turns into its runner's arguments: bash whose positional parameters are the files,
+# printing each argument NUL-terminated, an empty one ending a group the command runs alone.
+# A toolchain's link sets, after the [project] table's, name the rules and skills its projects link
+# to in the pinned Infra, each under .agents and .claude, and each rule under .qwen too.
+#
+# Every project carries the shared files as Infra renders them, Infra's own root included: the
+# pre-commit configuration from its layers, each other file from the last of the project's layers
+# holding it. The stubs are the rest of what Infra owns in a consumer: every project's bootstrap
+# and CI callers, and AGENTS.md, which the engine renders from the toolchain's validation paths and the
+# project's .keroack/agents.md, then the options' own. A toolchain's own shared files, each by its template, a project carries at its
+# root when the toolchain is its own part's or a component's. `setup.sh refresh` rewrites all of them and
+# `verify --drift` reports where any differs.
+shared = [
+  ".pre-commit-config.yaml", ".editorconfig", ".gitattributes", ".prettierrc.json",
+  ".worktreeinclude", ".claude/settings.json", ".grok/config.toml", ".qwen/settings.json",
+  ".vscode/extensions.json", ".vscode/settings_recommended.json", ".agents/hooks/run.sh",
+  ".agents/hooks.json", ".codex/hooks.json", "opencode.json",
+]
+
+# The test modes follow each runner's native selection and exclusions. Light's are every
+# toolchain's own lanes, each other mode's
+# the lanes the plan adds beside them, in this order.
+# - light: memory alone;
+# - contract: committed fixtures it reads, such as schemas, recorded responses and golden files;
+# - heavy: hermetic integration: files, subprocesses and local containers, no internet;
+# - host: a heavy test that needs this machine's own services, such as its user systemd;
+# - native: real browsers, containers and mounts under this machine's own user (Node's alone);
+# - e2e: the whole system: built binaries, browsers, simulators and local clusters;
+# - billable: live services and paid keys, only where the user grants them to a run
+#   (KEROACK_BILLABLE_TESTS=1: its row asks for the grant), within the caller's budget where it
+#   gives one (KEROACK_BILLABLE_BUDGET_USD); a run its triggers select without the grant names
+#   them;
+# - quarantine: a heavy, end-to-end or billable test that proved unreliable, until it is fixed;
+#   its billable ones run only with the grant.
+# A mode's triggers are the runs that select its lanes: candidate (a change before it lands: a
+# pull request, a coordinator's gate), landing (a push to main), weekly (the full suite of a
+# repository with new landings), release (a tag) and grant (any run with the user's grant); a
+# mode that blocks nothing may name none, its lanes running only when asked by name. A mode that
+# runs once runs a part's lane beside its first eligible lane alone; a lane that does not block
+# fails without failing the checks. A mode's tests run offline (neither the network nor the
+# local Docker daemon), read-only (writing their toolchain's scratch, fresh temporary directories and
+# their lane's report alone), as it says (keroack-provision confine). A lane of a mode that
+# reruns retries a failed test by its toolchain's own runner, as its tests rule's reruns, which fill
+# each test command's {reruns}, say; a test that then passes is flaky, which fails no check and
+# its lane's report names.
+# Every mode a candidate runs selects by reach: a lane whose map covers its mode runs the test
+# files its change reaches, unchanged ones included; one whose map does not cover its mode, or
+# that has no usable map or collection, runs the parts its change reaches whole, as it does a
+# reached part that records no impact.
+# A mode placed self-hosted runs its lanes on its runner, which act maps to the machine it runs
+# on (its -self-hosted platform) rather than a job container.
+[[modes]]
+name = "light"
+triggers = ["candidate", "landing", "weekly", "release"]
+blocking = true
+offline = true
+read-only = true
+
+[[modes]]
+name = "contract"
+label = "Contract tests"
+triggers = ["candidate", "landing", "weekly", "release"]
+once = true
+hosts = ["linux"]
+blocking = true
+offline = true
+read-only = true
+
+[[modes]]
+name = "heavy"
+label = "Heavy tests"
+triggers = ["candidate", "landing", "weekly", "release"]
+blocking = true
+reruns = true
+
+[[modes]]
+name = "host"
+label = "Host tests"
+triggers = ["candidate", "landing", "weekly", "release"]
+hosts = ["linux"]
+blocking = true
+reruns = true
+placement = "self-hosted"
+runner = "keroack-host"
+# act resolves a job's runs-on once for all its matrix children, so these lanes have a job of
+# their own.
+job = "host-lane"
+
+[[modes]]
+name = "native"
+label = "Native tests"
+triggers = ["weekly", "release"]
+hosts = ["linux"]
+blocking = true
+placement = "self-hosted"
+runner = "keroack-host"
+job = "host-lane"
+
+[[modes]]
+name = "e2e"
+label = "End-to-end tests"
+triggers = ["candidate", "landing", "weekly", "release"]
+once = true
+hosts = ["linux"]
+blocking = true
+reruns = true
+
+[[modes]]
+name = "billable"
+label = "Billable tests"
+triggers = ["release", "grant"]
+once = true
+hosts = ["linux"]
+blocking = true
+reruns = true
+grant = true
+
+[[modes]]
+name = "quarantine"
+label = "Quarantined tests"
+triggers = []
+once = true
+hosts = ["linux"]
+blocking = false
+
+# How each runner reports its tests: a lane that runs tests reports each one's outcome (passed,
+# failed or skipped) in the checkout's .cache/lanes/<lane>.json (KEROACK_REPORT, from the lane's
+# path) as {"tests": [{"id", "outcome"}]}. Python's plugin writes the report itself; a toolchain's tests
+# rule names another runner's row, whose record fills {report} in the toolchain's test commands and
+# keeps the runner's own account in the report's .raw beside it, which the lane then turns into
+# the report through the row's filter (jq -nR, over the record's lines, $checkout naming the
+# lane's physical directory with a trailing slash). Each id is <suite>::<native name>[@<variant>]
+# (docs/consumer-contract.md), to which the lane prefixes its part's path. The lane records
+# original test-command exits in ordered test_exits before normalizing a report's optional
+# no-tests-exit. Direct project test preserves that status and joins its parts' exits.
+# Go's compiler names its errors in text alone: after a failed run of project test, the engine
+# says of each package that failed to compile whether go/types' own codes left only names
+# unresolved, which go test's failed builds must all be for the build's cause to be.
+[reports.go]
+capabilities = ["jq"]
+record = "-json | tee -a \"$KEROACK_REPORT.raw\" | jq -rj 'select(.Output).Output'"
+filter = '''
+[inputs | fromjson? | objects] as $events
+| ([$events[] | select(.Action == "build-fail").ImportPath, (.FailedBuild // empty)] | unique) as $failed
+| [$events[] | select(.Test and .OutputType == "error") | "\(.Package)::\(.Test)"] as $asserted
+| ([$events[] | select(.Action == "start") | .Package] | unique) as $started
+| {tests: [$events[] | select(.Test and (.Action | IN("pass", "fail", "skip")))
+    | {id: "\(.Package)::\(.Test)", outcome: {pass: "passed", fail: "failed", skip: "skipped"}[.Action]}
+    | if .outcome == "failed" then .phase = "call" | .kind = (if IN(.id; $asserted[]) then "assertion" else "error" end) else . end],
+  flaky: [],
+  complete: (($started | length) > 0
+    and ($started - [$events[] | select(.Test == null and (.Action | IN("pass", "fail", "skip"))) | .Package] | length) == 0),
+  build: (if $failed == [] then "passed" else "failed" end)}
+| [$events[] | select(.BuildCause == "unresolved").ImportPath] as $unresolved
+| if .build == "failed" then .build_cause = (if all($failed[]; IN($unresolved[])) then "unresolved" else "other" end) else . end
+'''
+
+# libtest's plain lines, the only stable record it gives, after cargo's, on stderr, naming each
+# test binary's crate and source, or a crate's doc tests; and cargo's JSON messages, which the
+# console shows rendered, whose error codes say whether a build failed on names it could not
+# resolve alone: a missing item, type, trait, import, path or method.
+[reports.libtest]
+capabilities = ["jq"]
+record = "2>&1 | tee -a \"$KEROACK_REPORT.raw\" | jq -Rrj '(fromjson? | objects | .message.rendered // \"\") // \"\\(.)\\n\"'"
+filter = '''
+reduce inputs as $raw ({suite: "", tests: [], binaries: 0, results: 0, build: "passed", asserted: [], section: null, panicked: false, errors: []};
+  .errors += [$raw | fromjson? | objects | select(.reason == "compiler-message" and .message.level == "error") | .message.code.code]
+  | ($raw | capture("^\\s+Running (?:unittests )?(?<source>\\S+) \\(.*[\\\\/](?<crate>[^\\\\/]+)-[0-9a-f]+(?:\\.exe)?\\)$"
+    + "|^\\s+Doc-tests (?<doc>\\S+)$|^test (?<name>.+?) \\.\\.\\. (?<result>ok|FAILED|ignored)"
+    + "|^---- (?<section>.+) stdout ----$|^thread '.*' (?<panicked>panicked) at |^(?<summary>test result: )"
+    + "|^error: could not (?<unbuilt>compile) ") // {}) as $line
+  | if .panicked and ($raw | startswith("assertion")) then .asserted += ["\(.suite)::\(.section)"] else . end
+  | .panicked = ($line.panicked != null)
+  | if $line.source then .suite = "\($line.crate)/\($line.source | gsub("\\\\"; "/"))" | .binaries += 1
+    elif $line.doc then .suite = "\($line.doc)/doc-tests" | .binaries += 1
+    elif $line.name then .tests += [{id: "\(.suite)::\($line.name)", outcome: {ok: "passed", FAILED: "failed", ignored: "skipped"}[$line.result]}]
+    elif $line.section then .section = $line.section
+    elif $line.summary then .results += 1
+    elif $line.unbuilt then .build = "failed"
+    else . end)
+| .asserted as $asserted
+| {tests: [.tests[] | if .outcome == "failed" then .phase = "call" | .kind = (if IN(.id; $asserted[]) then "assertion" else "error" end) else . end],
+  flaky: [], complete: (.binaries > 0 and .results == .binaries), build}
+  + if .build == "passed" then {}
+    elif .errors != [] and all(.errors[]; IN("E0405", "E0412", "E0422", "E0425", "E0432", "E0433", "E0599")) then {build_cause: "unresolved"}
+    else {build_cause: "other"} end
+'''
+
+# A test ctest could not run, but for a disabled one, failed. ctest's names are its project's own.
+[reports.ctest]
+capabilities = ["jq"]
+record = "| tee -a \"$KEROACK_REPORT.raw\""
+filter = '''
+{tests: [inputs | capture("^\\s*\\d+/\\d+ Test\\s+#\\d+: (?<id>.+?) \\.+\\s*(?<result>\\S.*?)\\s+[\\d.]+ sec$")
+  | {id, outcome: (.result | if test("^Passed") then "passed" elif test("Skipped|Disabled") then "skipped" else "failed" end)}], flaky: []}
+'''
+
+# Node's process runner adds entryFile when it forwards a child's events, and reports its own
+# file wrappers separately. Only the root summary has neither file nor entryFile.
+[reports.node]
+capabilities = ["jq"]
+record = '''--test-isolation=process --test-reporter=spec --test-reporter-destination=stdout --test-reporter='data:text/javascript,export default async function* (source) {
+  for await (const {type, data: {entryFile, file, nesting, name, details, skip, todo, expectFailure}} of source) {
+    if (!["test:start", "test:pass", "test:fail", "test:interrupted", "test:summary"].includes(type)) continue;
+    const error = details?.error;
+    yield JSON.stringify({type, entryFile, file, nesting, name, testType: details?.type, skip, todo, expectFailure,
+      failureType: error?.failureType, assertion: (error?.cause?.code ?? error?.code) === "ERR_ASSERTION"}) + "\n";
+  }
+}' --test-reporter-destination="$KEROACK_REPORT.raw"'''
+filter = '''
+def escaped: gsub("(?<c>[\\\\>])"; "\\\(.c)");
+reduce (inputs | fromjson?) as $event ({parents: [], tests: [], flaky: [], complete: false, build: "passed"};
+  if $event.type == "test:interrupted" then .interrupted = true
+  elif $event.type == "test:summary" and $event.file == null and $event.entryFile == null then .complete = true
+  elif $event.entryFile == null then
+    if $event.type == "test:fail" then .build = "failed" | .build_cause = "other" else . end
+  elif $event.type == "test:start" then .parents = .parents[:$event.nesting] + [$event.name | escaped]
+  elif ($event.type | IN("test:pass", "test:fail")) and $event.testType == "test" and $event.failureType != "subtestsFailed" then
+    .tests += [{id: (.parents[:$event.nesting] + [$event.name | escaped] | join(" > "))} +
+      (if $event.skip != null or $event.todo != null then {outcome: "skipped"}
+       elif $event.type == "test:pass" then {outcome: "passed"}
+       else {outcome: "failed", phase: "call", kind: (if $event.assertion then "assertion" else "error" end)} end)]
+  else . end)
+| .complete = (.complete and (.interrupted | not)) | del(.parents, .interrupted)
+'''
+
+# package:test's JSON reporter, whose every run numbers its suites and tests afresh, and which
+# Flutter names by their absolute path, Windows' natively; a platform other than the VM is a
+# variant, and a name's own \ and @ are escaped.
+# After a failed run of project test, dart analyze's JSON account of its files, whose error codes
+# say whether a test file failed to load on names it could not resolve alone.
+[reports.dart]
+capabilities = ["jq"]
+no-tests-exit = 79
+record = "--file-reporter \"json:$KEROACK_REPORT.raw\""
+filter = '''
+def slashed: gsub("\\\\"; "/") | sub("^(?<drive>[A-Za-z]):/"; "/\(.drive | ascii_downcase)/");
+($checkout | slashed) as $checkout
+| reduce (inputs | fromjson? | objects) as $event ({suites: {}, names: {}, failed: {}, kinds: {}, tests: [], flaky: [],
+    runs: 0, done: 0, build: "passed", errors: []};
+  ($event.suite.id // $event.test.id // $event.testID | tostring) as $key
+  | if $event.type == "start" then .failed = {} | .runs += 1
+    elif $event.type == "done" then .done += 1
+    elif $event.type == "suite" then .suites[$key] = {path: ($event.suite.path | slashed | ltrimstr($checkout)),
+      variant: ($event.suite.platform // "vm" | if . == "vm" then "" else "@\(.)" end)}
+    elif $event.type == "testStart" then .suites[$event.test.suiteID | tostring] as $suite
+      | .names[$key] = "\($suite.path)::\($event.test.name | gsub("(?<c>[\\\\@])"; "\\\(.c)"))\($suite.variant)"
+    elif $event.type == "error" then .failed[$key] = true
+      | .kinds[.names[$key] // ""] = (if $event.isFailure then "assertion" else .kinds[.names[$key] // ""] // "error" end)
+    elif $event.type == "testDone" and ($event.hidden | not) then
+      .tests += [{id: .names[$key], outcome: (if $event.skipped then "skipped"
+        elif $event.result == "success" then "passed" else "failed" end)}]
+      | if $event.result == "success" and .failed[$key] then .flaky += [.names[$key]] else . end
+      | if $event.result != "success" and (.names[$key] | test("::loading ")) then .build = "failed" else . end
+    elif $event.diagnostics then .errors += [$event.diagnostics[] | select(.severity == "ERROR") | .code]
+    else . end)
+| .kinds as $kinds
+| {tests: [.tests[] | if .outcome == "failed" then .phase = "call" | .kind = ($kinds[.id] // "error") else . end],
+  flaky, complete: (.runs > 0 and .done == .runs), build}
+  + if .build == "passed" then {}
+    elif .errors != [] and all(.errors[]; IN("undefined_identifier", "undefined_function", "undefined_class", "undefined_method",
+      "undefined_getter", "undefined_setter", "undefined_prefixed_name", "uri_does_not_exist")) then {build_cause: "unresolved"}
+    else {build_cause: "other"} end
+'''
+
+# The tests each run's lanes run, by its trigger, which its plan names in each lane: a mapped
+# stage's lane runs what its change reaches, by the impact map where it covers the lane's mode,
+# its tests collected natively after its sync, and every test of a part a change of the
+# project's or the part's own manifests reaches; a full stage's every test, which records the
+# tree's full impact map.
+[stages]
+candidate = "mapped"
+landing = "mapped"
+weekly = "full"
+release = "full"
+grant = "full"
+
+# What moving the Infra pin reaches in a consumer, by the Infra paths the move changes: the
+# first row whose paths, globs from Infra's root, match a changed path gives it its reach, and the
+# move reaches the widest of its paths'. plan reaches nothing beyond the gate's plan and its
+# pre-commit: what a quick check never runs, which local CI after landing does; rendered, what the
+# consumer's re-rendered files reach, as any change of theirs; suites, every test of the modes the
+# row names, a lane of another mode running what the consumer's own change reaches.
+# The registry, the tools and the engine that lanes run reach suites, as do the actions and act's
+# configuration, caches, mounts and images that execute a consumer's lanes, and every path the
+# rows before the last leave.
+[[pin-reach]]
+reach = "suites"
+modes = ["light", "contract", "heavy", "host", "e2e"]
+paths = [
+  "scaffold/templates/registry.toml", ".github/actions/pin.sh", ".github/actions/bake/**",
+  ".github/actions/plan/**", ".github/actions/lane/**", ".github/actions/provision-tools/**",
+  ".github/actions/cache-project-dependencies/**", "provision/internal/act/act.go",
+  "provision/internal/act/images.go", "provision/internal/cli/act.go",
+]
+
+[[pin-reach]]
+reach = "plan"
+paths = [
+  "*.md", "LICENSE", "docs/**", "tests/**", "**/*_test.go", "**/testdata/**", ".github/**",
+  "provision/internal/act/**", "provision/internal/cli/gc*.go",
+  "provision/internal/config/gc.go", "provision/internal/config/tmpfiles.go", "provision/internal/cli/timer.go",
+  "provision/internal/cli/image_backend.go", "provision/internal/imagebackend/**", "tools/cmd/images/**",
+]
+
+[[pin-reach]]
+reach = "rendered"
+paths = ["scaffold/**"]
+
+[[pin-reach]]
+reach = "suites"
+modes = ["light", "contract", "heavy", "host", "e2e"]
+paths = ["**"]
+
+# Every project keeps its tools in a uv project: it holds the files below,
+# its sync starts with uv's, so every lane of the project provisions Python and uv, warm installs
+# pre-commit's hook environments and doctor asks whether the packages uv.lock names are cached
+# (uv's check leaves out the project's own packages, which it builds rather than downloads). A
+# component runs its own toolchain's alone. Every project develops with develop's capabilities. A
+# change to one of its manifests, globs from the root, runs every test: what they hold reaches
+# every test, as one to a manifest of a part's toolchain, globs from the part's path, reaches that
+# part's tests, which it runs whole. A directory
+# below the root holding its own lock is a project of its own, such as a fixture or a template,
+# whose manifests reach only what reads them. Its layers, stubs and link sets come before its
+# toolchain's.
+[project]
+layers = ["base"]
+stubs = [".envrc", "setup.sh", "setup.ps1", ".github/workflows/quality.yaml", "AGENTS.md"]
+links = ["universal"]
+manifests = ["**/pyproject.toml", "**/uv.lock", ".keroack/project.toml"]
+lock = "uv.lock"
+requires = ["pyproject.toml", "uv.lock", ".pre-commit-config.yaml"]
+capabilities = ["python", "uv"]
+develop = ["bash", "direnv", "gh", "git", "jq", "node", "pwsh", "python", "ripgrep", "uv"]
+sync = ["uv sync --locked"]
+warm = ["uv run --locked pre-commit install-hooks"]
+doctor = [
+  { what = "the packages uv.lock names", run = "out=$(uv sync --locked --offline --dry-run --no-install-project --no-install-workspace --no-install-local 2>&1) && ! grep -q '^Would download' <<< \"$out\"" },
+]
+
+# Every project's quality lane: its pre-commit hooks over the change.
+# It provisions what the hooks run: these, and each of its parts' toolchains' quality
+# capabilities, whose pre-commit layers the configuration holds.
+[project.quality]
+host = "linux"
+name = "Quality"
+runner = "ubuntu-24.04"
+timeout = 20
+capabilities = ["bash", "git", "jq", "node", "pwsh"]
+commands = ["uv run --locked pre-commit run {hooks} --show-diff-on-failure"]
+
+# What a coordinator runs for every project, its own policy deciding when: the fix (every hook
+# over every file), one Linux lane ({lane} its id) through git act as CI runs it, given test
+# files (named after them), and local CI, which with KEROACK_TRIGGER=candidate and a
+# KEROACK_BASE gates a committed candidate and without a base records HEAD's impact map. Each
+# act command first renders the checkout's configuration and git act, so any clone runs it.
+# {infra}/ is the pinned Infra's path, none in Infra's own checkout, which runs its workflow's
+# own jobs. {pinned} first refuses a pinned Infra other than its gitlink, or holding a change,
+# whose engine would otherwise choose how the pinned one runs; Infra's own checkout is its pin.
+[project.commands]
+pinned = "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' >&2; exit 1; }; "
+fix = "uv run --locked pre-commit run --all-files"
+lane = "{pinned}bash {infra}/provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job {job} --matrix id:{lane} --env KEROACK_LANE={lane}"
+test = "{pinned}bash {infra}/provision/packages.sh project test --root . --"
+ci = "{pinned}bash {infra}/provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml"
+job = "{pinned}bash {infra}/provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job {job}"
+own-ci = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/ci.yaml --job quality"
+own-job = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/ci.yaml --job {job}"
+own-lane = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/ci.yaml --job {job} --matrix id:{lane} --env KEROACK_LANE={lane}"
+native-lane = "{pinned}bash {infra}/provision/packages.sh project run --root . --lane {lane}"
+
+# A project that tracks .keroack/ci.json declares BuildKit Bake checks, whatever its parts are:
+# Infra renders the lean Bake quality workflow instead of the legacy host-provisioning stub.
+[project.ci]
+layers = ["toolchain/bake"]
+
+# A project that tracks .keroack/images.json declares the images it builds, whatever its parts
+# are: Infra owns its image workflow, and it develops with act and Docker. Its descriptor, bake
+# file and recipes are its own, and a bake file or a Dockerfile alone brings nothing.
+[project.images]
+validation = ["scaffold/agents/images.md"]
+layers = ["toolchain/images"]
+stubs = [".github/workflows/build-image.yaml"]
+capabilities = ["act", "docker"]
+
+# pytest's configuration, its own file or pyproject.toml's table, marks a Python part: the uv
+# project every Infra project keeps its tools in configures none.
+[toolchains.python]
+test-suffix = " || [ $? -eq 5 ]"
+mode-check = '''uv run --offline --no-sync pytest -p no:cacheprovider --collect-only -qq >&2 || [ $? -eq 5 ]'''
+exclude-deferred = [
+  { runner = "uv run --offline --no-sync pytest -p no:cacheprovider ", prefix = "uv run --offline --no-sync pytest -p no:cacheprovider {selected}", with = "uv run --offline --no-sync pytest -p no:cacheprovider -m 'not contract and not heavy and not host and not {modes}' {selected}", join = " and not " },
+  { runner = "uv run --offline --no-sync pytest -p no:cacheprovider ", prefix = "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not e2e and not quarantine'", with = "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not {modes}'", join = " and not " },
+  { runner = "uv run --no-sync pytest -p no:cacheprovider ", prefix = "uv run --no-sync pytest -p no:cacheprovider {reruns} --durations=25 -m 'heavy and not host and not e2e and not billable and not quarantine'", with = "uv run --no-sync pytest -p no:cacheprovider {reruns} --durations=25 -m 'heavy and not host and not {modes}'", join = " and not " },
+]
+markers = [{ file = "pytest.ini" }, { file = "pyproject.toml", key = "tool.pytest.ini_options" }]
+validation = ["scaffold/agents/python.md"]
+layers = ["toolchain/python"]
+pre-commit = ["python"]
+# uv runs pytest from its cache, and pytest captures output in temporary files.
+scratch = ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"]
+temporary = ["TMPDIR"]
+
+# Every test command runs after the part's locked sync, from the environment it prepared: a
+# second sync, confined, would reinstall the packages the project always reinstalls.
+[toolchains.python.tests]
+tests = ["tests/**/test_*.py", "integration/**/test_*.py"]
+support = ["tests/**"]
+code = ["**/*.py"]
+run = "uv run --no-sync pytest -q -p no:cacheprovider -m '' -x {selected}"
+reruns = "--reruns 1"
+records-impact = true
+# A test command run with this variable collects its tests, under its marker expression, and
+# runs none: collection reports the files holding them.
+collect = "PYTEST_ADDOPTS=--collect-only"
+
+# The part's light tests; pytest exits 5 where the part has none yet, and its cache plugin stays
+# off in lanes, which write nothing into the checkout.
+[toolchains.python.lane]
+host = "linux"
+name = "Python"
+runner = "ubuntu-24.04"
+timeout = 40
+capabilities = ["python", "uv"]
+tests = ["uv run --offline --no-sync pytest -p no:cacheprovider {selected} || [ $? -eq 5 ]"]
+
+# pytest's markers: the pytest configuration's addopts deselects every marked test, and -m on
+# the command line replaces it; the plugin fails a billable test without the user's grant, and
+# keeps a granted run's billable tests within the caller's budget. A billable test marked
+# cassette also runs in the contract lane, replaying the responses a billable run recorded.
+[toolchains.python.modes.contract]
+timeout = 20
+tests = [
+  "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not e2e and not quarantine' {selected} || [ $? -eq 5 ]",
+]
+
+[toolchains.python.modes.heavy]
+timeout = 60
+tests = [
+  "uv run --no-sync pytest -p no:cacheprovider {reruns} --durations=25 -m 'heavy and not host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]",
+]
+
+[toolchains.python.modes.host]
+timeout = 60
+tests = [
+  "uv run --no-sync pytest -p no:cacheprovider {reruns} --durations=25 -m 'host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]",
+]
+
+[toolchains.python.modes.e2e]
+timeout = 60
+tests = ["uv run --no-sync pytest -p no:cacheprovider {reruns} -m 'e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"]
+
+[toolchains.python.modes.billable]
+timeout = 30
+tests = ["uv run --no-sync pytest -p no:cacheprovider {reruns} -m 'billable and not quarantine' || [ $? -eq 5 ]"]
+
+[toolchains.python.modes.quarantine]
+timeout = 60
+tests = [
+  "uv run --no-sync pytest -p no:cacheprovider -m \"quarantine$([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo ' and not billable')\" || [ $? -eq 5 ]",
+]
+
+# A Python package: its hatch configuration reads its version from version.py, which Infra owns.
+[toolchains.python.package]
+markers = [{ file = "pyproject.toml", key = "tool.hatch.version.path", value = "version.py" }]
+validation = ["scaffold/agents/python-package.md"]
+layers = ["toolchain/python-package"]
+stubs = ["version.py"]
+
+# A Python service: a docker-bake.json target builds its root Dockerfile, the recipe project create
+# renders once from this layer and the project owns. It links the service skills.
+[toolchains.python.images]
+markers = [{ file = "docker-bake.json", bake = "Dockerfile" }]
+layers = ["toolchain/python-images"]
+links = ["service"]
+
+# A pubspec.yaml that does not depend on the Flutter SDK marks a Dart part, which builds for the
+# platforms its pubspec's platforms field names, every one where it names none.
+[toolchains.dart]
+mode-check = '''
+status=0
+dart test --run-skipped --tags "{select}" --concurrency 4 >&2 || status=$?
+case $status in 79) ;; 0|1) printf '%s\n' "{select}" ;; *) exit "$status" ;; esac
+'''
+mode-join = " || "
+exclude-deferred = [
+  { runner = "dart test ", prefix = "dart test ", with = "dart test --exclude-tags \"{modes}\" ", join = " || " },
+]
+markers = [{ file = "pubspec.yaml", lacks = '''(?m)^\s+sdk:\s*["']?flutter["']?\s*$''' }]
+platforms-file = "pubspec.yaml"
+validation = ["scaffold/agents/dart.md"]
+layers = ["toolchain/dart"]
+pre-commit = ["dart"]
+capabilities = ["dart"]
+links = ["dart"]
+requires = ["pubspec.yaml", "pubspec.lock", "analysis_options.yaml"]
+sync = ["dart pub get --enforce-lockfile ${KEROACK_OFFLINE:+--offline}"]
+doctor = [
+  { what = "the packages pubspec.lock names", run = "dart pub get --enforce-lockfile --offline --dry-run" },
+]
+# dart test compiles each suite into a temporary directory; the tool keeps its state in its home,
+# and Flutter's dart, where it is the one on PATH, stamps its SDK's cache.
+scratch = [
+  '$(cache="$(dirname "$(command -v dart)")/cache"; [[ ! -d $cache ]] || printf %s "$cache")', ".dart_tool",
+  "$HOME/.dart-tool",
+]
+temporary = ["TMPDIR"]
+
+[toolchains.dart.tests]
+tests = ["test/**/*_test.dart"]
+support = ["test/**"]
+code = ["bin/**/*.dart", "lib/**/*.dart"]
+run = "dart test --fail-fast {report} {selected} || { status=$?; dart analyze --format=json {selected} >> \"$KEROACK_REPORT.raw\" || true; exit \"$status\"; }"
+report = "dart"
+manifests = ["pubspec.yaml", "pubspec.lock"]
+
+[toolchains.dart.quality]
+capabilities = ["dart"]
+commands = ["dart analyze"]
+
+# package:test's tags: dart_test.yaml skips every tagged test, which --run-skipped with --tags
+# runs.
+[toolchains.dart.modes.contract]
+select = "contract && !(heavy || host || e2e || billable || quarantine)"
+timeout = 20
+tests = [
+  "dart test --run-skipped --tags \"{select}\" --concurrency 4 {report}",
+]
+
+[toolchains.dart.modes.heavy]
+select = "heavy && !(host || e2e || billable || quarantine)"
+timeout = 60
+tests = [
+  "dart test --run-skipped --tags \"{select}\" --concurrency 4 {report} {selected}",
+]
+
+[toolchains.dart.modes.host]
+select = "host && !(e2e || billable || quarantine)"
+timeout = 60
+tests = [
+  "dart test --run-skipped --tags \"{select}\" --concurrency 4 {report} {selected}",
+]
+
+[toolchains.dart.modes.e2e]
+select = "e2e && !(billable || quarantine)"
+timeout = 60
+tests = ["dart test --run-skipped --tags \"{select}\" {report} {selected}"]
+
+[toolchains.dart.modes.billable]
+select = "billable && !(quarantine)"
+timeout = 30
+tests = ["dart test --run-skipped --tags \"{select}\" {report}"]
+
+[toolchains.dart.modes.quarantine]
+select = "quarantine$([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo ' && !(billable)')"
+timeout = 60
+tests = [
+  "dart test --run-skipped --tags \"{select}\" {report}",
+]
+
+# Each executable builds and tests on its own platform's host; built again in place, it must be
+# the same bytes (Dart's native build embeds its sources' paths, so only in place).
+[toolchains.dart.targets.linux]
+capabilities = ["bash", "dart", "git", "jq"]
+commands = [
+  "mkdir -p build && dart compile exe -DPROJECT_VERSION=$KEROACK_VERSION bin/{package}.dart -o build/{package}",
+  "dart compile exe -DPROJECT_VERSION=$KEROACK_VERSION bin/{package}.dart -o build/{package}.again && cmp build/{package} build/{package}.again && rm build/{package}.again",
+  "build/{package} --help",
+  "[[ $(build/{package} --version) == \"$KEROACK_VERSION\" ]]",
+]
+tests = ["dart test --concurrency 4 {report}"]
+
+[toolchains.dart.targets.macos]
+capabilities = ["bash", "dart", "git", "jq"]
+commands = [
+  "mkdir -p build && dart compile exe -DPROJECT_VERSION=$KEROACK_VERSION bin/{package}.dart -o build/{package}",
+  "dart compile exe -DPROJECT_VERSION=$KEROACK_VERSION bin/{package}.dart -o build/{package}.again && cmp build/{package} build/{package}.again && rm build/{package}.again",
+  "build/{package} --help",
+  "[[ $(build/{package} --version) == \"$KEROACK_VERSION\" ]]",
+]
+tests = ["dart test --concurrency 4 {report}"]
+
+[toolchains.dart.targets.windows]
+capabilities = ["bash", "dart", "git", "jq"]
+commands = [
+  "mkdir -p build && dart compile exe -DPROJECT_VERSION=$KEROACK_VERSION bin/{package}.dart -o build/{package}.exe",
+  "dart compile exe -DPROJECT_VERSION=$KEROACK_VERSION bin/{package}.dart -o build/{package}.again.exe && cmp build/{package}.exe build/{package}.again.exe && rm build/{package}.again.exe",
+  "build/{package}.exe --help",
+  "[[ $(build/{package}.exe --version) == \"$KEROACK_VERSION\" ]]",
+]
+tests = ["dart test --concurrency 4 {report}"]
+
+# A pubspec.yaml on the Flutter SDK marks a Flutter part, which builds for each platform whose tree
+# (android/, web/, ...) holds tracked files.
+[toolchains.flutter]
+mode-check = '''
+status=0
+flutter test --no-pub --run-skipped --tags "{select}" --concurrency 4 --dart-define=KEROACK_BILLABLE_TESTS= >&2 || status=$?
+case $status in 79) ;; 0|1) printf '%s\n' "{select}" ;; *) exit "$status" ;; esac
+'''
+mode-join = " || "
+exclude-deferred = [
+  { runner = "flutter test ", prefix = "flutter test ", with = "flutter test --exclude-tags \"{modes}\" ", join = " || " },
+  { runner = "CHROME_EXECUTABLE=chrome flutter test ", prefix = "CHROME_EXECUTABLE=chrome flutter test ", with = "CHROME_EXECUTABLE=chrome flutter test --exclude-tags \"{modes}\" ", join = " || " },
+]
+markers = [{ file = "pubspec.yaml", pattern = '''(?m)^\s+sdk:\s*["']?flutter["']?\s*$''' }]
+validation = ["scaffold/agents/flutter.md"]
+layers = ["toolchain/dart", "toolchain/flutter"]
+pre-commit = ["flutter"]
+capabilities = ["flutter"]
+links = ["dart", "flutter"]
+trees = true
+requires = [
+  "pubspec.yaml", "pubspec.lock", "analysis_options.yaml", "l10n.yaml", "lib/l10n/app_en.arb",
+  ".metadata",
+]
+sync = ["flutter pub get --enforce-lockfile ${KEROACK_OFFLINE:+--offline}", "flutter gen-l10n"]
+doctor = [
+  { what = "the packages pubspec.lock names", run = "flutter pub get --enforce-lockfile --offline --dry-run" },
+]
+# flutter stamps its SDK's cache, builds test assets and compiles into a temporary directory, and
+# Chrome keeps its shared memory and settings.
+scratch = [
+  '$(dirname "$(command -v flutter)")/cache', ".dart_tool", "build", "$HOME/.dart-tool", "/dev/shm",
+  "${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome-for-testing",
+]
+temporary = ["TMPDIR"]
+
+[toolchains.flutter.tests]
+# integration_test/ runs on a device, never in a lane, so no glob claims it.
+tests = ["test/**/*_test.dart"]
+support = ["test/**"]
+code = ["lib/**/*.dart"]
+run = "flutter test --no-pub --fail-fast {report} {selected} || { status=$?; dart analyze --format=json {selected} >> \"$KEROACK_REPORT.raw\" || true; exit \"$status\"; }"
+report = "dart"
+manifests = ["pubspec.yaml", "pubspec.lock"]
+indirect = '''(?i:tags)[:(]\s*(?:\[\s*(?:(?:'[^']*'|"[^"]*")\s*,\s*)*)?[A-Za-z_$]'''
+
+[toolchains.flutter.quality]
+capabilities = ["flutter"]
+commands = ["flutter analyze --no-pub"]
+
+[toolchains.flutter.lane]
+host = "linux"
+name = "Flutter"
+runner = "ubuntu-24.04"
+timeout = 20
+capabilities = ["flutter"]
+tests = ["flutter test --no-pub --concurrency 4 {report}"]
+
+# package:test's tags, as for Dart; billable reaches Flutter's tests, on the VM or in
+# Chrome, as a define.
+[toolchains.flutter.modes.contract]
+select = "contract && !(heavy || host || e2e || billable || quarantine)"
+find = '''(?i:tags)[:(][^;]*?['"]contract['"]'''
+timeout = 20
+tests = [
+  "flutter test --no-pub --run-skipped --tags \"{select}\" --concurrency 4 {report}",
+]
+
+[toolchains.flutter.modes.heavy]
+select = "heavy && !(host || e2e || billable || quarantine)"
+find = '''(?i:tags)[:(][^;]*?['"]heavy['"]'''
+timeout = 60
+tests = [
+  "flutter test --no-pub --run-skipped --tags \"{select}\" --concurrency 4 {report} {selected}",
+]
+
+[toolchains.flutter.modes.host]
+select = "host && !(e2e || billable || quarantine)"
+find = '''(?i:tags)[:(][^;]*?['"]host['"]'''
+timeout = 60
+tests = [
+  "flutter test --no-pub --run-skipped --tags \"{select}\" --concurrency 4 {report} {selected}",
+]
+
+[toolchains.flutter.modes.e2e]
+select = "e2e && !(billable || quarantine)"
+find = '''(?i:tags)[:(][^;]*?['"]e2e['"]'''
+timeout = 60
+tests = ["flutter test --no-pub --run-skipped --tags \"{select}\" {report} {selected}"]
+
+[toolchains.flutter.modes.billable]
+select = "billable && !(quarantine)"
+find = '''(?i:tags)[:(][^;]*?['"]billable['"]'''
+timeout = 30
+tests = [
+  "flutter test --no-pub --run-skipped --tags \"{select}\" --dart-define=KEROACK_BILLABLE_TESTS=$KEROACK_BILLABLE_TESTS {report}",
+]
+
+[toolchains.flutter.modes.quarantine]
+select = "quarantine$([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo ' && !(billable)')"
+find = '''(?i:tags)[:(][^;]*?['"]quarantine['"]'''
+timeout = 60
+tests = [
+  "flutter test --no-pub --run-skipped --tags \"{select}\" --dart-define=KEROACK_BILLABLE_TESTS=${KEROACK_BILLABLE_TESTS:-} {report}",
+]
+
+# A target's hosts are where development builds it (its platform's host when unnamed), with
+# its develop capabilities; its checks run beside the own part's lane when it is selected.
+[toolchains.flutter.targets.android]
+capabilities = ["android", "bash", "flutter", "git", "jdk", "jq"]
+hosts = ["linux", "macos", "windows"]
+develop = ["android"]
+commands = ["flutter build apk --release --no-pub --build-name=${KEROACK_RELEASE%%-*} --build-number=$KEROACK_BUILD_NUMBER --dart-define=PROJECT_VERSION=$KEROACK_VERSION"]
+
+[toolchains.flutter.targets.ios]
+capabilities = ["bash", "flutter", "flutter-native", "git", "jq"]
+develop = ["flutter-native"]
+commands = ["flutter build ios --release --no-codesign --no-pub --build-name=${KEROACK_RELEASE%%-*} --build-number=$KEROACK_BUILD_NUMBER --dart-define=PROJECT_VERSION=$KEROACK_VERSION"]
+
+[toolchains.flutter.targets.linux]
+capabilities = ["bash", "flutter", "flutter-native", "git", "jq"]
+develop = ["flutter-native"]
+commands = ["flutter build linux --release --no-pub --build-name=${KEROACK_RELEASE%%-*} --build-number=$KEROACK_BUILD_NUMBER --dart-define=PROJECT_VERSION=$KEROACK_VERSION"]
+
+[toolchains.flutter.targets.macos]
+capabilities = ["bash", "flutter", "flutter-native", "git", "jq"]
+develop = ["flutter-native"]
+commands = ["flutter build macos --release --no-pub --build-name=${KEROACK_RELEASE%%-*} --build-number=$KEROACK_BUILD_NUMBER --dart-define=PROJECT_VERSION=$KEROACK_VERSION"]
+
+[toolchains.flutter.targets.web]
+capabilities = ["bash", "flutter", "git", "jq"]
+hosts = ["linux", "macos", "windows"]
+develop = ["chrome"]
+commands = ["flutter build web --release --no-pub --build-name=${KEROACK_RELEASE%%-*} --build-number=$KEROACK_BUILD_NUMBER --dart-define=PROJECT_VERSION=$KEROACK_VERSION"]
+
+# Chrome runs the tests on Linux, one browser at a time, beside the own part's Flutter lane, each Flutter test
+# component's lane and each of their mode lanes but billable's, each mode's selection in entries of
+# twelve test files at most: {files} spells an entry's share.
+[toolchains.flutter.targets.web.checks]
+components = ["flutter-tests"]
+hosts = ["linux"]
+capabilities = ["chrome"]
+files = "test/**/*_test.dart"
+per-entry = 12
+
+[toolchains.flutter.targets.web.checks.modes]
+light = [
+  "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}",
+]
+contract = [
+  "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags \"{select}\" --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}",
+]
+heavy = [
+  "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags \"{select}\" --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}",
+]
+host = [
+  "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags \"{select}\" --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}",
+]
+e2e = [
+  "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags \"{select}\" --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}",
+]
+quarantine = [
+  "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags \"{select}\" --dart-define=KEROACK_BILLABLE_TESTS=${KEROACK_BILLABLE_TESTS:-} --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}",
+]
+
+[toolchains.flutter.targets.windows]
+capabilities = ["bash", "flutter", "flutter-native", "git", "jq"]
+develop = ["flutter-native"]
+commands = ["flutter build windows --release --no-pub --build-name=${KEROACK_RELEASE%%-*} --build-number=$KEROACK_BUILD_NUMBER --dart-define=PROJECT_VERSION=$KEROACK_VERSION"]
+
+# Component toolchains: a project's [components.<name>] adds the toolchain's lane at its path, as
+# quality-<name>, whose commands run its quality commands and its options' after its sync.
+
+# A project of its own, or a component, such as a service workspace inside a monorepo. A lane builds once:
+# without incremental compilation, which sccache cannot cache, and with sccache keying
+# compilations relative to the checkout, so another checkout's hit.
+[toolchains.rust]
+mode-check = '''cargo test --offline --workspace --locked -- --list --ignored {select} | { grep ': test$' || [ $? = 1 ]; }'''
+exclude-deferred = [
+  { runner = "cargo test ", prefix = "cargo test --workspace --locked --offline --message-format=json {report}", with = "cargo test --workspace --locked --offline --message-format=json -- {modes} {report}", join = " ", terms = { e2e = "--skip e2e_", billable = "--skip billable", quarantine = "--skip quarantine_" } },
+  { runner = "cargo test ", prefix = "cargo test --workspace --locked --offline --message-format=json -- --ignored contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_", with = "cargo test --workspace --locked --offline --message-format=json -- --ignored contract_ --skip host_ {modes}", join = " ", terms = { e2e = "--skip e2e_", billable = "--skip billable", quarantine = "--skip quarantine_" } },
+  { runner = "cargo test ", prefix = "cargo test --locked --message-format=json {selected} -- --ignored --skip contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_", with = "cargo test --locked --message-format=json {selected} -- --ignored --skip contract_ --skip host_ {modes}", join = " ", terms = { e2e = "--skip e2e_", billable = "--skip billable", quarantine = "--skip quarantine_" } },
+]
+markers = [{ file = "Cargo.toml" }]
+validation = ["scaffold/agents/rust.md"]
+layers = ["toolchain/rust"]
+capabilities = ["rust", "sccache"]
+pre-commit = ["rust"]
+shared = { "rustfmt.toml" = "toolchain/rust/rustfmt.toml" }
+requires = ["Cargo.toml"]
+warm = ["cargo fetch --locked"]
+doctor = [{ what = "the crates Cargo.lock names", run = "cargo fetch --locked --offline" }]
+# cargo locks its target and build directories, the build directory's template cut at its first
+# placeholder, and rustdoc compiles doctests in a temporary directory.
+scratch = ["${CARGO_TARGET_DIR:-target}", '${CARGO_BUILD_BUILD_DIR+${CARGO_BUILD_BUILD_DIR%%\{*}}']
+temporary = ["TMPDIR"]
+
+# Rust unit tests share their source files with the code, so a change's tests are those under
+# tests/ and the run is the workspace's.
+[toolchains.rust.tests]
+tests = ["**/tests/**/*.rs"]
+code = ["**/*.rs"]
+run = "cargo test --locked --message-format=json {selected} {report}"
+# A selection runs the integration-test targets whose sources Cargo's metadata names, a group of
+# them a package, each group ending in an empty argument: cargo runs every --test it is given in
+# every -p, so each package's run is its own. Any other file, such as a module a target
+# includes, or none, runs every package.
+select = '''if (( $# )); then cargo metadata --format-version 1 --no-deps --offline | jq -j --arg root "$(pwd -P)/" '[.packages[] | .name as $package | .targets[] | select(.kind == ["test"]) | {key: .src_path, value: [$package, .name]}] | from_entries as $tests | [$ARGS.positional[] | $tests[$root + .]] | if all(. != null) then group_by(.[0])[] | "-p\u0000\(.[0][0])\u0000" + (map("--test\u0000\(.[1])\u0000") | add) + "\u0000" else "--workspace\u0000" end' --args "$@"; else printf -- '--workspace\0'; fi'''
+report = "libtest"
+manifests = ["**/Cargo.toml", "Cargo.lock"]
+
+# A Rust project's quality lane runs rustfmt, in its pre-commit layer.
+[toolchains.rust.quality]
+capabilities = ["rust"]
+
+# rustfmt runs with the other formatters, in its pre-commit layer. The tests build before they
+# run, so their budget spends nothing compiling. Clippy fails on any lint warning of a local
+# package, the workspace's members and any path dependency outside it alike, Cargo's own lints
+# among them: the compiler's -D warnings reached neither those dependencies nor Cargo's lints.
+[toolchains.rust.lane]
+host = "linux"
+name = "Rust"
+runner = "ubuntu-24.04"
+timeout = 60
+capabilities = ["rust"]
+env = { CARGO_INCREMENTAL = "0", SCCACHE_BASEDIRS = "{root}" }
+commands = [
+  "cargo fmt --check",
+  "cargo test --workspace --locked --no-run",
+  "cargo clippy --workspace --all-targets --locked --config 'build.warnings=\"deny\"'",
+]
+tests = ["cargo test --workspace --locked --offline --message-format=json {report}"]
+
+# #[ignore] keeps every other mode's tests out of a bare run, and the name says which: one that
+# starts contract_, host_, e2e_ or quarantine_ is of that mode, one that holds "billable"
+# billable, and any other heavy. Host and end-to-end functions start host_ and e2e_.
+# libtest filters match within names.
+[toolchains.rust.modes.contract]
+select = "contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_"
+timeout = 60
+tests = ["cargo test --workspace --locked --offline --message-format=json -- --ignored {select} {report}"]
+
+[toolchains.rust.modes.heavy]
+select = "--skip contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_"
+timeout = 120
+tests = ['''cargo test --locked --message-format=json {selected} -- --ignored {select} {report}''']
+
+[toolchains.rust.modes.host]
+select = "host_ --skip e2e_ --skip billable --skip quarantine_"
+timeout = 120
+tests = ['''cargo test --locked --message-format=json {selected} -- --ignored {select} {report}''']
+
+[toolchains.rust.modes.e2e]
+select = "e2e_ --skip billable --skip quarantine_"
+timeout = 120
+tests = ['''cargo test --locked --message-format=json {selected} -- --ignored {select} {report}''']
+
+[toolchains.rust.modes.billable]
+select = "billable --skip quarantine_"
+timeout = 30
+tests = ["cargo test --workspace --locked --message-format=json -- --ignored {select} {report}"]
+
+[toolchains.rust.modes.quarantine]
+select = "quarantine_ $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --skip billable)"
+timeout = 120
+tests = [
+  "cargo test --workspace --locked --message-format=json -- --ignored {select} {report}",
+]
+
+# A project of its own, or a component, as Infra's engine is Infra's.
+[toolchains.go]
+mode-check = '''go test -json=false -list '{select}' ./... | { grep '^Test' | grep -v '^TestQuarantineBillable' || [ $? = 1 ]; }'''
+exclude-deferred = [
+  { runner = "go test ", prefix = "go test -count=1 -short -skip '^Test(Contract|Heavy|Host|E2E|Billable|Quarantine)' ", with = "go test -count=1 -short -skip '^Test(Contract|Heavy|Host|{modes})' ", join = "|", terms = { e2e = "E2E", billable = "Billable", quarantine = "Quarantine" } },
+  { runner = "go test ", prefix = "go test -count=1 -run ", with = "go test -count=1 -skip '^Test({modes})' -run ", join = "|", terms = { e2e = "E2E", billable = "Billable", quarantine = "Quarantine" } },
+]
+markers = [{ file = "go.mod" }]
+validation = ["scaffold/agents/go.md"]
+layers = ["toolchain/go"]
+capabilities = ["go", "golangci-lint"]
+pre-commit = ["go"]
+requires = ["go.mod"]
+warm = ["go mod download"]
+doctor = [{ what = "the modules go.sum names", run = "GOPROXY=off GOFLAGS=-mod=mod go mod download" }]
+# Go writes build and module caches, and links test binaries in a temporary directory.
+scratch = ["$(go env GOCACHE)", "$(go env GOMODCACHE)"]
+temporary = ["TMPDIR"]
+
+[toolchains.go.tests]
+tests = ["**/*_test.go"]
+support = ["**/testdata/**"]
+code = ["**/*.go"]
+# The engine reads a failed build's cause, which go test -json names a build-fail event.
+run = "go test -count=1 -failfast {selected} {report} || { status=$?; ! grep -q '\"Action\":\"build-fail\"' \"$KEROACK_REPORT.raw\" || {engine} go-build-cause {selected} >> \"$KEROACK_REPORT.raw\" || true; exit \"$status\"; }"
+# A selection runs its files' packages, none every package.
+select = '''if (( $# )); then for file; do printf './%s\0' "$(dirname -- "$file")"; done; else printf './...\0'; fi'''
+report = "go"
+manifests = ["go.mod", "go.sum"]
+
+# A Go project's quality lane runs gofmt, in its pre-commit layer.
+[toolchains.go.quality]
+capabilities = ["go"]
+
+# gofmt runs with the other formatters, in its pre-commit layer.
+[toolchains.go.lane]
+host = "linux"
+name = "Go"
+runner = "ubuntu-24.04"
+timeout = 30
+capabilities = ["go", "golangci-lint"]
+# Lanes and tests on one machine share golangci-lint's lock in the temporary folder: a run waits
+# for another rather than failing.
+commands = [
+  "go vet ./...",
+  "golangci-lint run --allow-serial-runners --default=none --enable=exhaustive --max-issues-per-linter=0 --max-same-issues=0 ./...",
+]
+tests = ["go test -count=1 -short -skip '^Test(Contract|Heavy|Host|E2E|Billable|Quarantine)' ./... {report}"]
+
+# A test's name says its mode: TestContract..., TestHeavy..., TestHost..., TestE2E...,
+# TestBillable..., TestQuarantine... (TestQuarantineBillable... for a quarantined billable one).
+[toolchains.go.modes.contract]
+select = "^TestContract"
+timeout = 20
+tests = ["go test -count=1 -run '{select}' ./... {report}"]
+
+[toolchains.go.modes.heavy]
+select = "^TestHeavy"
+timeout = 60
+tests = ['''go test -count=1 -run '{select}' {selected} {report}''']
+
+[toolchains.go.modes.host]
+select = "^TestHost"
+timeout = 60
+tests = ['''go test -count=1 -run '{select}' {selected} {report}''']
+
+[toolchains.go.modes.e2e]
+select = "^TestE2E"
+timeout = 60
+tests = ['''go test -count=1 -run '{select}' {selected} {report}''']
+
+[toolchains.go.modes.billable]
+select = "^TestBillable"
+timeout = 30
+tests = ["go test -count=1 -run '{select}' ./... {report}"]
+
+[toolchains.go.modes.quarantine]
+select = "^TestQuarantine"
+timeout = 60
+tests = ["go test -count=1 -run '{select}' $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo -skip ^TestQuarantineBillable) ./... {report}"]
+
+# C++ built by CMake, Linux-first: its toolchain is flutter-native's clang, CMake and Ninja. The
+# project's CMakePresets.json says how it builds and tests: its default workflow preset
+# configures build/, builds and runs CTest, which editors read as well.
+# CMakePresets.json, which its lane runs, marks a CMake part.
+[toolchains.cmake]
+mode-check = '''
+[[ -f build/CMakeCache.txt && -f build/CTestTestfile.cmake ]] || { echo "CTest's mode proof needs the configured tree in build" >&2; exit 2; }
+ctest --preset default -N --show-only=json-v1 {select} | jq -r '.tests[].name'
+'''
+exclude-deferred = [
+  { runner = "ctest ", prefix = "ctest --preset default -LE 'contract|heavy|host|e2e|billable|quarantine' ", with = "ctest --preset default -LE 'contract|heavy|host|{modes}' ", join = "|" },
+  { runner = "ctest ", prefix = "ctest --preset default -L contract -LE 'heavy|host|e2e|billable|quarantine' ", with = "ctest --preset default -L contract -LE 'heavy|host|{modes}' ", join = "|" },
+  { runner = "ctest ", prefix = "ctest --preset default -L heavy -LE 'host|e2e|billable|quarantine' ", with = "ctest --preset default -L heavy -LE 'host|{modes}' ", join = "|" },
+]
+markers = [{ file = "CMakePresets.json" }]
+validation = ["scaffold/agents/cmake.md"]
+layers = ["toolchain/cpp"]
+hosts = ["linux"]
+capabilities = ["cpp", "sccache"]
+pre-commit = ["cpp"]
+requires = ["CMakeLists.txt", "CMakePresets.json"]
+# CTest logs its runs in the build directory.
+scratch = ["build"]
+
+# Each test file builds into an executable CTest runs, so the run is the workflow's, in the
+# build directory development keeps.
+[toolchains.cmake.tests]
+tests = ["tests/**/*_test.cpp"]
+support = ["tests/**"]
+code = ["**/*.cpp", "**/*.hpp"]
+run = "cmake --workflow --preset default {report}"
+# CTest registers each test under a name of its own, which no file name gives: a selection prints
+# no argument, running the mode whole.
+select = "true"
+report = "ctest"
+manifests = ["CMakeLists.txt", "CMakePresets.json"]
+
+# It configures afresh, so a build directory another host or container configured never leaks
+# into this one, and sccache serves the compiles that rebuild.
+[toolchains.cmake.lane]
+host = "linux"
+name = "CMake"
+runner = "ubuntu-24.04"
+timeout = 30
+capabilities = ["cpp", "sccache"]
+env = { CMAKE_CXX_COMPILER_LAUNCHER = "sccache", SCCACHE_BASEDIRS = "{root}" }
+commands = ["cmake --preset default --fresh", "cmake --build --preset default"]
+tests = ["ctest --preset default -LE 'contract|heavy|host|e2e|billable|quarantine' {report}"]
+
+# CTest's labels: a test's LABELS name its modes.
+[toolchains.cmake.modes.contract]
+select = "-L contract -LE 'heavy|host|e2e|billable|quarantine'"
+timeout = 20
+tests = ["ctest --preset default {select} {report}"]
+
+[toolchains.cmake.modes.heavy]
+select = "-L heavy -LE 'host|e2e|billable|quarantine'"
+timeout = 60
+tests = ['''ctest --preset default {select} {selected} {report}''']
+
+[toolchains.cmake.modes.host]
+select = "-L host -LE 'e2e|billable|quarantine'"
+timeout = 60
+tests = ['''ctest --preset default {select} {selected} {report}''']
+
+[toolchains.cmake.modes.e2e]
+select = "-L e2e -LE 'billable|quarantine'"
+timeout = 60
+tests = ['''ctest --preset default {select} {selected} {report}''']
+
+[toolchains.cmake.modes.billable]
+select = "-L billable -LE quarantine"
+timeout = 30
+tests = ["ctest --preset default {select} {report}"]
+
+[toolchains.cmake.modes.quarantine]
+select = "-L quarantine $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo -LE billable)"
+timeout = 60
+tests = ["ctest --preset default {select} {report}"]
+
+# Components alone: a project's sub-project with its own lockfile and tests, gated by a lane of
+# its own from its path. A Python sub-project keeps its own uv project; a Node package runs
+# Node's own test runner, which finds *.test.js, *.test.mjs and *.test.cjs files; a Dart package
+# runs dart test, a Flutter one flutter test.
+[toolchains.python-tests]
+markers = [{ file = "pytest.ini" }, { file = "pyproject.toml", key = "tool.pytest.ini_options" }]
+component-of = "python"
+capabilities = ["python", "uv"]
+requires = ["pyproject.toml", "uv.lock"]
+sync = ["uv sync --locked"]
+scratch = ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"]
+temporary = ["TMPDIR"]
+
+[toolchains.python-tests.tests]
+# An integration suite's tests may sit at its root, where pytest finds them.
+tests = ["test_*.py", "tests/**/test_*.py", "integration/**/test_*.py"]
+support = ["tests/**"]
+code = ["**/*.py"]
+run = "uv run --no-sync pytest -q -p no:cacheprovider -m '' -x {selected}"
+reruns = "--reruns 1"
+manifests = ["pyproject.toml", "uv.lock"]
+records-impact = true
+# A test command run with this variable collects its tests, under its marker expression, and
+# runs none: collection reports the files holding them.
+collect = "PYTEST_ADDOPTS=--collect-only"
+
+[toolchains.python-tests.lane]
+host = "linux"
+name = "Python tests"
+runner = "ubuntu-24.04"
+timeout = 30
+capabilities = ["python", "uv"]
+tests = ["uv run --offline --no-sync pytest -p no:cacheprovider {selected} || [ $? -eq 5 ]"]
+
+# A Python package component, marked as an own part's package is: its lane also checks its format,
+# lints and type-checks it from its locked environment, which a test suite need not hold, and
+# Infra renders its version.py, from its layer, which reads the component's own version.txt,
+# where the component holds none or Infra's rendering.
+[toolchains.python-tests.package]
+markers = [{ file = "pyproject.toml", key = "tool.hatch.version.path", value = "version.py" }]
+layers = ["toolchain/python-package"]
+stubs = ["version.py"]
+commands = [
+  "uv run --offline --no-sync ruff format --check",
+  "uv run --offline --no-sync ruff check",
+  "uv run --offline --no-sync mypy",
+]
+
+# A repository's own audit, a component at its root: it scans for secrets the files Git holds in
+# the working tree, its submodules' and the untracked ones but none it ignores, copied apart, then
+# the history. Under act a job binds the user's checkout, whose ignored files are not the
+# repository's.
+[toolchains.repository-audit]
+markers = [{ file = ".gitleaks.toml" }]
+
+[toolchains.repository-audit.lane]
+host = "linux"
+name = "Audit"
+runner = "ubuntu-24.04"
+timeout = 15
+capabilities = ["bash", "git", "gitleaks"]
+commands = [
+  '''tree="$(mktemp -d)"; trap 'rm -rf -- "$tree"' EXIT; { git ls-files -z --cached --recurse-submodules; git ls-files -z --others --exclude-standard; } | tar --create --file - --null --no-recursion --ignore-failed-read --files-from - | tar --extract --file - --directory "$tree"; gitleaks dir --redact --no-banner "$tree"''',
+  "gitleaks git --redact --no-banner .",
+]
+
+[toolchains.node-tests]
+# The proof reads names by the mode's prefix. Changing a Node mode's pattern requires
+# changing this row too.
+mode-check = '''node --test {select} --test-reporter=tap | tee /dev/stderr | { grep -E '^ *(not )?ok [0-9]+ - {mode}:' || [ $? = 1 ]; }'''
+markers = [{ file = "package.json" }]
+capabilities = ["node"]
+requires = ["package.json", "package-lock.json"]
+sync = ["npm ci --no-audit --no-fund"]
+
+[toolchains.node-tests.tests]
+tests = ["**/*.test.js", "**/*.test.mjs", "**/*.test.cjs"]
+code = ["**/*.js", "**/*.mjs", "**/*.cjs"]
+run = "node --test {report} {selected}"
+report = "node"
+manifests = ["package.json", "package-lock.json"]
+
+[toolchains.node-tests.lane]
+host = "linux"
+name = "Node tests"
+runner = "ubuntu-24.04"
+timeout = 20
+capabilities = ["node"]
+tests = ["node --test --test-skip-pattern '^(?:contract|heavy|host|native|e2e|billable|quarantine):' {report}"]
+
+# A test's or suite's name starts with its mode, a suite's naming its tests': "heavy: ...", and
+# "quarantine: billable: ..." for a quarantined billable one.
+[toolchains.node-tests.modes.contract]
+select = "--test-name-pattern '^contract:'"
+timeout = 20
+tests = ["node --test {select} {report}"]
+
+[toolchains.node-tests.modes.heavy]
+select = "--test-name-pattern '^heavy:'"
+timeout = 60
+tests = ["node --test {select} {report} {selected}"]
+
+[toolchains.node-tests.modes.host]
+select = "--test-name-pattern '^host:'"
+timeout = 60
+tests = ["node --test {select} {report} {selected}"]
+
+# A part's optional native.expected lists exact bare names its native run must pass.
+[toolchains.node-tests.modes.native]
+select = "--test-name-pattern '^native:'"
+timeout = 120
+tests = [
+  "node --test {select} {report}",
+  '''[ ! -f native.expected ] || jq -nr --rawfile expected native.expected '
+  [inputs | select(.type == "test:pass" and .entryFile != null and .testType == "test"
+    and .skip == null and .todo == null and .expectFailure == null) | .name] as $passed
+  | $expected | split("\n") | if .[-1] == "" then .[:-1] else . end
+  | map(select(IN(.; $passed[]) | not) | "native.expected: \(.) did not pass\n")
+  | if length > 0 then join("") | halt_error(1) else empty end
+' "$KEROACK_REPORT.raw"''',
+]
+
+[toolchains.node-tests.modes.e2e]
+select = "--test-name-pattern '^e2e:'"
+timeout = 60
+tests = ["node --test {select} {report} {selected}"]
+
+[toolchains.node-tests.modes.billable]
+select = "--test-name-pattern '^billable:'"
+timeout = 30
+tests = ["node --test {select} {report}"]
+
+[toolchains.node-tests.modes.quarantine]
+select = "--test-name-pattern '^quarantine:' $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --test-skip-pattern ^quarantine:.billable:)"
+timeout = 60
+tests = [
+  "node --test {select} {report}",
+]
+
+[toolchains.dart-tests]
+markers = [{ file = "pubspec.yaml", lacks = '''(?m)^\s+sdk:\s*["']?flutter["']?\s*$''' }]
+component-of = "dart"
+capabilities = ["dart"]
+requires = ["pubspec.yaml", "pubspec.lock"]
+sync = ["dart pub get --enforce-lockfile"]
+scratch = [
+  '$(cache="$(dirname "$(command -v dart)")/cache"; [[ ! -d $cache ]] || printf %s "$cache")', ".dart_tool",
+  "$HOME/.dart-tool",
+]
+temporary = ["TMPDIR"]
+
+[toolchains.dart-tests.tests]
+tests = ["test/**/*_test.dart"]
+support = ["test/**"]
+code = ["**/*.dart"]
+run = "dart test {report} {selected} || { status=$?; dart analyze --format=json {selected} >> \"$KEROACK_REPORT.raw\" || true; exit \"$status\"; }"
+report = "dart"
+manifests = ["pubspec.yaml", "pubspec.lock"]
+
+[toolchains.dart-tests.quality]
+commands = ["dart analyze"]
+
+[toolchains.dart-tests.lane]
+host = "linux"
+name = "Dart tests"
+runner = "ubuntu-24.04"
+timeout = 20
+capabilities = ["dart"]
+tests = ["dart test {report}"]
+
+# A Flutter component builds, as a Flutter part does, for each of Flutter's targets whose tree at
+# its path holds tracked files, and runs that target's checks beside its lanes. Its sync generates
+# the localizations its l10n.yaml configures, as a Flutter part's does, ahead of its analysis,
+# tests and builds, which skip pub; flutter gen-l10n fails where none is configured.
+[toolchains.flutter-tests]
+markers = [{ file = "pubspec.yaml", pattern = '''(?m)^\s+sdk:\s*["']?flutter["']?\s*$''' }]
+component-of = "flutter"
+trees = true
+capabilities = ["flutter"]
+requires = ["pubspec.yaml", "pubspec.lock"]
+sync = ["flutter pub get --enforce-lockfile ${KEROACK_OFFLINE:+--offline}", "[[ ! -f l10n.yaml ]] || flutter gen-l10n"]
+scratch = [
+  '$(dirname "$(command -v flutter)")/cache', ".dart_tool", "build", "$HOME/.dart-tool", "/dev/shm",
+  "${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome-for-testing",
+]
+temporary = ["TMPDIR"]
+
+[toolchains.flutter-tests.tests]
+tests = ["test/**/*_test.dart"]
+support = ["test/**"]
+code = ["**/*.dart"]
+run = "flutter test --no-pub --fail-fast {report} {selected} || { status=$?; dart analyze --format=json {selected} >> \"$KEROACK_REPORT.raw\" || true; exit \"$status\"; }"
+report = "dart"
+manifests = ["pubspec.yaml", "pubspec.lock"]
+
+[toolchains.flutter-tests.quality]
+commands = ["flutter analyze --no-pub"]
+
+[toolchains.flutter-tests.lane]
+host = "linux"
+name = "Flutter tests"
+runner = "ubuntu-24.04"
+timeout = 20
+capabilities = ["flutter"]
+tests = ["flutter test --no-pub --concurrency 4 {report}"]
+
+# What project create starts a project from, and nothing after it reads: the toolchain its files
+# mark, its initial test modes, the layers it renders after the toolchain's, its options' and its own, which hold no stub
+# and no shared file but its options', and its templates' dependencies, which the project's package
+# name must not take. A project other than a Python one keeps its tools in toolchain/tools' uv
+# project.
+[starters.python-workspace]
+toolchain = "python"
+layers = ["starter/python-workspace"]
+reserved = ["mypy", "pre-commit", "pytest", "pytest-rerunfailures", "pytest-xdist"]
+
+[starters.python-library]
+toolchain = "python"
+layers = ["toolchain/python-package", "starter/python-library"]
+reserved = ["hatchling", "mypy", "pre-commit", "pytest", "pytest-rerunfailures", "pytest-xdist"]
+
+[starters.python-service]
+toolchain = "python"
+layers = ["toolchain/python-package", "toolchain/python-images", "starter/python-service"]
+reserved = ["hatchling", "mypy", "pre-commit", "pytest", "pytest-rerunfailures", "pytest-xdist"]
+
+[starters.dart-tui]
+modes = ["heavy"]
+toolchain = "dart"
+layers = ["toolchain/tools", "starter/dart-tui"]
+reserved = ["dart-tui", "lints", "pre-commit", "test"]
+
+[starters.flutter-app]
+toolchain = "flutter"
+layers = ["toolchain/tools", "starter/flutter-app"]
+reserved = [
+  "flutter", "flutter-lints", "flutter-localizations", "flutter-riverpod", "flutter-test",
+  "go-router", "intl", "pre-commit",
+]
+
+[starters.go-module]
+toolchain = "go"
+layers = ["toolchain/tools", "starter/go-module"]
+reserved = ["pre-commit"]
+
+[starters.rust-workspace]
+toolchain = "rust"
+layers = ["toolchain/tools", "starter/rust-workspace"]
+reserved = ["pre-commit"]
+
+# CMake's own target names and the starter's, which the project's executable must not take.
+[starters.cmake-project]
+toolchain = "cmake"
+layers = ["toolchain/tools", "starter/cmake-project"]
+reserved = [
+  "all", "clean", "edit-cache", "greeting", "greeting-test", "help", "install", "pre-commit",
+  "preinstall", "rebuild-cache", "test",
+]
+
+# Every Dart-toolchain project carries flutter-visual-inspection (a terminal project converted
+# to Flutter already has it) and screenshot; Dart's rules stay off Flutter's, whose files glob
+# *.dart. Only Flutter applications build for Android and the Web, so their skills sit there.
+[links.universal]
+rules = ["bash", "powershell", "python", "python-uv"]
+skills = ["draft-goal", "grill-me", "grilling", "playwright-cli", "sync-upstream-skills"]
+
+[links.service]
+skills = ["fastapi-router-py", "pydantic-models-py"]
+
+[links.dart]
+rules = ["dart", "dart-pub"]
+skills = [
+  "dart-add-unit-test", "dart-build-cli-app", "dart-collect-coverage", "dart-fix-runtime-errors",
+  "dart-generate-test-mocks", "dart-migrate-to-checks-package", "dart-resolve-package-conflicts",
+  "dart-run-static-analysis", "dart-setup-ffi-assets", "dart-use-doc-examples",
+  "dart-use-ffigen", "dart-use-path-package", "dart-use-pattern-matching",
+  "dart-use-primary-constructors", "dart-write-documentation", "flutter-visual-inspection",
+  "screenshot",
+]
+
+[links.flutter]
+rules = ["flutter", "flutter-hot-reload", "flutter-pub"]
+skills = [
+  "a11y-debugging", "android-cli", "chrome-devtools", "chrome-extensions", "debug-optimize-lcp",
+  "flutter-add-integration-test", "flutter-add-widget-preview", "flutter-add-widget-test",
+  "flutter-apply-architecture-best-practices", "flutter-build-responsive-layout",
+  "flutter-fix-layout-issues", "flutter-implement-json-serialization",
+  "flutter-setup-declarative-routing", "flutter-setup-localization", "flutter-use-http-package",
+  "memory-leak-debugging", "modern-web-guidance", "troubleshooting",
+]
+
+# Every lane's environment beneath its own, by the system the lane runs on (Linux under act and
+# the declared lane host when hosted, or this machine): a fixed time zone and hash seed, no global
+# package:test configuration (it names no file), and on Linux the C.UTF-8 locale, which macOS and
+# Windows runners do not ship. pytest's workers are the caller's PYTEST_XDIST_AUTO_NUM_WORKERS,
+# four where it gives none, as Infra's pytest plugin says.
+[env.linux]
+DART_TEST_CONFIG = ""
+LC_ALL = "C.UTF-8"
+PYTHONHASHSEED = "0"
+TZ = "UTC"
+
+[env.macos]
+DART_TEST_CONFIG = ""
+PYTHONHASHSEED = "0"
+TZ = "UTC"
+
+[env.windows]
+DART_TEST_CONFIG = ""
+PYTHONHASHSEED = "0"
+TZ = "UTC"
+
+[platforms.android]
+label = "Android"
+runner = "ubuntu-24.04"
+host = "linux"
+timeout = 30
+
+[platforms.ios]
+label = "iOS"
+runner = "macos-15"
+host = "macos"
+timeout = 30
+
+[platforms.linux]
+label = "Linux"
+runner = "ubuntu-24.04"
+host = "linux"
+timeout = 20
+
+[platforms.macos]
+label = "macOS"
+runner = "macos-15"
+host = "macos"
+timeout = 30
+
+[platforms.web]
+label = "Web"
+runner = "ubuntu-24.04"
+host = "linux"
+timeout = 20
+
+[platforms.windows]
+label = "Windows"
+runner = "windows-2025"
+host = "windows"
+timeout = 30

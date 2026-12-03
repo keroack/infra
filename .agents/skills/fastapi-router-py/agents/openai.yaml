@@ -1,0 +1,8 @@
+interface:
+  display_name: FastAPI Router
+  short_description: Create FastAPI routers with CRUD operations and auth
+  default_prompt: >-
+    Use $fastapi-router-py to create FastAPI routers with CRUD operations,
+    authentication dependencies, and response models.
+policy:
+  allow_implicit_invocation: true

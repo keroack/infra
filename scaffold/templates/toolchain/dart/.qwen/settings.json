@@ -1,0 +1,14 @@
+{
+  "tools": {
+    "todoWrite": {
+      "enabled": true
+    }
+  },
+  "mcpServers": {
+    "dart-mcp-server": {
+      "command": "dart",
+      "args": ["mcp-server"]
+    }
+  },
+  "$version": 4
+}

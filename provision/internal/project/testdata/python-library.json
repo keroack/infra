@@ -1,0 +1,180 @@
+{
+  "schema": 11,
+  "preview": true,
+  "name": "demo-library",
+  "execution": "hosted",
+  "host": "linux",
+  "stubs": [
+    ".envrc",
+    "setup.sh",
+    "setup.ps1",
+    ".github/workflows/quality.yaml",
+    "AGENTS.md",
+    "version.py"
+  ],
+  "shared": [
+    ".pre-commit-config.yaml",
+    ".editorconfig",
+    ".gitattributes",
+    ".prettierrc.json",
+    ".worktreeinclude",
+    ".claude/settings.json",
+    ".grok/config.toml",
+    ".qwen/settings.json",
+    ".vscode/extensions.json",
+    ".vscode/settings_recommended.json",
+    ".agents/hooks/run.sh",
+    ".agents/hooks.json",
+    ".codex/hooks.json",
+    "opencode.json"
+  ],
+  "templates": {},
+  "commands": {
+    "fix": "uv run --locked pre-commit run --all-files",
+    "test": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh project test --root . --",
+    "ci": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml",
+    "jobs": {
+      "lane": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane"
+    }
+  },
+  "requires": ["pyproject.toml", "uv.lock", ".pre-commit-config.yaml"],
+  "platforms": [],
+  "development": {
+    "capabilities": [
+      "bash",
+      "direnv",
+      "gh",
+      "git",
+      "jq",
+      "node",
+      "pwsh",
+      "python",
+      "ripgrep",
+      "uv"
+    ],
+    "notes": []
+  },
+  "sync": ["uv sync --locked"],
+  "warm": [
+    {
+      "path": ".",
+      "run": "uv run --locked pre-commit install-hooks"
+    }
+  ],
+  "doctor": [
+    {
+      "path": ".",
+      "what": "the packages uv.lock names",
+      "run": "out=$(uv sync --locked --offline --dry-run --no-install-project --no-install-workspace --no-install-local 2\u003e\u00261) \u0026\u0026 ! grep -q '^Would download' \u003c\u003c\u003c \"$out\""
+    }
+  ],
+  "lanes": [
+    {
+      "id": "quality-python",
+      "name": "Python",
+      "runner": "ubuntu-24.04",
+      "timeout": 40,
+      "capabilities": ["python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/quality-python.json",
+        "KEROACK_TEST_MODES": "light contract",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-python --env KEROACK_LANE=quality-python",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --offline --no-sync pytest -p no:cacheprovider {selected} || [ $? -eq 5 ]"
+      ],
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'uv run --offline --no-sync pytest -p no:cacheprovider --collect-only -qq \u003e\u00262 || [ $? -eq 5 ]') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a test of a mode it does not declare' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "quality",
+      "name": "Quality",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["bash", "git", "jq", "node", "pwsh", "python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality --env KEROACK_LANE=quality",
+      "commands": [
+        "uv sync --locked",
+        "uv run --locked pre-commit run {hooks} --show-diff-on-failure"
+      ],
+      "tests": [],
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "test-python-contract",
+      "name": "Contract tests",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/test-python-contract.json",
+        "KEROACK_TEST_MODES": "light contract",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "contract",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-python-contract --env KEROACK_LANE=test-python-contract",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not e2e and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    }
+  ],
+  "deferred": [],
+  "expected_lanes": 3,
+  "max_parallel": 3,
+  "test_first": {
+    "tests": ["tests/**/test_*.py", "integration/**/test_*.py"],
+    "code": ["**/*.py"]
+  },
+  "records_impact": true,
+  "artifact_server": true
+}

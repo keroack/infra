@@ -1,0 +1,17 @@
+# actionlint (pinned at its latest, v1.7.12) rejects GitHub's `uses: $/...`
+# self-repository syntax, so these workflows keep `uses: ./...` local action
+# references until actionlint accepts them. zizmor matches ignore entries by
+# file name.
+rules:
+  self-repository:
+    ignore:
+      - ci.yaml
+      - quality.yaml
+      # The composite actions; zizmor knows actions by this file name alone.
+      - action.yaml
+  unpinned-uses:
+    ignore:
+      # Both workflow stubs' templates name their pin __INFRA_COMMIT__, which refresh renders as the
+      # consumer's recorded Infra gitlink.
+      - build-image.yaml
+      - quality.yaml

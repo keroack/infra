@@ -1,0 +1,8 @@
+interface:
+  display_name: Pydantic Models
+  short_description: Create Pydantic models following the multi-model pattern
+  default_prompt: >-
+    Use $pydantic-models-py to create Pydantic models following the
+    multi-model pattern for clean API contracts.
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,7 @@
+interface:
+  display_name: "Flutter Visual Inspection"
+  short_description: "Screenshot and inspect a running debug Flutter app"
+  default_prompt: "Use $flutter-visual-inspection to screenshot the running app and confirm this change in pixels."
+
+policy:
+  allow_implicit_invocation: true

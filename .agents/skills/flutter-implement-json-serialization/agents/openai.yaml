@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter JSON Serialization
+  short_description: Implement fromJson and toJson serialization models
+  default_prompt: Use $flutter-implement-json-serialization to implement fromJson
+    and toJson model serialization via dart:convert.
+policy:
+  allow_implicit_invocation: true

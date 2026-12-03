@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Pattern Matching
+  short_description: Apply modern switch expressions and pattern matching
+  default_prompt: Use $dart-use-pattern-matching to apply modern switch expressions
+    and pattern matching in Dart.
+policy:
+  allow_implicit_invocation: true

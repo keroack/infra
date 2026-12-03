@@ -1,0 +1,9 @@
+[project]
+name = "automation"
+dynamic = ["version"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.version]
+path = "version.py"

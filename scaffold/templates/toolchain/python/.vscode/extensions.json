@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "ms-python.mypy-type-checker",
+    "editorconfig.editorconfig",
+    "esbenp.prettier-vscode",
+    "tamasfe.even-better-toml",
+    "charliermarsh.ruff"
+  ]
+}

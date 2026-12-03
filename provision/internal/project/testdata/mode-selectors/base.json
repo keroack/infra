@@ -1,0 +1,144 @@
+{
+  "python": {
+    "contract": [
+      "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not e2e and not quarantine' {selected} || [ $? -eq 5 ]"
+    ],
+    "heavy": [
+      "uv run --no-sync pytest -p no:cacheprovider {reruns} --durations=25 -m 'heavy and not host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+    ],
+    "host": [
+      "uv run --no-sync pytest -p no:cacheprovider {reruns} --durations=25 -m 'host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+    ],
+    "e2e": [
+      "uv run --no-sync pytest -p no:cacheprovider {reruns} -m 'e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+    ],
+    "billable": [
+      "uv run --no-sync pytest -p no:cacheprovider {reruns} -m 'billable and not quarantine' || [ $? -eq 5 ]"
+    ],
+    "quarantine": [
+      "uv run --no-sync pytest -p no:cacheprovider -m \"quarantine$([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo ' and not billable')\" || [ $? -eq 5 ]"
+    ]
+  },
+  "dart": {
+    "contract": [
+      "dart test --run-skipped --tags contract --exclude-tags 'heavy || host || e2e || billable || quarantine' --concurrency 4 {report}"
+    ],
+    "heavy": [
+      "dart test --run-skipped --tags heavy --exclude-tags 'host || e2e || billable || quarantine' --concurrency 4 {report} {selected}"
+    ],
+    "host": [
+      "dart test --run-skipped --tags host --exclude-tags 'e2e || billable || quarantine' --concurrency 4 {report} {selected}"
+    ],
+    "e2e": [
+      "dart test --run-skipped --tags e2e --exclude-tags 'billable || quarantine' {report} {selected}"
+    ],
+    "billable": [
+      "dart test --run-skipped --tags billable --exclude-tags quarantine {report}"
+    ],
+    "quarantine": [
+      "dart test --run-skipped --tags quarantine $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --exclude-tags billable) {report}"
+    ]
+  },
+  "flutter": {
+    "contract": [
+      "flutter test --no-pub --run-skipped --tags contract --exclude-tags 'heavy || host || e2e || billable || quarantine' --concurrency 4 {report}"
+    ],
+    "heavy": [
+      "flutter test --no-pub --run-skipped --tags heavy --exclude-tags 'host || e2e || billable || quarantine' --concurrency 4 {report} {selected}"
+    ],
+    "host": [
+      "flutter test --no-pub --run-skipped --tags host --exclude-tags 'e2e || billable || quarantine' --concurrency 4 {report} {selected}"
+    ],
+    "e2e": [
+      "flutter test --no-pub --run-skipped --tags e2e --exclude-tags 'billable || quarantine' {report} {selected}"
+    ],
+    "billable": [
+      "flutter test --no-pub --run-skipped --tags billable --exclude-tags quarantine --dart-define=KEROACK_BILLABLE_TESTS=$KEROACK_BILLABLE_TESTS {report}"
+    ],
+    "quarantine": [
+      "flutter test --no-pub --run-skipped --tags quarantine $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --exclude-tags billable) --dart-define=KEROACK_BILLABLE_TESTS=${KEROACK_BILLABLE_TESTS:-} {report}"
+    ]
+  },
+  "rust": {
+    "contract": [
+      "cargo test --workspace --locked --offline --message-format=json -- --ignored contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_ {report}"
+    ],
+    "heavy": [
+      "cargo test --locked --message-format=json {selected} -- --ignored --skip contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_ {report}"
+    ],
+    "host": [
+      "cargo test --locked --message-format=json {selected} -- --ignored host_ --skip e2e_ --skip billable --skip quarantine_ {report}"
+    ],
+    "e2e": [
+      "cargo test --locked --message-format=json {selected} -- --ignored e2e_ --skip billable --skip quarantine_ {report}"
+    ],
+    "billable": [
+      "cargo test --workspace --locked --message-format=json -- --ignored billable --skip quarantine_ {report}"
+    ],
+    "quarantine": [
+      "cargo test --workspace --locked --message-format=json -- --ignored quarantine_ $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --skip billable) {report}"
+    ]
+  },
+  "go": {
+    "contract": ["go test -run '^TestContract' ./... {report}"],
+    "heavy": ["go test -run '^TestHeavy' {selected} {report}"],
+    "host": ["go test -run '^TestHost' {selected} {report}"],
+    "e2e": ["go test -run '^TestE2E' {selected} {report}"],
+    "billable": ["go test -run '^TestBillable' ./... {report}"],
+    "quarantine": [
+      "go test -run '^TestQuarantine' $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo -skip ^TestQuarantineBillable) ./... {report}"
+    ]
+  },
+  "cmake": {
+    "contract": [
+      "ctest --preset default -L contract -LE 'heavy|host|e2e|billable|quarantine' {report}"
+    ],
+    "heavy": [
+      "ctest --preset default -L heavy -LE 'host|e2e|billable|quarantine' {selected} {report}"
+    ],
+    "host": [
+      "ctest --preset default -L host -LE 'e2e|billable|quarantine' {selected} {report}"
+    ],
+    "e2e": [
+      "ctest --preset default -L e2e -LE 'billable|quarantine' {selected} {report}"
+    ],
+    "billable": ["ctest --preset default -L billable -LE quarantine {report}"],
+    "quarantine": [
+      "ctest --preset default -L quarantine $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo -LE billable) {report}"
+    ]
+  },
+  "node-tests": {
+    "contract": ["node --test --test-name-pattern '^contract:' {report}"],
+    "heavy": ["node --test --test-name-pattern '^heavy:' {report} {selected}"],
+    "host": ["node --test --test-name-pattern '^host:' {report} {selected}"],
+    "native": [
+      "node --test --test-name-pattern '^native:' {report}",
+      "[ ! -f native.expected ] || jq -nr --rawfile expected native.expected '\n  [inputs | select(.type == \"test:pass\" and .entryFile != null and .testType == \"test\"\n    and .skip == null and .todo == null and .expectFailure == null) | .name] as $passed\n  | $expected | split(\"\\n\") | if .[-1] == \"\" then .[:-1] else . end\n  | map(select(IN(.; $passed[]) | not) | \"native.expected: \\(.) did not pass\\n\")\n  | if length > 0 then join(\"\") | halt_error(1) else empty end\n' \"$KEROACK_REPORT.raw\""
+    ],
+    "e2e": ["node --test --test-name-pattern '^e2e:' {report} {selected}"],
+    "billable": ["node --test --test-name-pattern '^billable:' {report}"],
+    "quarantine": [
+      "node --test --test-name-pattern '^quarantine:' $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --test-skip-pattern ^quarantine:.billable:) {report}"
+    ]
+  },
+  "flutter-web": {
+    "light": [
+      "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}"
+    ],
+    "contract": [
+      "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags contract --exclude-tags 'heavy || host || e2e || billable || quarantine' --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}"
+    ],
+    "heavy": [
+      "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags heavy --exclude-tags 'host || e2e || billable || quarantine' --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}"
+    ],
+    "host": [
+      "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags host --exclude-tags 'e2e || billable || quarantine' --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}"
+    ],
+    "e2e": [
+      "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags e2e --exclude-tags 'billable || quarantine' --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}"
+    ],
+    "quarantine": [
+      "CHROME_EXECUTABLE=chrome flutter test --platform chrome --no-pub --run-skipped --tags quarantine $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --exclude-tags billable) --dart-define=KEROACK_BILLABLE_TESTS=${KEROACK_BILLABLE_TESTS:-} --dart-define=KEROACK_EXPECT_WEB_TEST_RUNTIME=true --concurrency=1 --fail-fast --reporter expanded {report} {files}"
+    ]
+  }
+}

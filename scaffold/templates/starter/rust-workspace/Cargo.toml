@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.98"
+
+[workspace.lints.clippy]
+match_wildcard_for_single_variants = "deny"
+wildcard_enum_match_arm = "deny"

@@ -1,0 +1,95 @@
+name: Images
+description: >-
+  Build the declared images, with the Infra the checkout's gitlink pins: on the estate's
+  runners, OCI archives from the BuildKit daemon the runner provides; under act, local images
+  with Docker. Writes a complete JSON receipt.
+inputs:
+  elevation:
+    description: Elevation policy for provisioning the image tools under act, never or allow.
+    required: false
+    default: never
+  targets:
+    description: Space-separated image targets to build; empty builds every declared image.
+    required: false
+    default: ""
+  verify-reproducibility:
+    description: Rebuild remote images without cache and require matching OCI digests.
+    required: false
+    default: "false"
+outputs:
+  present:
+    description: Whether the project declares images yet.
+    value: ${{ steps.prepare.outputs.present }}
+  changed:
+    description: Whether declared image inputs changed (or build was explicitly triggered).
+    value: ${{ steps.prepare.outputs.changed }}
+  commit-oid:
+    description: The commit the images come from.
+    value: ${{ steps.prepare.outputs.commit_oid }}
+  receipt:
+    description: Absolute path to the complete JSON image receipt.
+    value: ${{ steps.build.outputs.receipt }}
+  archive:
+    description: >-
+      Absolute path to the single exported OCI archive on the estate's runners; empty under act or
+      when multiple targets are exported.
+    value: ${{ steps.build.outputs.archive }}
+  archives:
+    description: >-
+      JSON object mapping each exported image target to its OCI archive path on the estate's
+      runners; empty under act.
+    value: ${{ steps.build.outputs.archives }}
+# Composite actions reach Infra's scripts through their own path.
+runs:
+  using: composite
+  steps:
+    - name: Synchronize pinned submodules
+      shell: bash
+      env:
+        ACTION_REF: ${{ github.action_ref }}
+        TARGETS: ${{ inputs.targets }}
+        GITHUB_BEFORE_SHA: ${{ github.event.before }}
+      run: bash "$GITHUB_ACTION_PATH/prepare.sh" --sync
+    - name: Check the pin and read the descriptor
+      id: prepare
+      shell: bash
+      # Evaluated before the step runs, while it still names this action's own pin.
+      env:
+        ACTION_REF: ${{ github.action_ref }}
+        TARGETS: ${{ inputs.targets }}
+        GITHUB_BEFORE_SHA: ${{ github.event.before }}
+      run: bash "$GITHUB_ACTION_PATH/prepare.sh"
+    - name: Provision the image tools
+      if: steps.prepare.outputs.present == 'true' && steps.prepare.outputs.client == 'docker'
+      shell: bash
+      env:
+        CAPABILITIES: bash docker git jq
+        ELEVATION: ${{ inputs.elevation }}
+      run: bash "$GITHUB_ACTION_PATH/../provision-tools/install.sh"
+    - name: Resolve the pinned Buildx client
+      id: toolchain
+      if: steps.prepare.outputs.present == 'true' && steps.prepare.outputs.client == 'docker'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/resolve-toolchain.sh"
+    - name: Install the pinned Buildx client
+      if: steps.prepare.outputs.present == 'true' && steps.prepare.outputs.client == 'docker'
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      with:
+        version: ${{ steps.toolchain.outputs.buildx }}
+        driver: docker
+        use: false
+        cleanup: false
+        cache-binary: false
+    - name: Build the declared images
+      id: build
+      if: steps.prepare.outputs.present == 'true' && steps.prepare.outputs.changed != 'false'
+      shell: bash
+      env:
+        KEROACK_IMAGE_ACTION_REF: ${{ steps.prepare.outputs.action_ref }}
+        CLIENT: ${{ steps.prepare.outputs.client }}
+        COMMIT_OID: ${{ steps.prepare.outputs.commit_oid }}
+        GIT_REF: ${{ steps.prepare.outputs.git_ref }}
+        LOCAL_REPOSITORY: ${{ steps.prepare.outputs.repository }}
+        TARGETS: ${{ steps.prepare.outputs.targets }}
+        KEROACK_VERIFY_REPRODUCIBILITY: ${{ inputs.verify-reproducibility }}
+      run: bash "$GITHUB_ACTION_PATH/build.sh"

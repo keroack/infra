@@ -1,0 +1,4 @@
+[project]
+schema = 1
+id = "demo-gui"
+name = "demo-gui"

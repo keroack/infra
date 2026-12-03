@@ -1,0 +1,6 @@
+name: demo_agents
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter

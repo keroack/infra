@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "bake_file": "docker-bake.json",
+  "images": {
+    "api": {
+      "repository": "registry.invalid/service-pipeline/api",
+      "build_paths": ["components/api"]
+    }
+  }
+}

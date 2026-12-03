@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter HTTP Package
+  short_description: REST API requests using package:http
+  default_prompt: Use $flutter-use-http-package to execute REST API requests using
+    package:http.
+policy:
+  allow_implicit_invocation: true

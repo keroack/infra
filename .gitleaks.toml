@@ -1,0 +1,15 @@
+title = "keroack/infra"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public APT signing-key digest stored as catalog key_sha256"
+regexTarget = "line"
+regexes = [
+  '''"key_sha256"\s*:\s*"[0-9a-f]{64}"''',
+]
+
+[[allowlists]]
+description = "Published image digests in a retired task record"
+commits = ["bd9c0c6f0893ae6f5cb1d1d9bea4dbbd4404aade"]

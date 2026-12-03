@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "bake_file": "tools/cmd/images/job.bake.json",
+  "images": {
+    "job": {
+      "repository": "ghcr.io/keroack/job",
+      "platforms": ["linux/amd64", "linux/arm64"],
+      "build_paths": [
+        "tools/cmd/images/job",
+        "install.sh",
+        "provision/packages.sh",
+        "provision/catalog.json",
+        "provision/cmd",
+        "provision/internal",
+        "go.mod",
+        "go.sum"
+      ]
+    }
+  }
+}

@@ -1,0 +1,62 @@
+name: Build images
+
+# Infra owns this stub (its docs/consumer-contract.md). On the runner set the repository variable
+# KEROACK_IMAGE_RUNNERS names, Infra's images action, at the commit the gitlink records, builds
+# the declared image into an OCI archive; the run keeps it and its receipt for a day, and the
+# estate's publisher takes them from there. An admitted build may receive the cache-only robot.
+# The estate publisher holds the image-publisher credential. Local CI skips it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_reproducibility:
+        description: Rebuild without cache and compare OCI digests.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build images
+    if: vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''
+    runs-on: ${{ vars.KEROACK_IMAGE_RUNNERS }}
+    timeout-minutes: 45
+    container:
+      # The runner image, whose Buildx is the images action's pin.
+      image: >-
+        ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build the declared images
+        id: images
+        uses: keroack/infra/.github/actions/images@__INFRA_COMMIT__
+        with:
+          verify-reproducibility: ${{ inputs.verify_reproducibility == true }}
+      - name: Upload the image archive
+        if: steps.images.outputs.archive != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          path: ${{ steps.images.outputs.archive }}
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload the image receipt
+        if: steps.images.outputs.receipt != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          path: ${{ steps.images.outputs.receipt }}
+          archive: false
+          retention-days: 1
+          if-no-files-found: error

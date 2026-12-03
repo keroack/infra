@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Fix Runtime Errors
+  short_description: Diagnose runtime stack traces and apply hot-reload fixes
+  default_prompt: Use $dart-fix-runtime-errors to inspect runtime stack traces, locate
+    failing code, and fix runtime errors.
+policy:
+  allow_implicit_invocation: true

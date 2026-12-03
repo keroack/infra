@@ -1,0 +1,2 @@
+# Grok reads [compat.*] from ~/.grok/config.toml alone: a project file holds MCP servers, plugins
+# and permission rules. By default Grok loads .claude/rules and runs .claude/settings.json's hook.

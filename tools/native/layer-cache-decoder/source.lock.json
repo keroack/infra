@@ -1,0 +1,7 @@
+{
+  "buildkit": {
+    "version": "v0.34.2",
+    "commit": "8c579433824224dc64a158cf8734495b6e2b186a",
+    "archive_sha256": "114a26e1a3d30fdb875ac869b404c09264b8f7bd7a085106b89b18dabd8dd651"
+  }
+}

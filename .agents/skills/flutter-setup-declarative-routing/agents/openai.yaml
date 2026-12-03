@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Declarative Routing
+  short_description: Configure declarative URL routing with go_router
+  default_prompt: Use $flutter-setup-declarative-routing to configure URL-based declarative
+    routing using go_router.
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,12 @@
+{
+  "target": {
+    "api": {
+      "context": "components/api",
+      "dockerfile": "Dockerfile"
+    },
+    "cache": {
+      "context": "cache",
+      "dockerfile": "Dockerfile"
+    }
+  }
+}

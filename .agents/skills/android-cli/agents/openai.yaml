@@ -1,0 +1,7 @@
+interface:
+  display_name: Android CLI
+  short_description: Manage Android SDK components, AVDs, screenshots, and UI
+  default_prompt: Use $android-cli to manage Android SDK components, virtual devices,
+    and UI inspection via android CLI.
+policy:
+  allow_implicit_invocation: true

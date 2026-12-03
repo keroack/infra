@@ -1,0 +1,10 @@
+# The rust layer: hooks a project of this toolchain adds to the base. rustfmt formats each file
+# by the rustfmt.toml above it, which names the edition a bare rustfmt parses.
+repos:
+  - repo: local
+    hooks:
+      - id: rustfmt
+        name: rustfmt
+        entry: rustfmt
+        language: system
+        types: [rust]

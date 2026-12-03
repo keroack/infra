@@ -1,0 +1,7 @@
+interface:
+  display_name: Chrome DevTools Troubleshooting
+  short_description: Troubleshoot Chrome DevTools connection and target issues
+  default_prompt: Use $troubleshooting to diagnose connection and target issues with
+    Chrome DevTools MCP.
+policy:
+  allow_implicit_invocation: true

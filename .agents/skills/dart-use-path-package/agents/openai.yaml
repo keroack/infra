@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Use Path Package
+  short_description: Cross-platform path operations with package:path
+  default_prompt: Use $dart-use-path-package to join, split, and inspect file
+    paths with package:path.
+policy:
+  allow_implicit_invocation: true

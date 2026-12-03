@@ -1,0 +1,29 @@
+[Unit]
+Description=Keroack cache cleanup: each tool's own and the provisioner's retirement
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+Environment="CARGO_CACHE_AUTO_CLEAN_FREQUENCY=1 day"
+Environment="CARGO_HOME=$HOME/state/keroack/infra/user-data/cargo"
+Environment="GOCACHE=$HOME/cache/keroack/go-build"
+Environment="GOMODCACHE=$HOME/cache/keroack/go-mod"
+Environment="GRADLE_USER_HOME=$HOME/cache/keroack/gradle"
+Environment="KEROACK_CACHE_IMPACT_PATH=$HOME/cache/keroack/impact"
+Environment="KEROACK_DOWNLOAD_CACHE=$HOME/cache/keroack/infra"
+Environment="PATH=$TOOLS:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PRE_COMMIT_HOME=$HOME/cache/keroack/pre-commit"
+Environment="PUB_CACHE=$HOME/cache/keroack/pub"
+Environment="PYTHONPYCACHEPREFIX=$HOME/cache/keroack/generated/python-bytecode"
+Environment="RUFF_CACHE_DIR=$HOME/cache/keroack/ruff"
+Environment="SCCACHE_DIR=$HOME/cache/keroack/sccache"
+Environment="UV_CACHE_DIR=$HOME/cache/keroack/uv"
+Environment="UV_PYTHON=/managed/python"
+Environment="npm_config_cache=$HOME/cache/keroack/npm"
+ExecStart=-$PROVISIONER/cli.test --infra $PROVISIONER cache retire --apply
+ExecStart=-"$TOOLS/uv" cache prune
+ExecStart=-"$TOOLS/dart" pub cache gc --force
+ExecStart=-"$TOOLS/uv" tool run pre-commit@4.7.0 gc
+ExecStart=-"$TOOLS/npm" cache verify
+ExecStart=-"$TOOLS/docker" image prune --force --filter label=io.keroack.cache.family=act

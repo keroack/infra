@@ -1,0 +1,7 @@
+interface:
+  display_name: Debug Optimize LCP
+  short_description: Diagnose and optimize Largest Contentful Paint and CWV
+  default_prompt: Use $debug-optimize-lcp to diagnose and optimize Largest Contentful
+    Paint (LCP) and Core Web Vitals.
+policy:
+  allow_implicit_invocation: true

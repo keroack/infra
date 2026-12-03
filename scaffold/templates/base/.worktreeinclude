@@ -1,0 +1,2 @@
+# Developer environment variables, whose values are public; .secret stays in its checkout.
+.env

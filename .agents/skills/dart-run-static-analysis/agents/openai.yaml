@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Run Static Analysis
+  short_description: Run dart analyze and apply mechanical fixes with dart fix
+  default_prompt: Use $dart-run-static-analysis to run dart analyze and apply mechanical
+    fixes with dart fix --apply.
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keroack/infra/blob/main/provision/internal/config/schema.json",
+  "title": "Keroack machine configuration",
+  "description": "Machine policy for Keroack repositories' caches. The provision engine reads and writes it; defaults.toml documents every key.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema"],
+  "properties": {
+    "schema": {
+      "description": "The configuration schema version.",
+      "const": 1
+    },
+    "direnv": {
+      "description": "direnv's own direnv.toml, which the engine writes whole: the platform's Bash by absolute path, and the whitelist from these keys.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "description": "Directories whose .envrc direnv loads without `direnv allow`: absolute paths joined by the platform's list separator (: or ;). Empty keeps the whitelist direnv's file holds.",
+          "type": "string",
+          "pattern": "^$|^/[^:\\n]*(:/[^:\\n]*)*$|^([A-Za-z]:[\\\\/]|\\\\\\\\)[^;\\n]*(;([A-Za-z]:[\\\\/]|\\\\\\\\)[^;\\n]*)*$"
+        }
+      }
+    },
+    "cache": {
+      "description": "Where caches live, how large they grow and whether tools reach the network.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "description": "The cache root; empty selects the platform's default.",
+          "type": "string"
+        },
+        "offline": {
+          "description": "Keep every tool off the network through its own offline switch.",
+          "type": "boolean"
+        },
+        "min-free": {
+          "description": "The free space each cache disk keeps; below it new work waits.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*[KMGT]$"
+        },
+        "gc-every": {
+          "description": "How often the cache cleanup runs.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*[smhd]$"
+        },
+        "downloads": {
+          "$ref": "#/$defs/aged",
+          "description": "Verified archives that provisioning downloads."
+        },
+        "mirror": {
+          "description": "Pull-through registries the machines' Docker daemons and kind nodes pull through: one URL (http://host:port) per upstream; empty keeps its pulls upstream.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "docker-io": {
+              "description": "The mirror Docker Hub (docker.io) pulls go through.",
+              "type": "string",
+              "pattern": "^$|^https?://[^/\\s]+$"
+            },
+            "ghcr-io": {
+              "description": "The mirror GitHub's registry (ghcr.io) pulls go through.",
+              "type": "string",
+              "pattern": "^$|^https?://[^/\\s]+$"
+            },
+            "quay-io": {
+              "description": "The mirror Quay (quay.io) pulls go through.",
+              "type": "string",
+              "pattern": "^$|^https?://[^/\\s]+$"
+            },
+            "registry-k8s-io": {
+              "description": "The mirror Kubernetes' registry (registry.k8s.io) pulls go through.",
+              "type": "string",
+              "pattern": "^$|^https?://[^/\\s]+$"
+            }
+          }
+        },
+        "toolchains": {
+          "description": "Installed toolchains, kept per catalog, which the provisioner's package retirement retires.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "An absolute directory; empty places the family beneath the cache root.",
+              "type": "string",
+              "pattern": "^$|^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "max-age": {
+              "description": "How long a package stays unreferenced (empty: kept) or a container's toolchains unused (empty: no time) before retirement retires them.",
+              "type": "string",
+              "pattern": "^$|^[1-9][0-9]*[smhd]$"
+            },
+            "repos": {
+              "description": "The repositories whose Infra pins hold toolchains and packages: absolute directories or glob patterns joined by the platform's list separator (: or ;). Empty names none, and retirement keeps every package.",
+              "type": "string",
+              "pattern": "^$|^/[^:\\n]*(:/[^:\\n]*)*$|^([A-Za-z]:[\\\\/]|\\\\\\\\)[^;\\n]*(;([A-Za-z]:[\\\\/]|\\\\\\\\)[^;\\n]*)*$"
+            }
+          }
+        },
+        "uv": {
+          "$ref": "#/$defs/family",
+          "description": "uv's cache (UV_CACHE_DIR)."
+        },
+        "pub": {
+          "$ref": "#/$defs/family",
+          "description": "Dart and Flutter packages (PUB_CACHE)."
+        },
+        "pre-commit": {
+          "$ref": "#/$defs/aged",
+          "description": "pre-commit's hook environments (PRE_COMMIT_HOME); retirement removes a container runtime's past max-age."
+        },
+        "ruff": {
+          "$ref": "#/$defs/aged",
+          "description": "ruff's cache (RUFF_CACHE_DIR), one per ruff version."
+        },
+        "cargo": {
+          "description": "Cargo's registry and Git sources (CARGO_HOME), which Cargo's own global-cache GC trims.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "An absolute directory; empty selects the engine's Cargo home.",
+              "type": "string",
+              "pattern": "^$|^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+            },
+            "clean-every": {
+              "description": "How often Cargo cleans entries its builds no longer use (cache.auto-clean-frequency): never, always, or an interval.",
+              "type": "string",
+              "pattern": "^(never|always|[1-9][0-9]*[smhd])$"
+            }
+          }
+        },
+        "cargo-build": {
+          "$ref": "#/$defs/aged",
+          "description": "Cargo intermediates earlier pins kept per checkout path; the user's systemd-tmpfiles ages them out by access time past max-age."
+        },
+        "sccache": {
+          "$ref": "#/$defs/family",
+          "description": "sccache's compilations (SCCACHE_DIR), within sccache's own default size cap."
+        },
+        "go-mod": {
+          "$ref": "#/$defs/family",
+          "description": "Go's module cache (GOMODCACHE), kept whole."
+        },
+        "go-build": {
+          "$ref": "#/$defs/family",
+          "description": "Go's build cache (GOCACHE)."
+        },
+        "gradle": {
+          "$ref": "#/$defs/family",
+          "description": "Gradle's home (GRADLE_USER_HOME)."
+        },
+        "npm": {
+          "$ref": "#/$defs/family",
+          "description": "npm's cache (npm_config_cache)."
+        },
+        "impact": {
+          "$ref": "#/$defs/aged",
+          "description": "Infra's test-impact maps, one per project and tree."
+        },
+        "act": {
+          "$ref": "#/$defs/family",
+          "description": "act's action sources and each repository's cache server."
+        },
+        "generated": {
+          "$ref": "#/$defs/aged",
+          "description": "Regenerable outputs: Python bytecode and digest-keyed artifacts."
+        }
+      }
+    },
+    "provision": {
+      "description": "What the machine provides itself rather than through the catalog.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "description": "Capabilities the machine provides itself, separated by spaces, whose suppliers `install all` leaves out.",
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]+(-[a-z0-9]+)*( [a-z0-9]+(-[a-z0-9]+)*)*$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "family": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "An absolute directory; empty places the family beneath the cache root.",
+          "type": "string",
+          "pattern": "^$|^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        }
+      }
+    },
+    "aged": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "An absolute directory; empty places the family beneath the cache root.",
+          "type": "string",
+          "pattern": "^$|^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+        },
+        "max-age": {
+          "description": "How long an entry may stay unused before systemd-tmpfiles or the provisioner's retirement removes it; empty keeps them.",
+          "type": "string",
+          "pattern": "^$|^[1-9][0-9]*[smhd]$"
+        }
+      }
+    }
+  }
+}

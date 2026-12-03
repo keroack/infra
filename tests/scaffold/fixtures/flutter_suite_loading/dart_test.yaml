@@ -1,0 +1,3 @@
+on_platform:
+  browser:
+    suite_load_timeout: 5m

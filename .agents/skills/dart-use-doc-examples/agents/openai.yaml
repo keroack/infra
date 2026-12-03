@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Use Doc Examples
+  short_description: Inject Dartdoc examples from external files
+  default_prompt: Use $dart-use-doc-examples to add Dartdoc example directives
+    and region filters.
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,28 @@
+# The dart layer: hooks a project of this toolchain adds to the base.
+repos:
+  - repo: local
+    hooks:
+      - id: dart-pub-get
+        name: dart pub get --enforce-lockfile
+        entry: bash {infra}/tools/cmd/project/run-sdk.sh dart pub get --enforce-lockfile
+        language: system
+        files: ^pubspec\.(yaml|lock)$
+        pass_filenames: false
+        require_serial: true
+      - id: dart-format
+        name: dart format
+        entry: >-
+          bash {infra}/tools/cmd/project/run-sdk.sh dart format --output=none --set-exit-if-changed
+        language: system
+        files: \.dart$
+        types: [file]
+        exclude: (^|/)third_party/
+        pass_filenames: true
+        require_serial: true
+      - id: dart-analyze
+        name: dart analyze
+        entry: bash {infra}/tools/cmd/project/run-sdk.sh dart analyze
+        language: system
+        files: (^|/)(analysis_options\.yaml|pubspec\.(yaml|lock)|.*\.dart)$
+        pass_filenames: false
+        require_serial: true

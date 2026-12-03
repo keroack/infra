@@ -1,0 +1,21 @@
+# The python layer: hooks a project of this toolchain adds to the base.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: f368fb366ff7f2f808dd324b83a6d32267799e19  # v0.17.2
+    hooks:
+      # The formatter runs first so the linter reports only lines it cannot wrap,
+      # not long lines the same run fixes.
+      - id: ruff-format
+      - id: ruff-check
+        args: [--fix]
+
+  - repo: local
+    hooks:
+      # mypy checks what the project's [tool.mypy] names.
+      - id: mypy
+        name: mypy
+        entry: uv run --locked mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+        require_serial: true

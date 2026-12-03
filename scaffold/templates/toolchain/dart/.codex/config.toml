@@ -1,0 +1,6 @@
+[agents]
+max_depth = 3
+
+[mcp_servers.dart-mcp-server]
+command = "dart"
+args = ["mcp-server"]

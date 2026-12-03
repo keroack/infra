@@ -1,0 +1,14 @@
+[project]
+name = "native-python-tests"
+version = "0.0.0"
+requires-python = ">=3.14"
+
+[dependency-groups]
+dev = ["pytest>=9.0.0", "pytest-rerunfailures>=16.7", "pytest-xdist>=3.8.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not contract and not heavy and not host and not e2e and not billable and not quarantine'"

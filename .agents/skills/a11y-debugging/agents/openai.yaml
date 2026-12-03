@@ -1,0 +1,7 @@
+interface:
+  display_name: Accessibility Debugging
+  short_description: Audit and debug accessibility (ARIA, semantic HTML, contrast)
+  default_prompt: Use $a11y-debugging to audit and debug web accessibility based on
+    web.dev guidelines.
+policy:
+  allow_implicit_invocation: true

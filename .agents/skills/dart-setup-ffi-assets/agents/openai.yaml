@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Setup FFI Assets
+  short_description: Configure Native Assets hooks via package:hooks and native_toolchain_c
+  default_prompt: Use $dart-setup-ffi-assets to configure Dart Native Assets hooks
+    via package:hooks and package:native_toolchain_c.
+policy:
+  allow_implicit_invocation: true

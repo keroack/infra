@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Fix Layout Issues
+  short_description: Diagnose and fix Flutter layout overflow errors
+  default_prompt: Use $flutter-fix-layout-issues to diagnose and resolve layout errors
+    like RenderFlex overflows.
+policy:
+  allow_implicit_invocation: true

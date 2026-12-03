@@ -1,0 +1,88 @@
+name: Quality
+
+# Infra owns this stub (its docs/consumer-contract.md): path-scoped BuildKit Bake checks declared
+# in .keroack/ci.json run on ARC for private repos and public main, and on ubuntu-24.04 for public
+# non-main branches and pull requests. Local CI skips it.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: Space-separated check targets to run; empty runs all declared check targets.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  checks-arc:
+    name: Bake checks (ARC)
+    if: >-
+      vars.ACT != 'true' && (github.event.repository.private || github.ref == 'refs/heads/main')
+      && (vars.KEROACK_CI_RUNNERS != '' || vars.KEROACK_IMAGE_RUNNERS != '')
+    runs-on: ${{ vars.KEROACK_CI_RUNNERS || vars.KEROACK_IMAGE_RUNNERS }}
+    timeout-minutes: 45
+    container:
+      image: >-
+        ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Run Bake checks
+        id: bake
+        shell: bash
+        env:
+          TARGETS: ${{ inputs.targets }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_BEFORE_SHA: ${{ github.event.before }}
+        run: bash .github/actions/bake/bake.sh
+
+  checks-hosted:
+    name: Bake checks (hosted)
+    if: >-
+      vars.ACT != 'true' && (!github.event.repository.private && github.ref != 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Run Bake checks
+        id: bake
+        shell: bash
+        env:
+          TARGETS: ${{ inputs.targets }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_BEFORE_SHA: ${{ github.event.before }}
+        run: bash .github/actions/bake/bake.sh
+
+  quality:
+    name: Project checks
+    needs: [checks-arc, checks-hosted]
+    if: always() && vars.ACT != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require selected Bake checks
+        shell: bash
+        env:
+          ARC: ${{ needs.checks-arc.result }}
+          HOSTED: ${{ needs.checks-hosted.result }}
+        run: |
+          [[ ("$ARC" == success && "$HOSTED" == skipped) || ("$ARC" == skipped && "$HOSTED" == success) ]]

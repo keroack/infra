@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Add Widget Preview
+  short_description: Add interactive widget previews via previews.dart
+  default_prompt: Use $flutter-add-widget-preview to add interactive widget previews
+    using the previews.dart system.
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,8 @@
+[project]
+schema = 1
+id = "demo-service"
+name = "demo-service"
+modes = ["contract"]
+
+[hooks]
+post-sync = "uv run --locked python -m demo.generate"

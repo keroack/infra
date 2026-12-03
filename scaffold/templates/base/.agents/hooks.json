@@ -1,0 +1,23 @@
+{
+  "kagents-lane": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -n \"$KAGENTS_AGY_HOOK\" ]; then eval \"$KAGENTS_AGY_HOOK pretool antigravity\"; else cat >/dev/null; echo '{\"decision\":\"allow\"}'; fi",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "if [ -n \"$KAGENTS_AGY_HOOK\" ]; then eval \"$KAGENTS_AGY_HOOK invocation antigravity\"; else cat >/dev/null; echo '{}'; fi",
+        "timeout": 30
+      }
+    ]
+  }
+}

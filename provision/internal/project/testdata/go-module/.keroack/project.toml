@@ -1,0 +1,5 @@
+[project]
+schema = 1
+id = "demo-go"
+name = "demo-go"
+modes = ["host"]

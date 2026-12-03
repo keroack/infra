@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Keroack's cache cleanup every 1d
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=86400s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

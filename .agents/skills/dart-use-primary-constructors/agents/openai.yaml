@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Primary Constructors
+  short_description: Migrate to modern Dart primary constructor syntax
+  default_prompt: Use $dart-use-primary-constructors to use and migrate to modern
+    Dart constructor syntax.
+policy:
+  allow_implicit_invocation: true

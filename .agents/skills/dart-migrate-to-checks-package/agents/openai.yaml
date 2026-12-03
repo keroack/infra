@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Migrate to Checks Package
+  short_description: Migrate assertions from package:matcher to package:checks
+  default_prompt: Use $dart-migrate-to-checks-package to migrate assertions from package:matcher
+    to package:checks equivalents.
+policy:
+  allow_implicit_invocation: true

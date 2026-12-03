@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Responsive Layout
+  short_description: Build adaptive layouts with LayoutBuilder and MediaQuery
+  default_prompt: Use $flutter-build-responsive-layout to build adaptive layouts using
+    LayoutBuilder, MediaQuery, and flexible widgets.
+policy:
+  allow_implicit_invocation: true

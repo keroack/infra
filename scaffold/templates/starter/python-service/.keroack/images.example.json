@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "bake_file": "docker-bake.json",
+  "images": {
+    "service": {
+      "repository": "registry.example.invalid/keroack/__PROJECT_NAME__",
+      "build_paths": [
+        "Dockerfile",
+        "src",
+        "pyproject.toml",
+        "uv.lock",
+        "version.py",
+        "version.txt"
+      ]
+    }
+  }
+}

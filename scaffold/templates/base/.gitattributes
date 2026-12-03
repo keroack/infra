@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.yaml linguist-detectable=true
+*.json linguist-detectable=true
+# GitHub's archive of a commit holds no submodule, and a job that names an action of this
+# repository copies it following every link: the agent directories, which hold every tracked
+# link, stay out of it, and the archive-links hook fails a commit tracking a link elsewhere.
+/.agents/** export-ignore
+/.claude/** export-ignore
+/.qwen/** export-ignore

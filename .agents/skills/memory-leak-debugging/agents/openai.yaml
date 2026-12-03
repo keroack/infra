@@ -1,0 +1,7 @@
+interface:
+  display_name: Memory Leak Debugging
+  short_description: Diagnose JavaScript / Node.js memory leaks with heap snapshots
+  default_prompt: Use $memory-leak-debugging to diagnose and resolve memory leaks
+    using heap snapshots and memlab.
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,56 @@
+[project]
+name = "__PYTHON_DISTRIBUTION_NAME__"
+dynamic = ["version"]
+description = "__PROJECT_NAME__ service package"
+license-files = ["LICENSE"]
+authors = [{ name = "Sébastien Kéroack", email = "code@sebastienkeroack.com" }]
+requires-python = ">=3.14"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# version.txt's release and the commit, which Infra's version.py reads.
+[tool.hatch.version]
+source = "code"
+path = "version.py"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/__PACKAGE_NAME__", "tests", "README.md", "version.py", "version.txt"]
+
+[tool.hatch.build.targets.sdist.force-include]
+"third_party/keroack/infra/tools/pytest/keroack_pytest_modes.py" = "tests/keroack_pytest_modes.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/__PACKAGE_NAME__"]
+
+[tool.uv]
+reinstall-package = ["__PYTHON_DISTRIBUTION_NAME__"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.3.0",
+    "pre-commit>=4.6.2",
+    "pytest>=9.0.0",
+    "pytest-rerunfailures>=16.7",
+    "pytest-xdist>=3.8.0",
+    "ruff==0.17.2",
+]
+
+[tool.pytest.ini_options]
+# Keep a bare pytest out of vendored trees: the pinned infra submodule ships its own suite,
+# whose modules import `conftest` as a top-level name and cannot be collected from here.
+norecursedirs = ["third_party"]
+# A bare run is light: -m on the command line replaces this selection.
+addopts = "--strict-config --strict-markers -n auto --dist=loadgroup --max-worker-restart=0 -m 'not contract and not heavy and not host and not e2e and not billable and not quarantine'"
+testpaths = ["tests"]
+# Keroack's test modes: tests/conftest.py loads keroack_pytest_modes from here.
+pythonpath = ["third_party/keroack/infra/tools/pytest"]
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 2
+
+# pre-commit runs mypy on what this names.
+[tool.mypy]
+files = ["src", "tests"]
+scripts_are_modules = true
+enable_error_code = ["exhaustive-match"]

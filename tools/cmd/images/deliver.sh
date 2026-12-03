@@ -1,0 +1,2079 @@
+#!/bin/bash -p
+# Native gap: skopeo copies images and GitHub's REST API lists runs and artifacts, but neither binds an archive to its run, checks its OCI closure, nor keeps Harbor and the mirror reconciled under the estate's delivery rules.
+# shellcheck disable=SC2016 # Single-quoted jq programs name jq's own $variables.
+
+set +xa
+if [[ ${_DELIVER_CLEAN-} != 1 || ${_DELIVER_CLEAN@a} == *x* ]]; then
+  keep=()
+  for name in PATH HOME; do
+    [[ ! -v $name ]] || keep+=("$name=${!name}")
+  done
+  exec env -i "${keep[@]}" /bin/bash -p -c '_DELIVER_CLEAN=1; shopt -u sourcepath; source "$0" "$@"' "${BASH_SOURCE[0]}" "$@"
+fi
+set -euo pipefail
+shopt -s inherit_errexit
+
+DESCRIPTOR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/descriptor.jq"
+readonly DESCRIPTOR
+# Each step's own flags, the credential it alone holds first; --restore takes no value.
+declare -rA STEP_FLAGS=(
+  [survey]='--mirror-authfile --table --work --restore'
+  [fetch]='--github-token-file --table --work --github-api'
+  [import]='--harbor-authfile --table --work --restore'
+  [mirror]='--mirror-authfile --table --work'
+)
+declare -rA STEP_TOOLS=([survey]=skopeo [fetch]='curl tar' [import]=skopeo [mirror]=skopeo)
+# Predecessors, required modes and traversed arrays; fetch's result has no mode.
+declare -rA STEP_NEEDS=(
+  ["fetch:pass"]='survey:pass:words,records'
+  ["import:pass"]='survey:pass:words,restores fetch:any:words,sets'
+  ["import:restore"]='survey:restore:words,restores'
+  ["mirror:pass"]='survey:pass:words fetch:any:words,sets import:pass:words,imported'
+)
+readonly CREDENTIALS=' --mirror-authfile --github-token-file --harbor-authfile '
+readonly TABLE_KEYS=(harbor mirror max-archive-bytes stale-after cluster images builder)
+readonly PROFILE_ROW='^profile ([a-z0-9]+([._-][a-z0-9]+)*) dual$'
+declare -rA TABLE_PATTERN=(
+  [harbor]='^harbor (https?)://([a-z0-9.-]+(:[0-9]+)?) ([a-z0-9]+([._-][a-z0-9]+)*)$'
+  [mirror]='^mirror ([a-z0-9.-]+(:[0-9]+)?/([a-z0-9-]+)) (private|public [A-Za-z0-9+/=._-]+)$'
+  ["max-archive-bytes"]='^max-archive-bytes ([1-9][0-9]{0,11})$'
+  ["stale-after"]='^stale-after ([1-9][0-9]{0,6})$'
+  [cluster]='^cluster ([0-9a-f]{40})$'
+  [images]='^images ([^ @]+@sha256:[0-9a-f]{64}) ([^ @]+@sha256:[0-9a-f]{64})$'
+  [builder]='^builder ([A-Za-z0-9-]+/[A-Za-z0-9._-]+) (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml) (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml|none) ((push|workflow_dispatch)(,(push|workflow_dispatch))?) ([a-z0-9]+([._-][a-z0-9]+)*(,[a-z0-9]+([._-][a-z0-9]+)*)*)$'
+)
+readonly ABSENT='(^|[^[:alnum:]])name unknown|repository name not known|(repository|artifact) [^ ]+ not found'
+readonly DENIED='unauthorized|denied|forbidden'
+# A commit as tags and GitHub's answers name it, a tag of a commit's set, and a record's tag.
+readonly COMMIT='[0-9a-f]{40}'
+readonly COMMIT_TAG="^($COMMIT)(\.delivery)?$"
+readonly RECORD_TAG="^$COMMIT\.delivery$"
+readonly OCI_LAYOUT='{"imageLayoutVersion":"1.0.0"}'
+readonly OCI_INDEX=application/vnd.oci.image.index.v1+json
+readonly OCI_MANIFEST=application/vnd.oci.image.manifest.v1+json
+readonly DELIVERY_TYPE=application/vnd.keroack.delivery.v1+json
+readonly RECEIPT_TYPE=application/vnd.keroack.image-receipt.v1+json
+readonly STATEMENT="Qualified by the success on main of each run named here, of the builder's build workflow and, \
+where the delivery table names one, its checks workflow: conclusions of runs whose workflows the builder's authors control."
+readonly EMPTY_DIGEST=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
+readonly COUNT='type == "number" and . == floor and . >= 0'
+readonly DESCRIBED="def described: type == \"object\" and (.digest | type == \"string\"
+  and test(\"^sha256:[0-9a-f]{64}\$\")) and (.size | $COUNT);"
+# A key Go's encoding/json, with which the copy tool and the registries decode, reads as an OCI field
+# when no key matches the field exactly (R77-02): the first key of a manifest or a configuration, at
+# any depth but inside the annotations and labels that are data, that folds as Go folds to a field
+# it is not.
+readonly EXACT='def fold: ascii_downcase | gsub("\u017f"; "s") | gsub("\u212a"; "k");
+  def named: if type == "object" then to_entries[] | .key, (select(.key | IN("annotations", "Labels") | not)
+      | .value | named)
+    elif type == "array" then .[] | named else empty end;
+  ("schemaVersion manifests mediaType artifactType config layers subject annotations digest size urls data platform"
+    + " architecture os os.version os.features variant created author rootfs history type diff_ids created_by"
+    + " comment empty_layer User ExposedPorts Env Entrypoint Cmd Volumes WorkingDir Labels StopSignal ArgsEscaped"
+    | split(" ")) as $fields
+  | first(named | select((IN($fields[]) | not) and (fold | IN($fields[] | fold))))
+  | "\($noun) has the key \(tojson), an OCI field in another case"'
+# A configuration read as one object: its keys exact, then its platform linux/amd64.
+readonly CONFIG="($EXACT) // "'("\(.os)/\(.architecture)" | select(. != "linux/amd64") | "its platform is \(.)")'
+declare -rA CONFIG_PROGRAM=([image]="$CONFIG" [record]="$EXACT" [other]="$EXACT")
+readonly RUNNABLE='def runnable: type == "object" and .os == "linux" and
+  ((.architecture == "amd64" and (has("variant") | not))
+    or (.architecture == "arm64" and ((has("variant") | not) or .variant == "v8")));'
+readonly IMAGE_MANIFEST="$DESCRIBED"' def layer: "application/vnd.oci.image.layer.v1.tar"; first(
+  (select(.schemaVersion != 2 or .mediaType != $manifest
+    or .config.mediaType != "application/vnd.oci.image.config.v1+json"
+    or (.layers | type) != "array" or .layers == [] or any(.config, .layers[]; described | not)
+    or ($dual and (has("artifactType") or has("subject") or has("manifests")
+      or any(.config, .layers[]; has("data")))))
+    | "the manifest is not an OCI image manifest"),
+  (.config, .layers[] | select(has("urls")) | "\(.digest) names external URLs"),
+  (.layers[] | select(.mediaType | IN(layer, layer + "+gzip", layer + "+zstd") | not)
+    | "layer \(.digest) has the media type \(.mediaType)")) // ""'
+# What a bounded pull refuses before any blob moves, first fault first; an image's configuration is
+# read apart.
+readonly BOUNDS='
+  def oci: "application/vnd.oci.";
+  first(
+    (select(.mediaType != oci + "image.manifest.v1+json") | "its media type is \(.mediaType)"),
+    (select(any(.config, .layers[]; has("urls"))) | "a descriptor names external URLs"),
+    (select(any(.config, .layers[]; .size | '"$COUNT"' | not)) | "a descriptor'\''s size is not a non-negative integer"),
+    ([.config.size, .layers[].size] | add | select(. > ($max | tonumber)) | "its blobs hold \(.) bytes, over \($max)"),
+    (select($kind == "image" and .config.mediaType != oci + "image.config.v1+json")
+      | "its config is \(.config.mediaType)"),
+    (select($kind == "record") | (
+      (select(.artifactType != $delivery) | "its artifact type is \(.artifactType)"),
+      (select(.config | {mediaType, digest, size} != {mediaType: (oci + "empty.v1+json"), digest: $empty, size: 2})
+        | "its config is not the empty descriptor"),
+      (.layers | length | select(. < 1 or . > 2) | "it has \(.) layers"),
+      (.layers[] | select((.mediaType | IN($delivery, $receipt) | not) or .size > 1048576)
+        | "layer \(.digest) is outside a delivery record")))
+  ) // ""'
+# Rules 2 to 5 of a bound run (7.1): the first a run fails, as [field, value, expected], or null.
+readonly RULES='
+  def unbound($builder; $workflow; $events): first(
+    (select(.path != $workflow) | ["path", .path, $workflow]),
+    (select(.head_branch != "main") | ["head_branch", .head_branch, "main"]),
+    (select(.event | IN($events | split(",")[]) | not) | ["event", .event, $events]),
+    (.repository.full_name, .head_repository.full_name) as $name
+      | select(($name // "" | ascii_downcase) != ($builder | ascii_downcase))
+      | [if $name == .repository.full_name then "repository" else "head_repository" end + ".full_name",
+         $name, $builder]) // null;'
+# The run 7.3 chooses for a commit from its bound build runs' artifacts, or the refusal that says
+# why none is chosen.
+readonly CHOOSE='
+  def latest($run): select(.workflow_run.id == $run.id and .workflow_run.head_sha == $commit
+    and (.created_at | fromdateiso8601) >= ($run.run_started_at | fromdateiso8601));
+  def prefix($run): "\($builder)@\($commit) run \($run.id): ";
+  def sealed: .digest | type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+  def whole: all(.members[]; .live | length == 1);
+  def receipt_fits: .size_in_bytes <= 1048576;
+  (any($members[]; .dual)) as $dual
+  | . as $listed
+  | [$runs[] as $run | ($listed["\($run.id)"] | map(latest($run))) as $own
+     | {run: $run,
+        members: [$members[] | .target as $t | . + {named: [$own[] | select(.name == "\($t).oci.tar")]}
+          | .live = [.named[] | select(.expired | not)]],
+        receipt: ([$own[] | select(.name == "images-receipt.json" and (.expired | not)
+          and ($dual or receipt_fits))]
+          | if length == 1 and (.[0] | receipt_fits) then .[0] else null end)}]
+  | (first(.[] | select(whole and (($dual | not) or
+      (.receipt | sealed) and all(.members[].live[0]; sealed and .size_in_bytes <= $max))))
+      | {run, receipt, members: [.members[] | {target, name, artifact: .live[0]} +
+          (if .dual then {dual: true} else {} end)]})
+    // (first(.[] | select($dual and whole)) | {outcome: "refused", refusal: (prefix(.run) +
+        (if .receipt | sealed then "an archive has no valid digest or exceeds its byte bound"
+         else "a declared dual image requires a same-attempt producer receipt" end) + ": refused")})
+    // (([.[] | select(all(.members[]; .named | length > 0)) | .run.id] | max) as $rerun
+      | first(.[] | select(any(.members[]; .live | length > 1) or all(.members[]; .named | length > 0))) | .run as $run
+      | (first(.members[] | select(.live | length > 1))
+          | {outcome: "refused", refusal: (prefix($run)
+            + "GitHub lists \(.live | length) artifacts named \(.target).oci.tar for its latest attempt: refused")})
+        // (first(.members[] | select(.live == [])) | {outcome: "refused", refusal: (prefix($run)
+            + "artifact \(.named[0].name) has expired: a full re-run of run \($rerun) of \($workflow), where GitHub "
+            + "still allows one, builds it again")}))
+    // (.[0] | {outcome: "partial", refusal: (prefix(.run) + ".keroack/images.json declares \([.members[].target]
+      | join(", ")) and the run holds no artifact for \([.members[] | select(.named == []) | .target] | join(", "))"
+      + ": a partial set, nothing imported")})'
+# F15's slots (3.4) for one of a pending commit's records, read against the record this pass binds,
+# or nothing when it stands: it lies under a name its set writes, reads, equals that record but for
+# supersedes and publisher, which are trusted to whoever holds the product's push robot, and has
+# the first record's digest.
+readonly STANDS='([$images[].name] | sort) as $members | del(.supersedes, .publisher) as $bound
+  | if ($name | IN($members[]) | not) then "a record under \($name)", "the names \($members | join(", "))"
+    elif $recorded == [] then "an unreadable record", $bound
+    else ($recorded[0] | del(.supersedes, .publisher)) as $recorded
+    | ([$recorded, $bound | keys[]] | unique | map(select($recorded[.] != $bound[.]))) as $differ
+    | if $differ != [] then ($recorded, $bound | with_entries(select(.key | IN($differ[]))))
+      elif $record != $first then "the record \($record)", "the record \($first)" else empty end end'
+readonly IDENTIFIER="$COUNT and . > 0"
+readonly HEX40="type == \"string\" and length == 40 and test(\"^$COMMIT\$\")"
+# One structural boundary for fetched bindings, before either step visits a destination.
+readonly WHOLE_SET='
+  def nonempty: type == "string" and length > 0;
+  . as $binding | (if type == "object" then . else {} end) as $entry
+  | ($ARGS.positional | . as $pairs | [range(0; length; 2)
+      | {key: $pairs[.], value: $pairs[. + 1]}] | from_entries) as $owners
+  | (if ($entry.builder | nonempty) and ($entry.builder | IN($owners[])) then $entry.builder
+     else [$entry.members | arrays | .[] | objects | .name | strings | $owners[.] // empty]
+       | unique | if length == 1 then .[0] else null end end) as $owner
+  | {set: (if $owner != null and ($entry.commit | '"$HEX40"') then "\($owner)@\($entry.commit)"
+           else "fetch.json" end),
+     reason: (if ($binding | type) != "object" then "the binding is not an object"
+       elif ($entry.builder | nonempty | not) then "builder is not a non-empty string"
+       elif ($entry.builder | IN($owners[]) | not) then "builder \($entry.builder) owns no name of the table"
+       elif ($entry.commit | '"$HEX40"' | not) then "commit is not forty lowercase hex"
+       elif ($entry.members | type != "array" or length == 0) then "members is not a non-empty array"
+       else (first($entry.members | to_entries[] | select(.value | type != "object"
+           or (all(.name, .digest, .layout; nonempty) | not))
+         | "members[\(.key)] is not an object with non-empty name, digest and layout strings")
+         // (if ($entry.record | type != "object" or (all(.digest, .layout; nonempty) | not))
+             then "record is not an object with non-empty digest and layout strings" else "" end)) end)}'
+readonly TIME='type == "string" and (try fromdateiso8601 catch null | type == "number")'
+# One JSON value in $document, its leaves counted again from the --stream inputs: no key repeated.
+readonly ONE='($document | length == 1) and ((reduce inputs as $part (0; . + ($part | if length == 2 then 1 else 0 end)))
+  == ([$document[0] | .. | select(type != "array" and type != "object" or length == 0)] | length))'
+# A page of commits from its anchor, each once, none against the first parent a page already gave.
+readonly COMMITS_SHAPE="type == \"array\" and all(.[]; (.sha | $HEX40)
+  and (.parents | type == \"array\" and all(.[]; .sha | $HEX40))) and any(.[]; .sha == \$head)
+  and (map(.sha) | length == (unique | length)) and all(.[]; .sha as \$sha | .parents[0].sha as \$parent
+    | (\$known[0][\$sha] // {}) | (has(\"parent\") | not) or .parent == \$parent)"
+readonly COMMIT_FACTS='.[] | {sha, type: "commit", parent: .parents[0].sha}, (.parents[] | {sha, type: "commit"})'
+readonly REF_NAME='type == "string" and startswith("refs/tags/") and (endswith(".") | not)
+  and (test("[\u0000-\u0020\u007f~^:?*\\[\\\\]|\\.\\.|@\\{") | not)
+  and (split("/") | all(.[]; length > 0 and (startswith(".") or endswith(".lock") | not)))'
+readonly OBJECT="(.object.type | IN(\"commit\", \"tag\", \"tree\", \"blob\")) and (.object.sha | $HEX40)"
+readonly REFS_SHAPE="type == \"array\" and all(.[]; (.ref | $REF_NAME) and $OBJECT)
+  and (map(.ref) | length == (unique | length))"
+# Resolve immutable tag edges and place terminal objects on the row-backed path (A18 §2).
+readonly PLACE='def target($sha; $seen):
+    $facts[0][$sha] as $object | {sha: $sha, type: $object.type} as $target | ($seen | index($sha)) as $at
+    | if $object.type != "tag" then $target
+      elif $at != null then $target + {cycle: ($seen[$at:] | sort)}
+      elif $object.target != null then target($object.target; $seen + [$sha]) else $target end;
+  ($ARGS.positional | map({key: ., value: true}) | from_entries) as $mirrored | $facts[0] as $known
+  | [limit($known | length + 1; $head | recurse($known[.].parent
+      | select(. != null and ($known[.] | has("parent")))))] as $path
+  | if $path | length > ($known | length) then error("a cycle") else . end
+  | (first(range($path | length) | select($mirrored[$path[.]])) // infinite) as $m
+  | $known[$path[-1]].parent as $anchor
+  | map(.ref[10:] as $name | target(.sha; []) + {label: $name}) as $resolved
+  | ($resolved | map(select(.type != "tag")) | group_by(.sha)
+    | map(.[0].sha as $sha | $known[$sha].type as $type | ($path | index($sha)) as $i
+      | {sha: $sha, type: $type, labels: map(.label), index: $i, boundary: ($path[$m] // "-"), state:
+        (if $type != "commit" then "outside" elif $mirrored[$sha] then "met"
+         elif $i == null then (if $anchor == null then "outside" else "unplaced" end)
+         elif $i < $m then "owed" else "late" end)})) as $targets
+  | [($resolved[] | select(.type == "tag")), ($targets[] | select(.state == "unplaced")
+     | .labels[] | {type: "commit", sha: $anchor, label: .})] as $pending
+  | (first($pending[] | select(.cycle)) // $pending[0]) as $next
+  | {path: $path, targets: $targets, owed: ($targets | map(select(.state == "owed")) | max_by(.index)),
+    request: [(if $next.cycle then "cycle" else $next.type end), $next.sha], unplaced: [$pending[].label],
+    affected: [$pending[] | select(if $next.cycle then .cycle == $next.cycle else .sha == $next.sha end) | .label]}'
+# Labels as display data (A18 §4): beyond printable ASCII, and %, percent-encoded; each cut at 64
+# characters, five shown at most with how many more.
+readonly LABELS='def labels: map(gsub("(?<c>[^!-$&-~])"; .c | @uri) | if length > 64 then .[:61] + "..." else . end)
+  | unique | .[:5] + (if length > 5 then ["\(length - 5) more"] else [] end) | join(", ");'
+# Why the owed commit has no bound run of a workflow, and what can still give it one (A18 §4): a
+# young latest attempt waits, an old or failed one is refused with what can still serve.
+readonly OBSTRUCTION='[.[$workflow][] | select(.head_sha == $commit and unbound($builder; $workflow; $events) == null)]
+  | max_by(.id) as $run | (($run.run_started_at // "" | try fromdateiso8601 catch 0) + $stale > $now) as $young
+  | "only a new commit the owner accepts can carry its change" as $replacement
+  | if $run == null then ["refused", "GitHub lists no admitted run of \($workflow) for it: "
+      + if $commit == $head and ($events | test("workflow_dispatch")) then "a dispatch of \($workflow) on main, "
+        + "while it is the head and if the workflow takes one, can run it" else $replacement end]
+    elif $run.status != "completed" then [if $young then "notice" else "refused" end,
+      "run \($run.id) of \($workflow) is \($run.status) since \($run.run_started_at): "
+      + if $young then "it waits for that run" else "an operator inspects its queue or job" end]
+    else ["refused", "run \($run.id) of \($workflow) concluded \($run.conclusion): once its cause is resolved, "
+      + "a full re-run of it, where GitHub still allows one, can give it a successful run; otherwise \($replacement)"]
+    end | @tsv'
+readonly RUNS_SHAPE=".workflow_runs | type == \"array\" and all(.[]; (.id | $IDENTIFIER) and (.head_sha | $HEX40)
+  and all(.created_at, .updated_at, .run_started_at; $TIME))"
+# One commit's runs whole (A18 §3): all of its SHA, as many as counted, each once, and none the
+# listing gives another commit or a later attempt.
+readonly TARGETED='.workflow_runs as $runs | .total_count == ($runs | length) and all($runs[]; .head_sha == $sha)
+  and ($runs | map(.id) | length == (unique | length)) and all($listed[0][$workflow][] as $seen | $runs[]
+    | select(.id == $seen.id) | [$seen, .]; .[0].head_sha == $sha and (.[0].run_attempt // 1) <= (.[1].run_attempt // 1))'
+readonly ARTIFACTS_SHAPE="(.artifacts | type == \"array\" and all(.[]; (.id | $IDENTIFIER) and (.name | type == \"string\")
+  and (.size_in_bytes | $COUNT) and (.expired | type == \"boolean\")
+  and (.created_at | $TIME)
+  and (.workflow_run.id | type == \"number\") and (.workflow_run.head_sha | type == \"string\")
+  and (.digest | type == \"string\" or type == \"null\")))
+  and (.total_count | $COUNT) and .total_count >= (.artifacts | length)"
+
+declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=()
+declare -a BUILDERS=()
+MODE=pass WORDS='[]'
+
+function die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+function usage() {
+  printf '%s\n' \
+    'Usage: deliver.sh survey --table FILE --work DIRECTORY --mirror-authfile FILE [--restore]' \
+    '       deliver.sh fetch  --table FILE --work DIRECTORY --github-token-file FILE [--github-api URL]' \
+    '       deliver.sh import --table FILE --work DIRECTORY --harbor-authfile FILE [--restore]' \
+    '       deliver.sh mirror --table FILE --work DIRECTORY --mirror-authfile FILE' \
+    "The delivery table holds one line per key, builder at least once: ${TABLE_KEYS[*]}" \
+    'An optional profile NAME dual line selects the dual image profile for a table name.'
+}
+
+# One word of the pass: on standard error as it is decided, and in the step's file.
+function word() { # kind set text [fence]
+  printf '%s\n' "$3" >&2
+  WORDS="$(jq -c --arg kind "$1" --arg set "$2" --rawfile text <(printf '%s' "$3") --argjson fence "${4:-false}" \
+    '. + [{kind: $kind, set: ($set | select(. != "") // null), text: $text} + (if $fence then {fence: true} else {} end)]' <<< "$WORDS")"
+  if [[ "$1" == held ]]; then HELD["$2"]=1; fi
+}
+
+# F16: a pending commit's record held, with why no run binds it again.
+function hold_record() { # set why
+  word held "$1" "$1: Harbor holds a delivery record the mirror lacks, and no run binds it again ($2): held, nothing \
+written; an operator decides whether it stands"
+}
+
+# A file written beside its final name and moved into place whole: what jq prints.
+function replace() { # file, then jq's arguments
+  local file="$1"
+  shift
+  jq "$@" > "$file.tmp"
+  mv -f -- "$file.tmp" "$file"
+}
+
+function sha256() {
+  local hex _
+  read -r hex _ < <(sha256sum -- "$1")
+  printf 'sha256:%s' "$hex"
+}
+
+# A producer's document has one object, no repeated key, and then the caller's field checks.
+function document_fault() { # file [noun program]
+  jq -nr --slurpfile document "$1" --stream --arg noun "${2:-}" '
+    if '"$ONE"' and ($document[0] | type) == "object"
+    then $document[0] | ('"${3:-empty}"') else error("\($noun) is not one JSON object") end' -- "$1" 2> /dev/null
+}
+
+function arguments() {
+  local step="$1" flag
+  shift
+  while (($#)); do
+    flag="$1"
+    if [[ " ${STEP_FLAGS[$step]} " != *" $flag "* ]]; then
+      [[ "$CREDENTIALS" != *" $flag "* ]] ||
+        die "$flag is not $step's: each command holds its own credential alone"
+      die "Unknown argument: $flag"
+    fi
+    if [[ "$flag" == --restore ]]; then
+      MODE=restore
+      shift
+      continue
+    fi
+    (($# >= 2)) || die "$flag requires a value."
+    ARG["$flag"]="$2"
+    shift 2
+  done
+}
+
+function read_table() {
+  local path="$1" line key candidate n=0 name repository mirror="" project=""
+  local -a names
+  local -A seen=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1)) key=""
+    if [[ "$line" =~ $PROFILE_ROW ]]; then
+      name="${BASH_REMATCH[1]}"
+      [[ ! -v "DUAL[$name]" ]] || die "the delivery table $path names a profile for $name twice: nothing read"
+      DUAL["$name"]=1
+      continue
+    fi
+    for candidate in "${TABLE_KEYS[@]}"; do
+      if [[ "$line" =~ ${TABLE_PATTERN[$candidate]} ]]; then
+        key="$candidate"
+        break
+      fi
+    done
+    [[ -n "$key" ]] || die "the delivery table $path line $n is not one the publisher reads: nothing read"
+    [[ "$key" == builder || ! -v "seen[$key]" ]] || die "the delivery table $path names $key twice: nothing read"
+    seen["$key"]=1
+    case "$key" in
+      harbor) SCHEME="${BASH_REMATCH[1]}" HARBOR="${BASH_REMATCH[2]}/${BASH_REMATCH[4]}" project="${BASH_REMATCH[4]}" ;;
+      mirror) mirror="${BASH_REMATCH[1]}" ORG="${BASH_REMATCH[3]}" MIRROR_READER="${BASH_REMATCH[4]}" ;;
+      max-archive-bytes) MAX_BYTES="${BASH_REMATCH[1]}" ;;
+      stale-after) STALE_AFTER="${BASH_REMATCH[1]}" ;;
+      cluster) CLUSTER="${BASH_REMATCH[1]}" ;;
+      images) FETCH_IMAGE="${BASH_REMATCH[1]}" COPY_IMAGE="${BASH_REMATCH[2]}" ;;
+      builder)
+        repository="${BASH_REMATCH[1]}"
+        [[ ! -v "seen[$repository]" ]] || die "the delivery table $path names $repository twice: nothing read"
+        seen["$repository"]=1 && BUILDERS+=("$repository")
+        CHECKS["$repository"]="${BASH_REMATCH[3]}"
+        WORKFLOWS["$repository"]="${BASH_REMATCH[2]} ${BASH_REMATCH[3]%none}" EVENTS["$repository"]="${BASH_REMATCH[4]}"
+        IFS=, read -r -a names <<< "${BASH_REMATCH[8]}"
+        for name in "${names[@]}"; do
+          [[ ! -v "OWNER[$name]" ]] || die "the delivery table $path names $name twice: nothing read"
+          OWNER["$name"]="$repository"
+        done
+        NAMES_OF["$repository"]="$(jq -cn '$ARGS.positional' --args "${names[@]}")"
+        ;;
+    esac
+  done < "$path"
+  for key in "${TABLE_KEYS[@]}"; do
+    [[ -v "seen[$key]" ]] || die "the delivery table $path has no $key line: nothing read"
+  done
+  for name in "${!DUAL[@]}"; do
+    [[ -v "OWNER[$name]" ]] || die "the delivery table $path names a profile for unowned $name: nothing read"
+  done
+  MIRROR="$mirror/$project"
+}
+
+function prepare() {
+  local step="$1" tool credential need predecessor mode arrays
+  local -a tools needs
+  ((BASH_VERSINFO[0] >= 5)) || die "bash 5 is required."
+  read -r -a tools <<< "${STEP_TOOLS[$step]}"
+  for tool in jq sha256sum stat mktemp "${tools[@]}"; do
+    command -v "$tool" > /dev/null || die "$tool is required."
+  done
+  WORK="${ARG["--work"]:-}"
+  [[ -n "$WORK" && -d "$WORK" && -O "$WORK" && -w "$WORK" && "$(cd -- "$WORK" && pwd -P)" == "$WORK" ]] ||
+    die "--work must be an existing directory the caller owns, named by its canonical absolute path"
+  credential="${STEP_FLAGS[$step]%% *}"
+  for tool in "$credential" --table; do
+    [[ -f "${ARG[$tool]:-}" && -r "${ARG[$tool]}" ]] || die "$tool must name a regular file the caller can read"
+  done
+  read_table "${ARG["--table"]}"
+  [[ ! -e "$WORK/$step.json" ]] || die "$step has already run in $WORK: one pass runs each step once"
+  read -r -a needs <<< "${STEP_NEEDS["$step:$MODE"]-}"
+  for need in "${needs[@]}"; do
+    IFS=: read -r predecessor mode arrays <<< "$need"
+    jq -se --arg mode "$mode" --arg arrays "$arrays" 'length == 1 and (.[0]
+      | type == "object" and ($mode == "any" or .mode == $mode)
+        and (. as $document | all($arrays | split(",")[]; $document[.] | type == "array")))' \
+      "$WORK/$predecessor.json" > /dev/null 2>&1 ||
+      die "$step needs $predecessor.json from $predecessor, which has not run in $WORK: nothing read"
+  done
+  # A step stopped part-way left no file of its own, and nothing reads what it left.
+  STEP_DIR="$WORK/$step"
+  rm -rf -- "$STEP_DIR"
+  mkdir -- "$STEP_DIR"
+}
+
+# skopeo, its standard error kept for the last line a refusal names. The harbor URL's scheme is the
+# TLS mode of every read and write at both registries: http, which only a rehearsal uses, verifies
+# nothing.
+function copy_tool() {
+  local status=0 line
+  local -a tls=()
+  if [[ "$SCHEME" == http ]]; then
+    tls=(--tls-verify=false)
+    [[ "$1" != copy ]] || tls=(--src-tls-verify=false --dest-tls-verify=false)
+  fi
+  skopeo "$1" "${tls[@]}" "${@:2}" 2> "$STEP_DIR/skopeo.err" < /dev/null || status=$?
+  LAST=""
+  while IFS= read -r line; do LAST="$line"; done < "$STEP_DIR/skopeo.err"
+  return "$status"
+}
+
+# Registry reads, with the table's reader form selected only for member verification pulls.
+function side() { # side name [reader]
+  case "$1" in
+    harbor) SIDE=Harbor IMAGE="$HARBOR/$2" READ=(--no-creds) SOURCE=(--src-no-creds) WHO='a reader' ;;
+    mirror)
+      SIDE="the mirror" IMAGE="$MIRROR/$2"
+      READ=(--authfile "${ARG["--mirror-authfile"]}") SOURCE=(--src-authfile "${ARG["--mirror-authfile"]}")
+      if [[ "${3:-}" == reader ]]; then
+        READ=("${READER_READ[@]}") SOURCE=("${READER_SOURCE[@]}") WHO="$READER_WHO"
+      fi
+      ;;
+  esac
+}
+
+function refused_by() {
+  die "$SIDE refused $1 ($LAST): nothing more is read this pass"
+}
+
+function denied() { # the read's reference
+  local line="${LAST,,}" image="${1,,}" suffix form
+  image="${image#docker://}" suffix="${image##*/}"
+  suffix="${suffix#"${suffix%%[:@]*}"}" image="${image%"$suffix"}"
+  for form in "docker://$image$suffix" "manifest ${suffix#[:@]} in $image:" " ${image#*/}$suffix " " ${image#*/} "; do
+    line="${line//"$form"/ }"
+  done
+  [[ "$line" =~ $DENIED ]]
+}
+
+# A side's tags and the digest it serves for each; Harbor records null for a tag it lists and no
+# longer serves, which skopeo answers with exit status 2.
+function read_side() { # side name
+  local tag digest status=0
+  local -a tags
+  side "$1" "$2"
+  copy_tool list-tags "${READ[@]}" "docker://$IMAGE" > "$STEP_DIR/tags.json" || status=$?
+  if ((status)); then
+    denied "$IMAGE" || [[ ! "${LAST,,}" =~ $ABSENT ]] || return 0
+    refused_by "$IMAGE"
+  fi
+  LAST="an unreadable tag list"
+  jq -e '.Tags // [] | all(.[]; type == "string" and test("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))' \
+    "$STEP_DIR/tags.json" > /dev/null 2>&1 || refused_by "$IMAGE"
+  mapfile -t tags < <(jq -r '.Tags // [] | .[]' "$STEP_DIR/tags.json")
+  for tag in "${tags[@]}"; do
+    status=0
+    copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE:$tag" > "$STEP_DIR/manifest" || status=$?
+    if ((status == 0)); then
+      digest="$(sha256 "$STEP_DIR/manifest")"
+    elif ((status == 2)) && [[ "$1" == harbor ]]; then
+      digest="" && printf '%s\n' "$LAST" >&2
+    else
+      refused_by "$IMAGE:$tag"
+    fi
+    REPOSITORIES="$(jq -c --arg name "$2" --arg side "$1" --arg tag "$tag" --arg digest "$digest" \
+      '.[$name][$side][$tag] = ($digest | select(. != "") // null)' <<< "$REPOSITORIES")"
+  done
+}
+
+function set_of() { # name tag
+  if [[ "$2" =~ $COMMIT_TAG ]]; then
+    printf '%s@%s' "${OWNER[$1]}" "${BASH_REMATCH[1]}"
+  else
+    printf '%s:%s' "$1" "$2"
+  fi
+}
+
+function manifest_bounds() { # manifest kind
+  jq -r --arg max "$MAX_BYTES" --arg kind "$2" --arg delivery "$DELIVERY_TYPE" --arg receipt "$RECEIPT_TYPE" \
+    --arg empty "$EMPTY_DIGEST" "$BOUNDS" "$1" 2> /dev/null
+}
+
+function survey_refused() { # name tag text
+  local fence=false
+  if [[ "$2" =~ $RECORD_TAG ]]; then fence=true; fi
+  word refused "$(set_of "$1" "$2")" "$3" "$fence"
+}
+
+# A pull bounded before any blob moves, for restores and records alike: its layout joins the list.
+function bounded_pull() { # side name tag reference list
+  local name="$2" tag="$3" fault="" kind=other digest="" directory dual=false FAULT CLOSURE
+  local -a platforms=()
+  side "$1" "$name"
+  directory="$STEP_DIR/pull/$name/$tag"
+  [[ "$MODE" == pass || "$tag" =~ $COMMIT_TAG ]] || fault="its tag names no commit"
+  if [[ -z "$fault" ]]; then
+    copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE$4" > "$STEP_DIR/manifest" || refused_by "$IMAGE$4"
+    digest="$(sha256 "$STEP_DIR/manifest")"
+    [[ ! "$tag" =~ ^$COMMIT$ ]] || kind=image
+    [[ ! "$tag" =~ $RECORD_TAG ]] || kind=record
+    fault="$(document_fault "$STEP_DIR/manifest" "its manifest" "$EXACT")" || fault="its manifest is not one JSON object"
+    if [[ -z "$fault" && "$digest" != "${4#@}" ]]; then
+      fault="the manifest does not hash to ${4#@}"
+    elif [[ -z "$fault" && "$kind" == image ]] && is_index "$STEP_DIR/manifest"; then
+      dual=true platforms=(--all)
+      registry_dual "$STEP_DIR/manifest" "$digest"
+      fault="$FAULT"
+    fi
+    [[ -n "$fault" || "$dual" == true ]] || fault="$(manifest_bounds "$STEP_DIR/manifest" "$kind")" ||
+      fault="its manifest is not an OCI image manifest"
+  fi
+  if [[ -z "$fault" && "$dual" == false ]]; then
+    # A read that fails once the manifest has been read refuses the tag, and the survey reads on.
+    copy_tool inspect --raw --config "${READ[@]}" "docker://$IMAGE@$digest" > "$STEP_DIR/config" ||
+      fault="the copy tool could not pull it ($LAST)"
+    [[ -n "$fault" ]] || fault="$(document_fault "$STEP_DIR/config" "its config" "${CONFIG_PROGRAM[$kind]}")" ||
+      fault="its config is not one JSON object"
+  fi
+  if [[ -z "$fault" ]]; then
+    mkdir -p -- "$directory"
+    copy_tool copy "${platforms[@]}" --preserve-digests "${SOURCE[@]}" "docker://$IMAGE@$digest" "oci:$directory" > /dev/null ||
+      fault="the copy tool could not pull it ($LAST)"
+    [[ -n "$fault" ]] || document_fault "$directory/index.json" || fault="index.json is not one JSON object"
+    [[ -n "$fault" ]] || jq -e --arg digest "$digest" '[.manifests[].digest] == [$digest]' "$directory/index.json" \
+      > /dev/null 2>&1 || fault="the copy changed its digest"
+    if [[ -z "$fault" && "$dual" == true ]]; then
+      verify_copied_dual "$directory" "$digest"
+      fault="$FAULT"
+    fi
+  fi
+  if [[ -n "$fault" ]]; then
+    rm -rf -- "$directory"
+    survey_refused "$name" "$tag" "$IMAGE:$tag: $fault, outside the bounds a restore may copy: refused"
+    return 0
+  fi
+  PULLS["$5"]="$(jq -c --arg name "$name" --arg tag "$tag" --arg digest "$digest" --arg layout "$directory" \
+    --arg list "$5" '. + [{name: $name} + (if $list == "records" then {commit: $tag[:40]} else {tag: $tag} end)
+      + {digest: $digest, layout: $layout}]' <<< "${PULLS[$5]}")"
+}
+
+# survey (4.1, 6): both registries read, each tag decided, and what import and fetch need pulled.
+function survey() {
+  local name tag harbor mirror hs ms digest
+  local -a names
+  local -A PULLS=([restores]='[]' [records]='[]')
+  REPOSITORIES='{}'
+  mapfile -t names < <(jq -rn '$ARGS.positional | sort[]' --args "${!OWNER[@]}")
+  for name in "${names[@]}"; do
+    REPOSITORIES="$(jq -c --arg name "$name" '.[$name] = {harbor: {}, mirror: {}}' <<< "$REPOSITORIES")"
+    read_side harbor "$name"
+    read_side mirror "$name"
+  done
+  for name in "${names[@]}"; do
+    while IFS=$'\t' read -r tag hs harbor ms mirror; do
+      case "$MODE $hs $ms" in
+        "pass served served" | "restore served served")
+          [[ "$harbor" == "$mirror" ]] || word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $harbor in \
+Harbor and $mirror in the mirror: held, nothing written; an operator decides which digest stands and deletes the tag at \
+the other registry"
+          ;;
+        "pass lost served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
+        "pass lost absent")
+          survey_refused "$name" "$tag" \
+            "$HARBOR/$name:$tag: Harbor lists it and neither Harbor nor the mirror serves it: lost"
+          ;;
+        "pass absent served")
+          word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
+list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror"
+          ;;
+        "restore absent served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
+        "pass served absent" | "restore served absent" | "restore lost served" | "restore lost absent") ;;
+      esac
+    done < <(jq -r --arg name "$name" '.[$name] as $r | ($r.harbor + $r.mirror | keys[]) as $tag
+      | [$tag, ($r.harbor | if has($tag) then (if .[$tag] then "served", .[$tag] else "lost", "-" end) else "absent", "-" end),
+         ($r.mirror | if has($tag) then "served", .[$tag] else "absent", "-" end)] | @tsv' <<< "$REPOSITORIES")
+  done
+  if [[ "$MODE" == pass ]]; then
+    while IFS=$'\t' read -r name tag digest; do
+      [[ -v "HELD[$(set_of "$name" "$tag")]" ]] || bounded_pull harbor "$name" "$tag" "@$digest" records
+    done < <(jq -r --arg record "$RECORD_TAG" 'to_entries[] | .key as $name | .value.mirror as $mirror | .value.harbor
+      | to_entries[] | .key as $tag | select(($tag | test($record)) and .value != null and ($mirror | has($tag) | not))
+      | [$name, .key, .value] | @tsv' <<< "$REPOSITORIES")
+  fi
+  rm -f -- "$STEP_DIR/skopeo.err" "$STEP_DIR/tags.json" "$STEP_DIR/manifest" "$STEP_DIR/config"
+  replace "$WORK/survey.json" -n --arg mode "$MODE" --slurpfile repositories <(printf '%s' "$REPOSITORIES") \
+    --slurpfile restores <(printf '%s' "${PULLS[restores]}") --slurpfile records <(printf '%s' "${PULLS[records]}") \
+    --slurpfile words <(printf '%s' "$WORDS") \
+    '{schema: 1, mode: $mode, repositories: $repositories[0], restores: $restores[0], records: $records[0], words: $words[0]}'
+}
+
+# One request to GitHub's API, whose token reaches curl on its standard input alone: the body in
+# the file named, the status in STATUS, which reads `<code> (a rate limit)` for a rate limit (3.4)
+# and `more bytes than its bound` past curl's --max-filesize; with PAGED set, a read that could run
+# past one page, its Link header in LINK. A refused token or a failed transfer stops the pass.
+function github() { # path output accept [curl arguments]
+  local path="$1" output="$2" accept="$3" code=0 remaining retry fields='%{http_code}\n%header{x-ratelimit-remaining}\n%header{retry-after}'
+  shift 3
+  [[ -z "${PAGED-}" ]] || fields+='\n%header{link}'
+  STATUS="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+    curl -q --config - -sS -L --max-time 60 -H "Accept: $accept" -H 'X-GitHub-Api-Version: 2026-03-10' \
+      -o "$output" -w "$fields" "$@" "$API$path")" || code=$?
+  {
+    IFS= read -r STATUS
+    IFS= read -r remaining || :
+    IFS= read -r retry || :
+    IFS= read -r LINK || :
+  } <<< "$STATUS"
+  if [[ "$STATUS" == 429 || ("$STATUS" == 403 && ("$remaining" == 0 || -n "$retry")) ]]; then
+    STATUS="$STATUS (a rate limit)"
+  elif ((code == 63)) && [[ -z "${PAGED-}" || "$STATUS" == 2?? ]]; then
+    STATUS="more bytes than its bound"
+  elif ((code != 0 && code != 63)) || [[ "$STATUS" == 000 ]]; then
+    die "GitHub answered nothing (curl exit $code) for $path: nothing changed this pass"
+  elif [[ "$STATUS" == 401 || "$STATUS" == 403 ]]; then
+    die "GitHub refused the read token ($STATUS): nothing read, nothing changed"
+  fi
+}
+
+# F17 (3.4): what GitHub answered refuses a commit, or with the builder alone that builder's pass.
+function unanswered() { # who path
+  REFUSAL="$1: GitHub answered $STATUS for $2: refused"
+}
+
+# Whether a rate limit ended the pass of a builder whose own request it answered (F17, set null);
+# LIMITED says where, and for which commit.
+function limited() { # builder path [commit]
+  [[ "$STATUS" == *"(a rate limit)" ]] || return 1
+  unanswered "$1" "$2"
+  word refused "" "$REFUSAL"
+  LIMITED="$2${3:+ for $1@$3}"
+}
+
+function answered() { # path
+  [[ "$STATUS" == 2?? ]] || die "GitHub answered $STATUS for $1: nothing changed this pass"
+}
+
+# A download (7.1, request 7): 404 refuses the commit (F17), a rate limit ends the builder's pass,
+# and 410 is left to the caller.
+function download() { # builder commit path file bound
+  github "$3" "$4" application/vnd.github+json --max-time 900 --max-filesize "$5"
+  case "$STATUS" in
+    404) unanswered "$1@$2" "$3" ;;
+    *"(a rate limit)") limited "$1" "$3" "$2" ;;
+    410) ;;
+    *) answered "$3" ;;
+  esac
+}
+
+# A JSON answer of the shape the step reads, in ANSWER; under a rate limit, or a 404 with MISSING
+# set, no body is read.
+function github_json() { # path shape [jq arguments]
+  github "$1" "$ANSWER" application/vnd.github+json
+  [[ "$STATUS" == *"(a rate limit)" || ("$STATUS" == 404 && -n "${MISSING-}") ]] || readable "$@"
+}
+
+# The answer in ANSWER is one JSON value with no repeated key, of the shape the step reads.
+function readable() { # path shape [jq arguments]
+  local path="$1" shape="$2"
+  shift 2
+  answered "$path"
+  jq -ne --stream --slurpfile document "$ANSWER" "$@" "$ONE and (\$document[0] | $shape)" "$ANSWER" > /dev/null 2>&1 ||
+    die "GitHub answered an unreadable body for $path: nothing changed this pass"
+}
+
+# Update the builder's facts only after the validated answer agrees with every admitted type.
+function admit() { # path jq projection
+  local conflict
+  jq -c --slurpfile answer "$ANSWER" 'try reduce ($answer[0] | '"$2"') as $fact (.;
+    .[$fact.sha].type as $known | if $known != null and $known != $fact.type then
+      error("\($fact.sha) (\([$known, $fact.type] | sort | join(", ")))")
+    else .[$fact.sha] += ($fact | del(.sha)) end) catch {conflict: .}' "$facts" > "$facts.tmp"
+  conflict="$(jq -r '.conflict // empty' "$facts.tmp")"
+  [[ -z "$conflict" ]] || die "GitHub answered conflicting object types for $builder@${conflict%% *} at $1 ${conflict#* }: nothing changed this pass"
+  mv -f -- "$facts.tmp" "$facts"
+}
+
+# The namespace and supplementary reads share the byte bound and preserve unsuccessful statuses.
+function metadata() { # path
+  PAGED=1 github "$1" "$ANSWER" application/vnd.github+json --max-filesize 1048576
+}
+
+function evidence() { # path object type
+  ((READS < 8)) || return 1
+  READS=$((READS + 1))
+  metadata "$1"
+  case "$STATUS" in
+    2??)
+      [[ "$2" == commit || -z "$LINK" ]] && return 0
+      GAP="GitHub's $STATUS with a next page for $1"
+      ;;
+    404 | *"(a rate limit)" | "more bytes than its bound") GAP="GitHub's $STATUS for $1" ;;
+    *) answered "$1" ;;
+  esac
+  return 1
+}
+
+# Whether a commit is qualified (7.2): OUTCOME, and the binding 7.3 would make in BINDING, or the
+# refusal in REFUSAL and what a pending record's hold says in WHY.
+function qualify() { # builder commit
+  local builder="$1" commit="$2" path="/repos/$1/contents/.keroack/images.json?ref=$2" why="" run members verdict workflow
+  local -a runs
+  OUTCOME=unbuilt REFUSAL="" WHY="no bound run of ${LIST[0]}" BINDING=""
+  mapfile -t runs < <(jq -c --arg workflow "${LIST[0]}" --arg commit "$commit" \
+    '.[$workflow][] | select(.head_sha == $commit)' "$BOUND")
+  ((${#runs[@]})) || return 0
+  OUTCOME=refused
+  github "$path" "$ANSWER" application/vnd.github.raw --max-filesize 1048576
+  case "$STATUS" in
+    *"(a rate limit)") limited "$builder" "$path" "$commit" ;;
+    404) why="GitHub answered 404" ;;
+    "more bytes than its bound") why="it is over 1048576 bytes" ;;
+    *)
+      answered "$path"
+      document_fault "$ANSWER" || why="it is not one JSON object"
+      [[ -n "$why" ]] || jq -e -f "$DESCRIPTOR" "$ANSWER" > /dev/null 2>&1 || why="descriptor.jq refuses it"
+      ;;
+  esac
+  [[ -z "$why" ]] || REFUSAL="$builder@$commit: .keroack/images.json at this commit is absent or invalid ($why): refused"
+  if [[ -n "$REFUSAL" ]]; then
+    WHY="$REFUSAL"
+    return 0
+  fi
+  members="$(jq -c --arg prefix "$HARBOR/" '[.images | to_entries[]
+    | {target: .key, repository: .value.repository, name: (.value.repository | ltrimstr($prefix)),
+       dual: (.value | has("platforms"))}] | sort_by(.target)' "$ANSWER")"
+  # Check each target in target order against repository ownership and its trusted profile.
+  REFUSAL="$(jq -r --arg who "$builder@$commit" --arg builder "$builder" --arg prefix "$HARBOR/" \
+    --argjson names "${NAMES_OF[$builder]}" --argjson dual "$(jq -cn '$ARGS.positional' --args "${!DUAL[@]}")" '
+    . as $members | first(to_entries[] | .key as $i | .value
+      | "\($who) target \(.target): its descriptor sends it to \(.repository), "
+      + (if .repository | startswith($prefix) | not then "outside \($prefix)"
+         elif .name | IN($names[]) | not then "a name the table does not give \($builder)"
+         else (.repository as $repository | first($members[:$i][] | select(.repository == $repository)
+           | "where it also sends target \(.target)")) //
+           (select(.dual != (.name | IN($dual[]))) | "which disagrees with the trusted image profile")
+         end) + ": refused") // ""' <<< "$members")" WHY="$REFUSAL"
+  [[ -z "$REFUSAL" ]] || return 0
+  printf '{}' > "$STEP_DIR/artifacts.json"
+  for run in "${runs[@]}"; do
+    run="$(jq -r .id <<< "$run")" path="/repos/$builder/actions/runs/$run/artifacts?per_page=100"
+    github_json "$path" "$ARTIFACTS_SHAPE"
+    [[ "$STATUS" != *"(a rate limit)" ]] || limited "$builder" "$path" "$commit"
+    # With MISSING, a run GitHub no longer answers for is this commit's refusal, not the pass's stop.
+    [[ "$STATUS" != 404 ]] || REFUSAL="$builder@$commit run $run: GitHub answered 404 for $path, so this pass has no \
+evidence of its archives: refused"
+    # A run whose artifacts run past one page is refused (F12), the first in ascending id.
+    [[ -n "$REFUSAL" ]] || REFUSAL="$(jq -r --arg who "$builder@$commit run $run" 'select(.total_count > (.artifacts
+      | length)) | "\($who): GitHub lists \(.total_count) artifacts for it, more than one page: refused"' "$ANSWER")"
+    if [[ -n "$REFUSAL" ]]; then
+      WHY="$REFUSAL"
+      return 0
+    fi
+    replace "$STEP_DIR/artifacts.json" -c --arg run "$run" --slurpfile answer "$ANSWER" '.[$run] = $answer[0].artifacts' \
+      "$STEP_DIR/artifacts.json"
+  done
+  verdict="$(jq -c --arg builder "$builder" --arg commit "$commit" --arg workflow "${LIST[0]}" \
+    --slurpfile runs <(printf '%s\n' "${runs[@]}") --argjson members "$members" --argjson max "$MAX_BYTES" "$CHOOSE" \
+    "$STEP_DIR/artifacts.json")"
+  OUTCOME="$(jq -r '.outcome // "unchecked"' <<< "$verdict")"
+  if [[ "$OUTCOME" != unchecked ]]; then
+    REFUSAL="$(jq -r .refusal <<< "$verdict")" WHY="$REFUSAL"
+    return 0
+  fi
+  BINDING="$verdict" REFUSAL=""
+  for workflow in "${LIST[@]:1}"; do
+    run="$(jq -c --arg workflow "$workflow" --arg commit "$commit" \
+      'first(.[$workflow][] | select(.head_sha == $commit)) // empty' "$BOUND")"
+    WHY="no bound run of $workflow"
+    [[ -n "$run" ]] || return 0
+    BINDING="$(jq -c --slurpfile run <(printf '%s' "$run") '.checks = $run[0]' <<< "$BINDING")"
+  done
+  BINDING="$(jq -c '.checks //= null' <<< "$BINDING")" OUTCOME=qualified WHY=""
+}
+
+# Whether a descriptor's blob is present at the expected size and digest.
+function check_blob() { # layout descriptor
+  local digest size bytes path
+  read -r digest size < <(jq -r '"\(.digest) \(.size)"' <<< "$2")
+  path="$1/blobs/sha256/${digest#sha256:}"
+  if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ || ! "$size" =~ ^[0-9]{1,15}$ || ! -f "$path" ]]; then
+    FAULT="blob $digest is missing"
+  elif bytes="$(stat -c %s -- "$path")" && ((bytes != size)); then
+    FAULT="blob $digest has $bytes bytes, not $size"
+  elif [[ "$(sha256 "$path")" != "$digest" ]]; then
+    FAULT="blob $digest does not hash to its digest"
+  fi
+}
+
+function is_index() { # manifest
+  jq -e --arg index "$OCI_INDEX" 'objects | .mediaType == $index' "$1" > /dev/null 2>&1
+}
+
+function image_manifest_fault() { # manifest dual(boolean)
+  jq -r --arg manifest "$OCI_MANIFEST" --argjson dual "$2" "$IMAGE_MANIFEST" "$1" 2> /dev/null
+}
+
+function source_link() { # config manifest
+  [[ -n "$ORG" ]] || return 0
+  jq -rn --arg org "$ORG" --slurpfile config "$1" --slurpfile manifest "$2" 'first(
+    ($config[0] | getpath(["config", "Labels", "org.opencontainers.image.source"])?),
+    ($manifest[0] | getpath(["annotations", "org.opencontainers.image.source"])?)
+    | strings | select(test("^(https?://)?(www\\.)?github\\.com/" + $org + "(/|$)"; "i"))) // ""'
+}
+
+# Traverse only the admitted two leaves. In a registry, read immutable metadata before
+# permitting the native copy to move layers. The descriptor set also seals the copied layout.
+function dual_closure() { # root document, root descriptor, layout, [registry reference]
+  local root="$1" descriptor="$2" layout="$3" registry="${4:-}" item digest manifest config architecture
+  local -a children=() documents=() configs=() objects=("$descriptor")
+  FAULT="" CLOSURE=""
+  if (($(stat -c %s -- "$root") > 4194304)); then
+    FAULT="the root is not a bounded OCI index"
+    return 0
+  fi
+  FAULT="$(document_fault "$root" "the index" "$EXACT")" || FAULT="the index is not one JSON object"
+  [[ -z "$FAULT" ]] || return 0
+  FAULT="$(jq -r --arg index "$OCI_INDEX" --arg manifest "$OCI_MANIFEST" "$DESCRIBED $RUNNABLE"'
+    if .schemaVersion != 2 or .mediaType != $index or has("artifactType") or has("subject")
+       or has("config") or has("layers") or (.manifests | type) != "array" then "the root is not an OCI index"
+    elif any(.manifests[]; objects | has("urls")) then "a descriptor names external URLs"
+    elif (.manifests | length) != 2
+       or any(.manifests[]; (described and .mediaType == $manifest and (has("data") | not)
+          and (.platform | runnable and (keys - ["architecture", "os", "variant"] == []))) | not)
+       or ([.manifests[].platform.architecture] | sort) != ["amd64", "arm64"]
+       or ([.manifests[].digest] | unique | length) != 2 then "the index does not name two runnable platforms"
+    else "" end' "$root" 2> /dev/null)" || FAULT="the root is not an OCI index"
+  [[ -z "$FAULT" ]] || return 0
+  if [[ -z "$registry" ]]; then
+    LINK="$(source_link /dev/null "$root")"
+    [[ -z "$LINK" ]] || return 0
+  fi
+  mapfile -t children < <(jq -c '.manifests[] | {mediaType, digest, size, architecture: .platform.architecture}' "$root")
+  for item in "${children[@]}"; do
+    digest="$(jq -r .digest <<< "$item")"
+    manifest="$layout/blobs/sha256/${digest#sha256:}"
+    if ! jq -e --arg max "$MAX_BYTES" '.size <= 4194304 and .size <= ($max | tonumber)' <<< "$item" > /dev/null; then
+      FAULT="the manifest is not a bounded OCI image manifest"
+      return 0
+    fi
+    if [[ -n "$registry" ]] && ! copy_tool inspect --raw "${READ[@]}" "$registry@$digest" > "$manifest"; then
+      FAULT="the copy tool could not pull it ($LAST)"
+      return 0
+    fi
+    check_blob "$layout" "$item"
+    [[ -z "$FAULT" ]] || return 0
+    FAULT="$(document_fault "$manifest" "the manifest" "$EXACT")" || FAULT="the manifest is not one JSON object"
+    [[ -n "$FAULT" ]] || FAULT="$(image_manifest_fault "$manifest" true)" || FAULT="the manifest is not an OCI image manifest"
+    [[ -z "$FAULT" ]] || return 0
+    objects+=("$item")
+    mapfile -t -O "${#objects[@]}" objects < <(jq -c '.config, .layers[] | {mediaType, digest, size}' "$manifest")
+    documents+=("$manifest")
+    configs+=("$(jq -c '.config | {mediaType, digest, size}' "$manifest")")
+  done
+  CLOSURE="$(printf '%s\n' "${objects[@]}" | jq -sc '
+    map({mediaType, digest, size}) | group_by(.digest) | map(unique)')"
+  FAULT="$(jq -r --arg max "$MAX_BYTES" 'first(
+    (.[] | select(length != 1) | "blob \(.[0].digest) has conflicting descriptors"),
+    (map(.[0].size) | add | select(. > ($max | tonumber)) | "its blobs hold \(.) bytes, over \($max)")
+    ) // ""' <<< "$CLOSURE")"
+  [[ -z "$FAULT" ]] || return 0
+  CLOSURE="$(jq -c 'map(.[0])' <<< "$CLOSURE")"
+  if [[ -z "$registry" ]]; then check_closure "$layout"; fi
+  [[ -z "$FAULT" ]] || return 0
+  for item in "${!children[@]}"; do
+    descriptor="${configs[$item]}"
+    config="$layout/blobs/sha256/$(jq -r '.digest[7:]' <<< "$descriptor")"
+    if [[ -n "$registry" ]]; then
+      digest="$(jq -r .digest <<< "${children[$item]}")"
+      if ! copy_tool inspect --raw --config "${READ[@]}" "$registry@$digest" > "$config"; then
+        FAULT="the copy tool could not pull it ($LAST)"
+        return 0
+      fi
+      check_blob "$layout" "$descriptor"
+      [[ -z "$FAULT" ]] || return 0
+    fi
+    architecture="$(jq -r .architecture <<< "${children[$item]}")"
+    FAULT="$(document_fault "$config" "the config" "$RUNNABLE"' ('"$EXACT"') // (
+      select((runnable and .architecture == "'"$architecture"'") | not)
+      | "its platform is \(.os)/\(.architecture)\(if has("variant") then "/\(.variant)" else "" end)")')" ||
+      FAULT="the config is not one JSON object"
+    [[ -z "$FAULT" ]] || return 0
+    if [[ -z "$registry" ]]; then
+      LINK="$(source_link "$config" "${documents[$item]}")"
+      [[ -z "$LINK" ]] || return 0
+    fi
+  done
+}
+
+function check_closure() { # layout; CLOSURE names one descriptor per digest
+  local descriptor
+  while IFS= read -r descriptor; do
+    check_blob "$1" "$descriptor"
+    [[ -z "$FAULT" ]] || break
+  done < <(jq -c '.[]' <<< "$CLOSURE")
+}
+
+function registry_dual() { # root document digest
+  local scratch="$STEP_DIR/dual" descriptor
+  mkdir -p -- "$scratch/blobs/sha256"
+  descriptor="$(jq -cn --arg mediaType "$OCI_INDEX" --arg digest "$2" --argjson size "$(stat -c %s -- "$1")" \
+    '{mediaType: $mediaType, digest: $digest, size: $size}')"
+  dual_closure "$1" "$descriptor" "$scratch" "docker://$IMAGE"
+  rm -rf -- "$scratch"
+}
+
+function verify_copied_dual() { # layout digest
+  local root
+  FAULT=""
+  root="$(jq -c --arg digest "$2" '.[] | select(.digest == $digest)' <<< "$CLOSURE")"
+  if ! document_fault "$1/index.json" "index.json" "$EXACT" | jq -e -s 'length == 0' > /dev/null ||
+    ! jq -e --argjson root "$root" '.schemaVersion == 2 and (.manifests | length) == 1 and
+      (.manifests[0] | {mediaType, digest, size} == $root and (has("urls") or has("data") or has("platform") | not))' \
+      "$1/index.json" > /dev/null 2>&1; then
+    FAULT="the copy changed its index descriptor"
+  else
+    check_closure "$1"
+  fi
+}
+
+# The archive's OCI layout (7.3, step 5): FAULT names what is wrong, the first of a closed list, and
+# LINK a source label that names a repository of the organization; otherwise the verified layout is
+# built and ROOT names it. What a jq here cannot read is a fault, never a stop.
+function verify_archive() { # archive scratch layout profile
+  local archive="$1" scratch="$2" layout="$3" profile="$4" line mode size date time path listing descriptor manifest config digest listed=0 bytes CLOSURE
+  local -A seen=()
+  FAULT="" LINK="" ROOT="" CHILDREN=null
+  # Numeric owners keep a name holding spaces out of the columns read.
+  if ! listing="$(tar --numeric-owner -tvf - < "$archive" 2> /dev/null)"; then
+    FAULT="it is not a readable tar"
+    return 0
+  fi
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    read -r mode _ size date time path <<< "$line"
+    case "${mode:0:1}" in
+      -) [[ "$path" =~ ^(oci-layout|index\.json|blobs/sha256/[0-9a-f]{64})$ ]] ;;
+      d) [[ "$path" == blobs/ || "$path" == blobs/sha256/ ]] ;;
+      *) path="${path%% -> *}" FAULT="entry ${path%% link to *} is a link or a device" ;;
+    esac && [[ "$size" =~ ^[0-9]{1,15}$ && "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$time" =~ ^[0-9]{2}:[0-9]{2}$ ]] ||
+      FAULT="${FAULT:-entry $path is not part of an OCI layout}"
+    [[ -z "$FAULT" ]] || return 0
+    if [[ "$profile" == "$OCI_INDEX" ]]; then
+      path="${path%/}"
+      if [[ -v "seen[$path]" ]]; then
+        FAULT="it repeats the tar path $path"
+        return 0
+      fi
+      seen["$path"]=1
+    fi
+    # A sparse member lists its real size (R77-09); the sum stops at 10^18, where bash would wrap.
+    listed=$((listed + 10#$size < 10 ** 18 ? listed + 10#$size : 10 ** 18))
+  done <<< "$listing"
+  bytes="$(stat -c %s -- "$archive")"
+  ((listed <= bytes)) || FAULT="its entries list $listed bytes, more than the archive's $bytes"
+  [[ -z "$FAULT" ]] || return 0
+  mkdir -p -- "$scratch"
+  if ! tar -xf - -C "$scratch" --no-same-owner --no-same-permissions < "$archive" 2> /dev/null &&
+    [[ "$profile" == "$OCI_INDEX" ]]; then
+    FAULT="tar extraction failed"
+  fi
+  chmod -R u+rwX -- "$scratch"
+  [[ -z "$FAULT" ]] || return 0
+  document_fault "$scratch/index.json" || FAULT="index.json is not one JSON object"
+  [[ -n "$FAULT" ]] || FAULT="$(jq -r 'if .schemaVersion == 2 and (.manifests | type) == "array" then .manifests
+    | length else 0 end | select(. != 1) | "index.json lists \(.) manifests"' "$scratch/index.json")" ||
+    FAULT="index.json lists 0 manifests"
+  [[ -z "$FAULT" ]] || return 0
+  descriptor="$(jq -c '.manifests[0]' "$scratch/index.json")"
+  FAULT="$(jq -r --arg expected "$profile" --arg manifest "$OCI_MANIFEST" --arg index "$OCI_INDEX" "$DESCRIBED"' first(
+    (select(.mediaType != $expected or (described | not) or ($expected == $index and (has("data") or has("platform"))))
+      | "the manifest is not an OCI image manifest"),
+    (select(has("urls")) | "\(.digest) names external URLs"),
+    (select($expected == $manifest) | .platform | select(.) | "\(.os)/\(.architecture)"
+      | select(. != "linux/amd64") | "its platform is \(.)")) // ""' \
+    <<< "$descriptor" 2> /dev/null)" || FAULT="the manifest is not an OCI image manifest"
+  [[ -n "$FAULT" ]] || check_blob "$scratch" "$descriptor"
+  [[ -z "$FAULT" ]] || return 0
+  descriptor="$(jq -c '{mediaType, digest, size}' <<< "$descriptor")"
+  digest="$(jq -r .digest <<< "$descriptor")"
+  manifest="$scratch/blobs/sha256/${digest#sha256:}"
+  if [[ "$profile" == "$OCI_INDEX" ]]; then
+    FAULT="$(document_fault "$scratch/index.json" "index.json" "$EXACT")" || FAULT="index.json is not one JSON object"
+    [[ -n "$FAULT" ]] || dual_closure "$manifest" "$descriptor" "$scratch"
+    [[ -z "$FAULT" && -z "$LINK" ]] || return 0
+    CHILDREN="$(jq -c '.manifests | map({key: ("linux/" + .platform.architecture), value: .digest}) | from_entries' "$manifest")"
+  else
+    (($(stat -c %s -- "$manifest") <= 4194304)) || FAULT="the manifest is not an OCI image manifest"
+    [[ -n "$FAULT" ]] || FAULT="$(document_fault "$manifest" "the manifest" "$EXACT")" ||
+      FAULT="the manifest is not one JSON object"
+    [[ -n "$FAULT" ]] || FAULT="$(image_manifest_fault "$manifest" false)" ||
+      FAULT="the manifest is not an OCI image manifest"
+    while IFS= read -r line && [[ -z "$FAULT" ]]; do
+      check_blob "$scratch" "$line"
+    done < <(jq -c '.config, .layers[]' "$manifest")
+    [[ -z "$FAULT" ]] || return 0
+    config="$scratch/blobs/sha256/$(jq -r '.config.digest[7:]' "$manifest")"
+    FAULT="$(document_fault "$config" "the config" "$CONFIG")" || FAULT="the config is not one JSON object"
+    [[ -z "$FAULT" ]] || return 0
+    LINK="$(source_link "$config" "$manifest")"
+    [[ -z "$LINK" ]] || return 0
+    CLOSURE="$(jq -c --argjson root "$descriptor" '[$root, .config, .layers[]] | unique_by(.digest)' "$manifest")"
+  fi
+  if [[ -n "$layout" ]]; then
+    mkdir -p -- "$layout/blobs/sha256"
+    printf '%s' "$OCI_LAYOUT" > "$layout/oci-layout"
+    jq -c '{schemaVersion: 2, manifests: [{mediaType, digest, size}]}' <<< "$descriptor" > "$layout/index.json"
+    while IFS= read -r digest; do
+      mv -f -- "$scratch/blobs/sha256/$digest" "$layout/blobs/sha256/$digest"
+    done < <(jq -r '.[].digest[7:]' <<< "$CLOSURE")
+  fi
+  ROOT="sha256:${manifest##*/}"
+}
+
+# The producer has no registry authority here. Reuse the receiver's archive closure.
+function verify_producer_dual() { # archive empty scratch directory
+  [[ $# == 2 && -f "$1" && ! -L "$1" && -d "$2" && ! -L "$2" && -O "$2" && -w "$2" &&
+    -z "$(ls -A -- "$2")" ]] || die "Dual verification requires a regular archive and an owned empty scratch directory"
+  local ORG="" MAX_BYTES
+  MAX_BYTES="$(stat -c %s -- "$1")"
+  verify_archive "$1" "$2" "" "$OCI_INDEX"
+  [[ -z "$FAULT" && -n "$ROOT" ]] || die "Invalid dual OCI archive ($FAULT)"
+  jq -cn --arg digest "$ROOT" --argjson children "$CHILDREN" '{digest: $digest, children: $children}'
+}
+
+# A file moved into a layout as a blob: its DIGEST and SIZE.
+function store_blob() { # layout file
+  DIGEST="$(sha256 "$2")" SIZE="$(stat -c %s -- "$2")"
+  mv -f -- "$2" "$1/blobs/sha256/${DIGEST#sha256:}"
+}
+
+# A record as survey pulled it (7.3 step 7): RECORDED names its delivery.json when it reads, as one
+# manifest whose layers are the delivery document and the receipt it names, every blob checked.
+function pulled_record() { # layout digest
+  local manifest="$1/blobs/sha256/${2#sha256:}" layer delivery
+  local -a layers
+  RECORDED="" FAULT=""
+  document_fault "$1/index.json" || return 0
+  mapfile -t layers < <(jq -c --arg digest "$2" '.manifests | select(type == "array" and length == 1)
+    | .[0] | objects | select(.digest == $digest)' "$1/index.json")
+  ((${#layers[@]})) || return 0
+  check_blob "$1" "${layers[0]}"
+  [[ -z "$FAULT" ]] || return 0
+  FAULT="$(document_fault "$manifest" "its manifest" "$EXACT")" || FAULT="its manifest is not one JSON object"
+  [[ -n "$FAULT" ]] || FAULT="$(manifest_bounds "$manifest" record)" || FAULT="its manifest is not an OCI image manifest"
+  [[ -z "$FAULT" ]] || return 0
+  mapfile -t layers < <(jq -c --arg delivery "$DELIVERY_TYPE" --arg receipt "$RECEIPT_TYPE" '.layers
+    | select(type == "array" and all(.[]; type == "object")
+      and (map(.mediaType) | . == [$delivery] or . == [$delivery, $receipt])) | .[]' "$manifest")
+  ((${#layers[@]})) || return 0
+  for layer in "$(jq -c .config "$manifest")" "${layers[@]}"; do
+    check_blob "$1" "$layer"
+    [[ -z "$FAULT" ]] || return 0
+  done
+  delivery="$1/blobs/sha256/$(jq -r '.digest[7:]' <<< "${layers[0]}")"
+  document_fault "$delivery" && jq -e --slurpfile delivery "$delivery" '(.layers[1].digest // null)
+    == (($delivery[0].receipt | objects | .digest) // null)' "$manifest" > /dev/null || return 0
+  # Its bytes are the compact, key-sorted form bind writes: no duplicate key or other spelling.
+  [[ "$(sha256 <(jq -cjS . "$delivery"))" == "$(jq -r .digest <<< "${layers[0]}")" ]] || return 0
+  jq -e 'all(.. | numbers; tostring | test("^[0-9]+$"))' "$delivery" > /dev/null || return 0
+  RECORDED="$delivery"
+}
+
+# Binds a qualified commit (7.3, steps 3 to 7): each member's verified layout and the set's record,
+# built for the candidate and Harbor's own for a pending commit, whose supersedes is not computed.
+# REFUSAL and WHY say why not.
+function bind() { # builder commit binding supersedes (JSON), null for a pending commit
+  local builder="$1" commit="$2" binding="$3" dir member target name artifact id bytes digest served receipt=null profile shape
+  local record="" layout="" images='[]' extra='[]' document first="" pulled="" slots="" run path
+  local declared_dual=false receipt_file=""
+  local -a members
+  REFUSAL="" WHY=""
+  dir="$STEP_DIR/$builder/$commit"
+  run="$(jq .run.id <<< "$binding")"
+  rm -rf -- "$dir"
+  mkdir -p -- "$dir/download" "$dir/images"
+  if jq -e 'any(.members[]; .dual == true)' <<< "$binding" > /dev/null; then declared_dual=true; fi
+  if [[ "$4" == null && "$declared_dual" == false ]]; then
+    receipt="$(jq -c '.receipt | if .digest then {artifact: .id, digest} else null end' <<< "$binding")"
+  elif read -r id < <(jq -r '.receipt.id // empty' <<< "$binding"); then
+    path="/repos/$builder/actions/artifacts/$id/zip"
+    download "$builder" "$commit" "$path" "$dir/download/images-receipt.json" 1048576
+    if [[ "$STATUS" == 410 && "$declared_dual" == true ]]; then
+      REFUSAL="$builder@$commit run $run: the same-attempt dual producer receipt expired: refused"
+    fi
+    if [[ "$STATUS" != 410 && -z "$REFUSAL" ]]; then
+      served="$(sha256 "$dir/download/images-receipt.json")" digest="$(jq -r '.receipt.digest // "none"' <<< "$binding")"
+      [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id images-receipt.json: its bytes hash to $served \
+and GitHub records $digest: refused"
+    fi
+    if [[ -n "$REFUSAL" ]]; then
+      WHY="$REFUSAL"
+      rm -rf -- "$dir"
+      return 0
+    fi
+    if [[ "$STATUS" != 410 ]]; then
+      mkdir -p -- "$dir/record/blobs/sha256"
+      store_blob "$dir/record" "$dir/download/images-receipt.json"
+      receipt_file="$dir/record/blobs/sha256/${DIGEST#sha256:}"
+      receipt="$(jq -cn --argjson artifact "$id" --arg digest "$DIGEST" '{artifact: $artifact, digest: $digest}')"
+      extra="$(jq -cn --arg type "$RECEIPT_TYPE" --arg digest "$DIGEST" --argjson size "$SIZE" \
+        '[{mediaType: $type, digest: $digest, size: $size}]')"
+    fi
+  fi
+  mapfile -t members < <(jq -c '.members[]' <<< "$binding")
+  for member in "${members[@]}"; do
+    read -r target name < <(jq -r '"\(.target) \(.name)"' <<< "$member")
+    read -r id artifact bytes digest < <(jq -r '.artifact | "\(.id) \(.name) \(.size_in_bytes) \(.digest // "none")"' <<< "$member")
+    if ((bytes > MAX_BYTES)); then
+      REFUSAL="$builder@$commit $artifact: $bytes bytes, over the $MAX_BYTES a delivery may carry: refused"
+    else
+      path="/repos/$builder/actions/artifacts/$id/zip"
+      download "$builder" "$commit" "$path" "$dir/download/$artifact" "$MAX_BYTES"
+      case "$STATUS" in
+        410) REFUSAL="$builder@$commit run $run: artifact $artifact has expired: a full re-run of run $run of \
+${LIST[0]}, where GitHub still allows one, builds it again" ;;
+        *)
+          if [[ -z "$REFUSAL" ]]; then
+            served="$(sha256 "$dir/download/$artifact")"
+            [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id $artifact: its bytes hash to $served \
+and GitHub records $digest: refused"
+          fi
+          ;;
+      esac
+    fi
+    if [[ -z "$REFUSAL" ]]; then
+      profile="$OCI_MANIFEST" shape="one linux/amd64 image"
+      if jq -e '.dual == true' <<< "$member" > /dev/null; then
+        profile="$OCI_INDEX" shape="one linux/amd64 and linux/arm64 index"
+      fi
+      verify_archive "$dir/download/$artifact" "$(mktemp -d -p "$dir/download")" "$dir/images/$target" "$profile"
+      [[ -z "$FAULT" ]] || REFUSAL="$builder@$commit $artifact: not $shape with every blob in the \
+archive ($FAULT): refused"
+      [[ -z "$LINK" ]] || REFUSAL="$builder@$commit $artifact: its configuration links it to $LINK, a repository of \
+$ORG: refused"
+      if [[ -z "$REFUSAL" && "$profile" == "$OCI_INDEX" ]]; then
+        if ! document_fault "$receipt_file" ||
+          ! jq -e --arg commit "$commit" --arg ref refs/heads/main --arg target "$target" --arg repository "$HARBOR/$name" \
+            --arg root "$ROOT" --arg archive_sha "${digest#sha256:}" --argjson children "$CHILDREN" \
+            -f "${DESCRIPTOR%/*}/dual-receipt.jq" "$receipt_file" > /dev/null 2>&1; then
+          REFUSAL="$builder@$commit $artifact: its same-attempt producer receipt does not bind the exact dual archive and both children: refused"
+        fi
+      fi
+      rm -rf -- "$dir/download" && mkdir -- "$dir/download"
+    fi
+    if [[ -n "$REFUSAL" ]]; then
+      WHY="${WHY:-$REFUSAL}"
+      rm -rf -- "$dir"
+      return 0
+    fi
+    served="$(jq -r --arg name "$name" --arg commit "$commit" '.repositories[$name].harbor[$commit] // ""' "$WORK/survey.json")"
+    if [[ -n "$served" && "$served" != "$ROOT" ]]; then
+      word held "$builder@$commit" "$HARBOR/$name:$commit is $served in Harbor and run $run built $ROOT, and no \
+delivery record at both registries names $served: held, nothing written; an operator decides which digest stands and \
+deletes the tag where it does not"
+      rm -rf -- "$dir"
+      return 0
+    fi
+    images="$(jq -c --argjson member "$member" --argjson run "$run" --arg digest "$ROOT" \
+      --arg layout "$dir/images/$target" '. + [$member | {target, name, run: $run,
+        artifact: (.artifact | {id, name, digest, bytes: .size_in_bytes}), digest: $digest, layout: $layout}]' <<< "$images")"
+  done
+  rmdir -- "$dir/download"
+  document="$(jq -cjSn --arg builder "$builder" --arg commit "$commit" --slurpfile binding <(printf '%s' "$binding") \
+    --argjson images "$images" --argjson supersedes "$4" --argjson receipt "$receipt" --arg build "${LIST[0]}" \
+    --arg checks "${LIST[1]:-}" --arg harbor "$HARBOR" --arg mirror "$MIRROR" --arg cluster "$CLUSTER" \
+    --arg fetch "$FETCH_IMAGE" --arg copy "$COPY_IMAGE" --arg statement "$STATEMENT" '$binding[0] as $binding | {schema: 1, builder: $builder,
+      commit: $commit,
+      qualification: {statement: $statement,
+        build: {workflow: $build, run: $binding.run.id, event: $binding.run.event},
+        checks: ($binding.checks | if . then {workflow: $checks, run: .id, event: .event} else null end)},
+      images: [$images[] | {target, run, artifact, digest, harbor: "\($harbor)/\(.name):\($commit)",
+        mirror: "\($mirror)/\(.name):\($commit)"}],
+      supersedes: $supersedes,
+      publisher: {cluster: $cluster, fetch_image: $fetch, copy_image: $copy},
+      receipt: $receipt}')"
+  if [[ "$4" == null ]]; then
+    while [[ -z "$slots" ]] && read -r name record layout; do
+      first="${first:-$record}" pulled="${pulled:-$layout}"
+      pulled_record "$layout" "$record"
+      slots="$(jq -rcS --slurpfile recorded "${RECORDED:-/dev/null}" --arg record "$record" --arg first "$first" \
+        --arg name "$name" --argjson images "$images" "$STANDS" <<< "$document")"
+    done < <(jq -r --arg commit "$commit" --argjson names "${NAMES_OF[$builder]}" '.records
+      | map(select(.commit == $commit and (.name | IN($names[])))) | sort_by(.name)[] | "\(.name) \(.digest) \(.layout)"' \
+      "$WORK/survey.json")
+    if [[ -n "$slots" ]]; then
+      word held "$builder@$commit" "$HARBOR/$name:$commit.delivery in Harbor binds ${slots%%$'\n'*} and run $run binds \
+${slots#*$'\n'}: held, nothing written; an operator decides whether the record stands"
+      rm -rf -- "$dir"
+      return 0
+    fi
+    record="$first" layout="$pulled"
+  else
+    layout="$dir/record"
+    mkdir -p -- "$layout/blobs/sha256"
+    printf '%s' "$document" > "$layout/delivery.json"
+    store_blob "$layout" "$layout/delivery.json"
+    printf '{}' > "$layout/blobs/sha256/${EMPTY_DIGEST#sha256:}"
+    jq -cjn --arg type "$DELIVERY_TYPE" --arg empty "$EMPTY_DIGEST" --arg delivery "$DIGEST" --argjson size "$SIZE" \
+      --argjson extra "$extra" '{schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
+        artifactType: $type, config: {mediaType: "application/vnd.oci.empty.v1+json", digest: $empty, size: 2},
+        layers: ([{mediaType: $type, digest: $delivery, size: $size}] + $extra)}' > "$layout/manifest.json"
+    store_blob "$layout" "$layout/manifest.json"
+    record="$DIGEST"
+    jq -cn --arg type "$DELIVERY_TYPE" --arg digest "$DIGEST" --argjson size "$SIZE" '{schemaVersion: 2,
+      manifests: [{mediaType: "application/vnd.oci.image.manifest.v1+json", artifactType: $type, digest: $digest,
+        size: $size}]}' > "$layout/index.json"
+    printf '%s' "$OCI_LAYOUT" > "$layout/oci-layout"
+  fi
+  SETS="$(jq -c --arg builder "$builder" --arg commit "$commit" --argjson run "$run" \
+    --argjson images "$images" --arg digest "$record" --arg layout "$layout" '. + [{set: "\($builder)@\($commit)",
+      builder: $builder, commit: $commit, run: $run, members: [$images[] | {target, name, digest, layout}],
+      record: {digest: $digest, layout: $layout}}]' <<< "$SETS")"
+}
+
+# Whether a GitHub time is at least stale-after seconds before fetch started.
+function stale() { # time
+  (($(jq -rn --arg time "$1" '$time | fromdateiso8601') + STALE_AFTER <= NOW))
+}
+
+# What the owed commit lacks for a workflow said as OBSTRUCTION decides; beside a hold already
+# said, a notice.
+function obstruction() { # builder commit workflow head [kind]
+  local kind text
+  IFS=$'\t' read -r kind text < <(jq -r --arg builder "$1" --arg commit "$2" --arg workflow "$3" --arg head "$4" \
+    --arg events "${EVENTS[$1]}" --argjson now "$NOW" --argjson stale "$STALE_AFTER" "$RULES$OBSTRUCTION" \
+    "$STEP_DIR/$1/runs.json")
+  word "${5:-$kind}" "$1@$2" "$1@$2: $text"
+}
+
+# One builder's pass (7.1, 7.2): its chain walked newest first, what it binds bound, and what stays
+# undelivered named by the row's form.
+function fetch_builder() {
+  local builder="$1" head commit workflow state candidate="" binding="" met=false candidate_met=false outcome="" clock text
+  local supersedes searching=true path index sha type boundary labels cut shape projection gap_labels=affected READS=0 GAP=""
+  local declared="$STEP_DIR/$1/declared.json" facts="$STEP_DIR/$1/facts.json" placed="$STEP_DIR/$1/placed.json"
+  local -a chain=() walked=() order=() later=()
+  local -A mirrored=() pending=() recorded=()
+  LIMITED="" OWED=""
+  read -r -a LIST <<< "${WORKFLOWS[$builder]}"
+  BOUND="$STEP_DIR/$builder/bound.json"
+  mkdir -p -- "$STEP_DIR/$builder"
+  printf '{}' > "$facts"
+  path="/repos/$builder/branches/main"
+  github_json "$path" ".commit.sha | $HEX40"
+  if limited "$builder" "$path"; then return 0; fi
+  admit "$path" '.commit | {sha, type: "commit"}'
+  head="$(jq -r .commit.sha "$ANSWER")" path="/repos/$builder/commits?sha=$head&per_page=100"
+  github_json "$path" "$COMMITS_SHAPE" --arg head "$head" --slurpfile known "$facts"
+  if limited "$builder" "$path"; then return 0; fi
+  admit "$path" "$COMMIT_FACTS"
+  printf '{}' > "$STEP_DIR/$builder/runs.json"
+  for workflow in "${LIST[@]}"; do
+    path="/repos/$builder/actions/workflows/${workflow##*/}/runs?branch=main&per_page=100"
+    github_json "$path" "$RUNS_SHAPE"
+    if limited "$builder" "$path"; then return 0; fi
+    replace "$STEP_DIR/$builder/runs.json" -c --arg workflow "$workflow" --slurpfile answer "$ANSWER" \
+      '.[$workflow] = $answer[0].workflow_runs' "$STEP_DIR/$builder/runs.json"
+  done
+  # Each commit's state over every name the builder writes: pending where records[] holds it,
+  # mirrored where the mirror lists its record, recorded where Harbor lists its record.
+  while read -r state commit; do
+    case "$state" in
+      mirrored) mirrored["$commit"]=1 ;;
+      pending)
+        [[ -v "pending[$commit]" ]] || order+=("$commit")
+        pending["$commit"]=1
+        ;;
+      recorded) recorded["$commit"]=1 ;;
+    esac
+  done < <(jq -r --argjson names "${NAMES_OF[$builder]}" --arg record "$RECORD_TAG" '(.repositories | .[$names[]] // empty
+    | (.mirror | keys[] | select(test($record) and endswith(".delivery")) | "mirrored \(.[:40])"),
+      (.harbor | keys[] | select(test($record)) | "recorded \(.[:40])")),
+    (.records[] | select(.name | IN($names[])) | "pending \(.commit)")' "$WORK/survey.json")
+  # One complete read of the builder's delivery tags (A18 §1), nothing bound for it otherwise.
+  path="/repos/$builder/git/matching-refs/tags/deliver"
+  metadata "$path"
+  if limited "$builder" "$path"; then return 0; fi
+  if [[ "$STATUS" == 2?? && -n "$LINK" ]]; then STATUS+=" with a next page"; fi
+  if [[ "$STATUS" == "more bytes than its bound" || "$STATUS" == *" with a next page" ]]; then
+    word refused "" "$builder: GitHub answered $STATUS for $path: its delivery tags are \
+incomplete, and nothing of $builder is bound this pass: refused"
+    return 0
+  fi
+  readable "$path" "$REFS_SHAPE"
+  admit "$path" '.[] | .object | {sha, type}'
+  jq -c 'map(select(.ref | startswith("refs/tags/deliver/")) | {ref, sha: .object.sha})' "$ANSWER" > "$declared"
+  # Evaluate every declaration before choosing the next actual read or printing placement words.
+  while :; do
+    jq -c --arg head "$head" --slurpfile facts "$facts" "$PLACE" "$declared" --args "${!mirrored[@]}" > "$placed" ||
+      die "GitHub answered first parents of $builder from $head that form a cycle: nothing changed this pass"
+    ((${#chain[@]})) || mapfile -t chain < <(jq -r '.path[]' "$placed")
+    read -r type sha < <(jq -r '.request | join(" ")' "$placed")
+    case "$type" in
+      "") break ;;
+      cycle)
+        GAP="a cycle of tag objects at $sha"
+        break
+        ;;
+      tag)
+        path="/repos/$builder/git/tags/$sha" shape=".sha == \$head and $OBJECT"
+        projection='{sha, type: "tag", target: .object.sha}, (.object | {sha, type})'
+        ;;
+      commit) path="/repos/$builder/commits?sha=$sha&per_page=100" shape="$COMMITS_SHAPE" projection="$COMMIT_FACTS" ;;
+    esac
+    if ! evidence "$path" "$type"; then
+      [[ -n "$GAP" ]] || {
+        GAP="the bound of 8 further reads"
+        gap_labels=unplaced
+      }
+      break
+    fi
+    readable "$path" "$shape" --arg head "$sha" --slurpfile known "$facts"
+    admit "$path" "$projection"
+  done
+  if limited "$builder" "$path"; then return 0; fi
+  while IFS=$'\t' read -r state sha type boundary labels; do
+    case "$state" in
+      late) word refused "$builder@$sha" "$builder@$sha: tagged $labels, it is late: main's first parents reach \
+$boundary, which the mirror lists, first: refused while the tag stands; a new commit the owner accepts can carry its \
+change, or the owner withdraws the tag" ;;
+      outside) word notice "" "$builder: the $type $sha, tagged $labels, lies outside main's first parents from $head: \
+no delivery waits for it" ;;
+      met | owed | unplaced) ;;
+    esac
+  done < <(jq -r "$LABELS"'.targets[] | [.state, .sha, .type, .boundary, (.labels | labels)] | @tsv' "$placed")
+  # The oldest owed commit bounds both binding loops (A18 §3); a path past the first page serves
+  # the walk only to reach it, and a newer prefix skipped leaves no newest success to claim.
+  read -r cut OWED OWED_LABELS < <(jq -r "$LABELS"'.owed | "\(.index // 0) \(.sha // "") \(.labels // [] | labels)"' "$placed")
+  if [[ -n "$GAP" ]]; then
+    labels="$(jq -r --arg field "$gap_labels" "$LABELS"'.[$field] | labels' "$placed")"
+    word refused "" "$builder: the placement of $labels is unresolved at $GAP, from $head verified to \
+$(jq -r '.path[-1]' "$placed"): nothing of $builder is bound this pass: refused"
+    return 0
+  fi
+  ((cut < ${#chain[@]})) || mapfile -t chain < <(jq -r '.path[]' "$placed")
+  ((cut == 0)) || met=true
+  ((cut == 0)) || word notice "$builder@$head" "$builder@$head: outside this pass's binding range, which ends at \
+$OWED, tagged $OWED_LABELS: it waits for that delivery"
+  # The owed commit's runs, read by its SHA for each workflow the row names and in every status,
+  # replace what the listing showed of them, whole or not at all (A18 §3).
+  for workflow in "${LIST[@]}"; do
+    [[ -n "$OWED" ]] || break
+    path="/repos/$builder/actions/workflows/${workflow##*/}/runs?branch=main&head_sha=$OWED&per_page=100"
+    PAGED=1 github_json "$path" "$RUNS_SHAPE"
+    if limited "$builder" "$path" "$OWED"; then return 0; fi
+    if [[ -n "$LINK" ]] || ! jq -e --arg sha "$OWED" --arg workflow "$workflow" --slurpfile listed \
+      "$STEP_DIR/$builder/runs.json" "$TARGETED" "$ANSWER" > /dev/null; then
+      word refused "$builder@$OWED" "$builder@$OWED: GitHub's runs of $workflow for it at $path are incomplete or \
+contradict its listing: none is taken to be absent, and nothing of $builder is bound this pass: refused"
+      return 0
+    fi
+    replace "$STEP_DIR/$builder/runs.json" -c --arg workflow "$workflow" --arg sha "$OWED" --slurpfile answer "$ANSWER" \
+      '.[$workflow] |= map(select(.head_sha != $sha)) + $answer[0].workflow_runs' "$STEP_DIR/$builder/runs.json"
+  done
+  while IFS=$'\t' read -r commit text; do
+    word refused "$builder@$commit" "$text"
+  done < <(jq -r --arg builder "$builder" --arg events "${EVENTS[$builder]}" "$RULES"' to_entries[] | .key as $workflow
+    | .value[] | select(.status == "completed" and .conclusion == "success") | unbound($builder; $workflow; $events)
+    as $field | select($field) | [.head_sha, "\($builder) run \(.id): its \($field[0]) is \($field[1]) where the table "
+    + "admits \($field[2]): not bound"] | @tsv' "$STEP_DIR/$builder/runs.json")
+  jq -c --arg builder "$builder" --arg events "${EVENTS[$builder]}" "$RULES"' with_entries(.key as $workflow
+    | .value |= (map(select(.status == "completed" and .conclusion == "success"
+      and unbound($builder; $workflow; $events) == null)) | sort_by(.id)))' "$STEP_DIR/$builder/runs.json" > "$BOUND"
+  # The walk ends at the first mirrored commit, once its pending names are bound again: the mirror
+  # takes a record only after Harbor's stood, so no pass binds a commit older than it.
+  for commit in "${chain[@]}"; do
+    [[ ! -v "mirrored[$commit]" || -v "pending[$commit]" ]] || break
+    walked+=("$commit")
+    [[ ! -v "mirrored[$commit]" ]] || break
+  done
+  # A rate limit keeps the pending sets already bound, so bind the oldest first.
+  for ((index = ${#walked[@]} - 1; index >= cut; index--)); do
+    commit="${walked[index]}"
+    [[ -v "pending[$commit]" ]] || continue
+    qualify "$builder" "$commit"
+    [[ -z "$LIMITED" ]] || return 0
+    [[ "$commit" != "$OWED" || "$OUTCOME" != un* ]] || obstruction "$builder" "$commit" "${WHY#no bound run of }" "$head" notice
+    [[ "$commit" != "$head" ]] || outcome="$OUTCOME"
+    if [[ "$OUTCOME" == qualified ]]; then
+      bind "$builder" "$commit" "$BINDING" null
+      [[ -z "$LIMITED" ]] || return 0
+    fi
+    [[ -z "$WHY" ]] || hold_record "$builder@$commit" "$WHY"
+  done
+  for commit in "${walked[@]:cut}"; do
+    # supersedes (7.5): the commits walked after the candidate that are neither pending nor recorded.
+    [[ -z "$candidate" || -v "pending[$commit]" || -v "recorded[$commit]" ]] || later+=("$commit")
+    if [[ -v "pending[$commit]" ]]; then
+      met=true
+      [[ -v "HELD[$builder@$commit]" ]] || searching=false
+      continue
+    fi
+    if [[ -v "HELD[$builder@$commit]" || -v "recorded[$commit]" ]]; then
+      met=true
+      continue
+    fi
+    [[ "$searching" == true ]] || continue
+    qualify "$builder" "$commit"
+    [[ -z "$LIMITED" ]] || return 0
+    [[ "$commit" != "$OWED" || "$OUTCOME" != un* ]] || obstruction "$builder" "$commit" "${WHY#no bound run of }" "$head"
+    [[ "$commit" != "$head" ]] || outcome="$OUTCOME"
+    if [[ -n "$REFUSAL" ]]; then
+      word refused "$builder@$commit" "$REFUSAL"
+      met=true
+    fi
+    [[ "$OUTCOME" != qualified ]] || candidate="$commit" binding="$BINDING" candidate_met="$met" searching=false
+  done
+  # A pending record the walk did not reach is held, once per commit, in the order records[] lists them.
+  for commit in "${order[@]}"; do
+    [[ " ${walked[*]} " != *" $commit "* ]] || continue
+    text="outside the commits of main this pass reads"
+    [[ " ${chain[*]} " != *" $commit "* ]] || text="an older set"
+    hold_record "$builder@$commit" "$text"
+  done
+  if [[ -n "$candidate" ]]; then
+    supersedes="$(jq -c '. as $bound | $ARGS.positional | map(. as $commit
+      | select(all($bound[]; any(.[]; .head_sha == $commit))))' "$BOUND" --args "${later[@]}")"
+    bind "$builder" "$candidate" "$binding" "$supersedes"
+    [[ -z "$LIMITED" ]] || return 0
+    [[ -z "$REFUSAL" ]] || word refused "$builder@$candidate" "$REFUSAL"
+  fi
+  case "${CHECKS[$builder]}" in
+    none)
+      [[ -n "$candidate" && "$candidate_met" == false && ! -v "HELD[$builder@$candidate]" ]] || return 0
+      clock="$(jq -r .run.updated_at <<< "$binding")"
+      if stale "$clock"; then
+        word stale "$builder@$candidate" "$builder: $candidate (run $(jq -r .run.id <<< "$binding")) is the newest \
+success of ${LIST[0]} on main and is undelivered since $clock"
+      fi
+      ;;
+    .github/workflows/*)
+      [[ ! -v "mirrored[$head]" && ! -v "HELD[$builder@$head]" ]] || return 0
+      clock="$(jq -r --arg builder "$builder" --arg events "${EVENTS[$builder]}" --arg head "$head" "$RULES"'
+        [to_entries[] | .key as $workflow | .value[] | select(.head_sha == $head
+          and unbound($builder; $workflow; $events) == null) | .created_at] | min_by(fromdateiso8601) // ""' \
+        "$STEP_DIR/$builder/runs.json")"
+      if [[ -n "$clock" ]] && stale "$clock"; then
+        # A head the cutoff skipped keeps its own outcome, from metadata read after the bindings.
+        if ((cut)); then
+          MISSING=1 qualify "$builder" "$head"
+          # A limit met here came after every binding: it explains no owed set's.
+          if [[ -n "$LIMITED" ]]; then LIMITED="" && return 0; fi
+          [[ -z "$REFUSAL" ]] || word refused "$builder@$head" "$REFUSAL"
+          outcome="$OUTCOME"
+        fi
+        case "$outcome" in
+          unbuilt | partial)
+            word stale "$builder@$head" "$builder: main is at $head and no run of ${LIST[0]} succeeded for it"
+            ;;
+          unchecked) word stale "$builder@$head" "$builder: main is at $head and ${LIST[1]} did not succeed for it" ;;
+          refused | qualified) ;;
+        esac
+      fi
+      ;;
+  esac
+}
+
+# fetch (4.1, 7): GitHub read under the read token, and each set the walk binds bound.
+function fetch() {
+  local builder held text
+  TOKEN=""
+  IFS= read -r TOKEN < "${ARG["--github-token-file"]}" || :
+  API="${ARG["--github-api"]:-https://api.github.com}" ANSWER="$STEP_DIR/answer" SETS='[]'
+  printf -v NOW '%(%s)T' -1
+  while IFS= read -r held; do HELD["$held"]=1; done < <(jq -r '.words[] | select(.kind == "held") | .set' "$WORK/survey.json")
+  for builder in "${BUILDERS[@]}"; do
+    fetch_builder "$builder"
+    # An owed set is named with its labels on every pass, bound or not (A18 §4).
+    [[ -n "$OWED" ]] || continue
+    text="not bound this pass"
+    [[ -z "$LIMITED" ]] || text+=": GitHub's rate limit at $LIMITED ended its builder's pass first"
+    [[ "$SETS" != *"\"set\":\"$builder@$OWED\""* ]] || text="bound for this pass"
+    word notice "$builder@$OWED" "$builder@$OWED: tagged $OWED_LABELS, $text"
+  done
+  rm -f -- "$ANSWER" "$STEP_DIR/artifacts.json"
+  replace "$WORK/fetch.json" -n --slurpfile sets <(printf '%s' "$SETS") --slurpfile words <(printf '%s' "$WORDS") \
+    '{schema: 1, sets: $sets[0], words: $words[0]}'
+}
+
+function earlier_holds() {
+  local file kind set
+  for file in "$@"; do
+    while IFS=$'\t' read -r kind set; do
+      case "$kind" in
+        held) HELD["$set"]=1 ;;
+        refused) FENCED["$set"]=1 ;;
+      esac
+    done < <(jq -r --arg step "$file" '.words[]
+      | select(.kind == "held" or ($step == "survey" and .kind == "refused" and .fence == true))
+      | select(.set | type == "string" and length > 0) | [.kind, .set] | @tsv' "$WORK/$file.json")
+  done
+}
+
+# Only the final step counts the pass's words; earlier words stay in their own files.
+function delivery_result() {
+  local file delivered refused held stale
+  local -a files=()
+  for file in survey fetch import mirror; do
+    [[ ! -f "$WORK/$file.json" ]] || files+=("$WORK/$file.json")
+  done
+  read -r delivered refused held stale < <(jq -rs '
+    ([.[] | .delivered[]?] | unique | length) as $delivered | [.[] | .words[]] as $words
+    | [$delivered, ($words | map(select(.kind == "refused")) | length),
+      ($words | map(select(.kind == "held")) | length), ($words | map(select(.kind == "stale")) | length)]
+    | @tsv' "${files[@]}")
+  printf 'delivery of %s: %s delivered, %s refused, %s held, %s stale\n' \
+    "${HARBOR##*/}" "$delivered" "$refused" "$held" "$stale"
+  ((refused + held + stale == 0))
+}
+
+function registry_digest() { # inspect read arguments and reference
+  READ_STATUS=0 SERVED=""
+  copy_tool inspect --raw "$@" > "$STEP_DIR/manifest" || READ_STATUS=$?
+  if ((READ_STATUS == 0)); then
+    SERVED="$(sha256 "$STEP_DIR/manifest")"
+  elif ((READ_STATUS == 2)) || { ! denied "${!#}" && [[ "${LAST,,}" =~ $ABSENT ]]; }; then
+    READ_STATUS=2
+  fi
+}
+
+function harbor_digest() { # reference
+  registry_digest --no-creds "docker://$1"
+}
+
+function import_refused() { # reference [pre-write finding]
+  if [[ $# == 2 ]]; then
+    word refused "$SET_ID" "import refused $1 ($2): the set is not imported"
+  else
+    word refused "$SET_ID" "Harbor refused $1 ($LAST): the set is not imported"
+  fi
+}
+
+# Names come from the table, never a delivery document or an output's set string.
+function whole_set() { # step binding
+  local name verdict reason
+  local -a owners=()
+  for name in "${!OWNER[@]}"; do owners+=("$name" "${OWNER[$name]}"); done
+  verdict="$(jq -c "$WHOLE_SET" --args "${owners[@]}" <<< "$2")"
+  SET_ID="$(jq -r .set <<< "$verdict")" reason="$(jq -r .reason <<< "$verdict")"
+  [[ -n "$reason" ]] || return 0
+  [[ "$SET_ID" == fetch.json ]] || FENCED["$SET_ID"]=1
+  word refused "$SET_ID" "$1 refused $SET_ID: its binding in fetch.json is not a whole set ($reason): the set is not ${1}ed"
+  return 1
+}
+
+function destination_check() { # validation mode name tag builder commit
+  local mode="$1" name="$2" tag="$3" builder="$4" why=""
+  if [[ -z "$name" || ! -v "OWNER[$name]" || ("$mode" == pass && (-z "$builder" || "${OWNER[$name]}" != "$builder")) ]]; then
+    if [[ "$mode" == restore ]]; then
+      why="$name is not a name of the table"
+    else why="$name is not a name of ${builder:-an empty builder}"; fi
+  elif [[ "$mode" == pass && ! "$5" =~ ^$COMMIT$ ]]; then
+    why="$5 is not 40 hex"
+  fi
+  [[ -n "$why" ]] || return 0
+  import_refused "$HARBOR/$name:$tag" "$why"
+  return 1
+}
+
+function layout_check() { # layout digest reference
+  local listed=nothing
+  if document_fault "$1/index.json"; then
+    listed="$(jq -r '[.manifests[]?.digest] | if length == 0 then "nothing" else join(", ") end' \
+      "$1/index.json" 2> /dev/null)" || listed=nothing
+    if jq -e --arg digest "$2" '(.manifests | type == "array" and length == 1)
+      and .manifests[0].digest == $digest' "$1/index.json" > /dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  import_refused "$3" "its layout names $listed, not $2"
+  return 1
+}
+
+function import_conflict() { # reference expected
+  word held "$SET_ID" "$1 is $SERVED in Harbor and run $RUN_ID built $2, and no delivery record at both registries \
+names $SERVED: held, nothing written; an operator decides which digest stands and deletes the tag where it does not"
+}
+
+# A successful copy and an immutable refusal both need the tag read back.
+function import_destination() { # name tag digest layout builder commit
+  local name="$1" tag="$2" expected="$3" layout="$4" reference="$HARBOR/$1:$2" status=0 written=""
+  destination_check pass "$name" "$tag" "$5" "$6" && layout_check "$layout" "$expected" "$reference" || return 1
+  harbor_digest "$reference"
+  if ((READ_STATUS == 2)); then
+    rm -f -- "$STEP_DIR/digest"
+    copy_tool copy --all --preserve-digests --dest-authfile "${ARG["--harbor-authfile"]}" \
+      --digestfile "$STEP_DIR/digest" "oci:$layout" "docker://$reference" > /dev/null || status=$?
+    if ((status == 0)); then
+      [[ ! -f "$STEP_DIR/digest" ]] || IFS= read -r written < "$STEP_DIR/digest" || :
+      if [[ "$written" != "$expected" ]]; then
+        LAST="the copy's digest is ${written:-nothing}, not $expected"
+        import_refused "$reference"
+        return 1
+      fi
+    elif [[ "$LAST" != *'configured as immutable'* ]]; then
+      import_refused "$reference"
+      return 1
+    fi
+    harbor_digest "$reference"
+  fi
+  if ((READ_STATUS)); then
+    import_refused "$reference"
+    return 1
+  fi
+  if [[ "$SERVED" == "$expected" ]]; then
+    import_closure "$name" "$tag" "$expected"
+    return
+  fi
+  import_conflict "$reference" "$expected"
+  return 1
+}
+
+function import_restore() { # name tag digest layout
+  local name="$1" tag="$2" expected="$3" layout="$4" reference="$HARBOR/$1:$2" destination status=0 already=false
+  SET_ID="$name:$tag"
+  destination_check restore "$name" "$tag" "" "" || return 0
+  SET_ID="$(set_of "$name" "$tag")"
+  [[ ! -v "FENCED[$SET_ID]" ]] || return 0
+  [[ ! -v "HELD[$SET_ID]" ]] || return 0
+  harbor_digest "$reference"
+  if ((READ_STATUS == 0)) && [[ "$SERVED" == "$expected" ]]; then
+    already=true
+  fi
+  if ((READ_STATUS != 0 && READ_STATUS != 2)); then
+    import_refused "$reference"
+    return 0
+  fi
+  destination="$HARBOR/$name@$expected"
+  [[ "$MODE" != restore ]] || destination="$reference"
+  if ((READ_STATUS == 2)); then
+    layout_check "$layout" "$expected" "$reference" || return 0
+    copy_tool copy --all --preserve-digests --dest-authfile "${ARG["--harbor-authfile"]}" \
+      "oci:$layout" "docker://$destination" > /dev/null || status=$?
+    if ((status)) && [[ "$LAST" != *'configured as immutable'* ]]; then
+      import_refused "$reference"
+      return 0
+    fi
+    harbor_digest "$reference"
+  fi
+  if ((READ_STATUS == 0)) && [[ "$SERVED" == "$expected" ]]; then
+    if [[ "$tag" =~ $RECORD_TAG ]] || { [[ "$tag" =~ ^$COMMIT$ ]] &&
+      jq -e --arg index "$OCI_INDEX" '.manifests[0].mediaType == $index' "$layout/index.json" > /dev/null 2>&1; }; then
+      if ! import_closure "$name" "$tag" "$expected"; then
+        if [[ "$tag" =~ $RECORD_TAG ]]; then FENCED["$SET_ID"]=1; fi
+        return 0
+      fi
+    fi
+    if [[ "$MODE" == restore ]]; then
+      word notice "$SET_ID" "$reference: restored from the mirror as $expected"
+    elif [[ "$already" == false ]]; then
+      word notice "$SET_ID" "$HARBOR/$name@$expected: Harbor lists it and serves no manifest: restored from the mirror"
+    fi
+  else
+    word held "$SET_ID" "$reference: Harbor lists it and serves no manifest, and the mirror's $expected does not \
+restore it: held, nothing written; an operator decides which digest stands"
+  fi
+}
+
+function import_closure() { # name tag digest
+  if [[ "$2" =~ $RECORD_TAG ]]; then
+    reader_pull harbor "$1" "$3" record
+  else
+    harbor_reader_pull "$1" "$3"
+  fi || {
+    import_refused "$HARBOR/$1:$2" "an anonymous reader cannot pull it ($LAST)"
+    return 1
+  }
+}
+
+function harbor_reader_pull() { # name digest
+  local key="$1@$2"
+  if [[ ! -v "pulled_members[$key]" ]]; then
+    if reader_pull harbor "$1" "$2"; then
+      pulled_members["$key"]=0
+    else pulled_members["$key"]="1:$LAST"; fi
+  fi
+  [[ "${pulled_members[$key]}" != 0 ]] || return 0
+  LAST="${pulled_members[$key]#*:}"
+  return 1
+}
+
+# Restore records depend on the members they name, grouped by the table, not their author.
+function restore_record_eligible() { # restore entry
+  local name tag digest layout owner commit finding="" member reference expected
+  name="$(jq -r .name <<< "$1")" tag="$(jq -r .tag <<< "$1")"
+  digest="$(jq -r .digest <<< "$1")" layout="$(jq -r .layout <<< "$1")"
+  SET_ID="$name:$tag"
+  destination_check restore "$name" "$tag" "" "" || return 1
+  SET_ID="$(set_of "$name" "$tag")" owner="${OWNER[$name]}" commit="${tag%.delivery}"
+  if [[ "$MODE" == pass && (-v "FENCED[$SET_ID]" || -v "HELD[$SET_ID]") ]]; then return 1; fi
+  pulled_record "$layout" "$digest"
+  if [[ -z "$RECORDED" ]]; then
+    finding="its record is unreadable"
+  elif ! jq -e '.images | type == "array" and length > 0 and all(.[]; type == "object"
+    and all(.harbor, .digest; type == "string" and length > 0))' "$RECORDED" > /dev/null; then
+    finding="its record has no non-empty images array of members with harbor and digest"
+  else
+    # Check the entire document against literal owned destinations before following any member.
+    reference="$(jq -r --arg prefix "$HARBOR/" --arg commit "$commit" --argjson names "${NAMES_OF[$owner]}" '
+      first(.images[].harbor | . as $reference
+        | select(any($names[]; $reference == ($prefix + . + ":" + $commit)) | not)) // ""' "$RECORDED")"
+    if [[ -n "$reference" ]]; then
+      finding="its record names $reference, which is not a member of $SET_ID in the table"
+    else
+      while IFS= read -r member; do
+        reference="$(jq -r --arg prefix "$HARBOR/" --arg commit "$commit" --argjson names "${NAMES_OF[$owner]}" '
+          .harbor as $reference | $names[] | select($reference == ($prefix + . + ":" + $commit))' <<< "$member")"
+        expected="$(jq -r .digest <<< "$member")"
+        harbor_digest "$HARBOR/$reference:$commit"
+        if ((READ_STATUS != 0)) || [[ "$SERVED" != "$expected" ]]; then
+          finding="its record names $HARBOR/$reference@$expected, which Harbor does not serve at $HARBOR/$reference:$commit after this restore"
+          break
+        fi
+        if ! harbor_reader_pull "$reference" "$expected"; then
+          word refused "$SET_ID" "$HARBOR/$name:$tag: its record names $HARBOR/$reference@$expected, whose manifest Harbor serves and which an anonymous reader cannot pull ($LAST): the record is not restored; an operator removes $HARBOR/$reference:$commit before restoring again"
+          return 1
+        fi
+      done < <(jq -c '.images[]' "$RECORDED")
+    fi
+  fi
+  [[ -n "$finding" ]] || return 0
+  word refused "$SET_ID" "$HARBOR/$name:$tag: $finding: the record is not restored"
+  return 1
+}
+
+function import() {
+  local entry builder commit name tag digest layout bound member complete
+  local -a members bindings=() records=()
+  local -A FENCED=() pulled_members=()
+  if [[ "$MODE" == pass ]]; then
+    while IFS= read -r bound; do
+      whole_set import "$bound" && bindings+=("$bound")
+    done < <(jq -c '.sets[]' "$WORK/fetch.json")
+  fi
+  earlier_holds survey
+  [[ "$MODE" != pass ]] || earlier_holds fetch
+  : > "$STEP_DIR/imported"
+  while IFS= read -r entry; do
+    name="$(jq -r .name <<< "$entry")" tag="$(jq -r .tag <<< "$entry")"
+    digest="$(jq -r .digest <<< "$entry")" layout="$(jq -r .layout <<< "$entry")"
+    import_restore "$name" "$tag" "$digest" "$layout"
+  done < <(jq -c '.restores[] | select(.tag | endswith(".delivery") | not)' "$WORK/survey.json")
+  while IFS= read -r entry; do
+    if restore_record_eligible "$entry"; then
+      records+=("$entry")
+    else FENCED["$SET_ID"]=1; fi
+  done < <(jq -c '.restores[] | select(.tag | endswith(".delivery"))' "$WORK/survey.json")
+  for entry in "${records[@]}"; do
+    name="$(jq -r .name <<< "$entry")" tag="$(jq -r .tag <<< "$entry")"
+    digest="$(jq -r .digest <<< "$entry")" layout="$(jq -r .layout <<< "$entry")"
+    import_restore "$name" "$tag" "$digest" "$layout"
+  done
+  if [[ "$MODE" == pass ]]; then
+    for bound in "${bindings[@]}"; do
+      builder="$(jq -r .builder <<< "$bound")" commit="$(jq -r .commit <<< "$bound")"
+      SET_ID="$builder@$commit" RUN_ID="$(jq -r .run <<< "$bound")" complete=true
+      [[ ! -v "FENCED[$SET_ID]" ]] || continue
+      [[ ! -v "HELD[$SET_ID]" ]] || continue
+      mapfile -t members < <(jq -c '.members | sort_by(.target)[]' <<< "$bound")
+      # A forged set identity cannot bypass a table-owned member's hold.
+      for member in "${members[@]}"; do
+        name="$(jq -r .name <<< "$member")"
+        if [[ -v "OWNER[$name]" && -v "HELD[$(set_of "$name" "$commit")]" ]]; then complete=false; fi
+      done
+      [[ "$complete" == true ]] || continue
+      for member in "${members[@]}"; do
+        name="$(jq -r .name <<< "$member")" digest="$(jq -r .digest <<< "$member")"
+        layout="$(jq -r .layout <<< "$member")"
+        import_destination "$name" "$commit" "$digest" "$layout" "$builder" "$commit" || {
+          complete=false
+          break
+        }
+      done
+      [[ "$complete" == true ]] || continue
+      digest="$(jq -r .record.digest <<< "$bound")" layout="$(jq -r .record.layout <<< "$bound")"
+      for member in "${members[@]}"; do
+        name="$(jq -r .name <<< "$member")"
+        import_destination "$name" "$commit.delivery" "$digest" "$layout" "$builder" "$commit" || {
+          complete=false
+          break
+        }
+      done
+      [[ "$complete" != true ]] || jq -cn --arg set "$SET_ID" '$set' >> "$STEP_DIR/imported"
+    done
+  fi
+  replace "$WORK/import.json" -n --arg mode "$MODE" --slurpfile imported "$STEP_DIR/imported" \
+    --slurpfile words <(printf '%s' "$WORDS") '{schema: 1, mode: $mode, imported: $imported, words: $words[0]}'
+  [[ "$MODE" != restore ]] || delivery_result
+}
+
+function mirror_digest() { # name tag
+  registry_digest --authfile "${ARG["--mirror-authfile"]}" "docker://$MIRROR/$1:$2"
+}
+
+function mirror_refused() { # name
+  word refused "$SET_ID" "the mirror refused $MIRROR/$1 ($LAST): Harbor holds it, the set is not delivered"
+}
+
+function mirror_conflict() { # name tag Harbor digest mirror digest
+  word held "$SET_ID" "$HARBOR/$1:$2 is $3 in Harbor and $4 in the mirror: held, nothing written; an operator \
+decides which digest stands and deletes the tag at the other registry"
+}
+
+function bound_harbor() { # name tag bound digest
+  harbor_digest "$HARBOR/$1:$2"
+  if ((READ_STATUS)); then
+    word refused "$SET_ID" "$SET_ID $HARBOR/$1@$3: the publisher cannot pull it from Harbor ($LAST): the set is not delivered"
+    return 1
+  fi
+  [[ "$SERVED" != "$3" ]] || return 0
+  word held "$SET_ID" "$HARBOR/$1:$2 is $SERVED in Harbor where this pass binds $3: held, nothing written"
+  return 1
+}
+
+# Both paths copy Harbor by digest, with independently authenticated destination reads and writes.
+function mirror_copy() { # name tag digest
+  local name="$1" tag="$2" digest="$3"
+  mirror_digest "$name" "$tag"
+  if ((READ_STATUS == 0)); then
+    [[ "$SERVED" != "$digest" ]] || return 0
+    mirror_conflict "$name" "$tag" "$digest" "$SERVED"
+    return 1
+  elif ((READ_STATUS != 2)); then
+    mirror_refused "$name"
+    return 1
+  fi
+  # The immutable source reference is read immediately before the same reference is copied.
+  harbor_digest "$HARBOR/$name@$digest"
+  if ((READ_STATUS)) || [[ "$SERVED" != "$digest" ]]; then
+    mirror_refused "$name"
+    return 1
+  fi
+  copy_tool copy --all --preserve-digests --src-no-creds --dest-authfile "${ARG["--mirror-authfile"]}" \
+    "docker://$HARBOR/$name@$digest" "docker://$MIRROR/$name:$tag" > /dev/null || {
+    mirror_refused "$name"
+    return 1
+  }
+  mirror_digest "$name" "$tag"
+  if ((READ_STATUS)); then
+    mirror_refused "$name"
+    return 1
+  fi
+  [[ "$SERVED" != "$digest" ]] || return 0
+  mirror_conflict "$name" "$tag" "$digest" "$SERVED"
+  return 1
+}
+
+function reader_pull() { # side name digest [record]
+  local name="$2" digest="$3" kind="${4:-image}" RECORDED
+  local directory="$STEP_DIR/check/$2/$1" status=0 manifest="$STEP_DIR/reader-manifest" dual=false FAULT CLOSURE
+  side "$1" "$name" reader
+  copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE@$digest" > "$manifest" || status=$?
+  if ((status == 0)); then
+    if [[ "$(sha256 "$manifest")" != "$digest" ]]; then
+      LAST="the manifest does not hash to $digest"
+      return 1
+    elif [[ "$kind" == image ]] && is_index "$manifest"; then
+      dual=true
+      registry_dual "$manifest" "$digest"
+      if [[ -n "$FAULT" ]]; then
+        LAST="$FAULT"
+        return 1
+      fi
+    fi
+  fi
+  if ((status == 0)); then
+    mkdir -p -- "$directory"
+    copy_tool copy --all --preserve-digests "${SOURCE[@]}" "docker://$IMAGE@$digest" "oci:$directory" \
+      > /dev/null || status=$?
+    if ((status == 0)); then
+      if [[ "$kind" == record ]]; then
+        pulled_record "$directory" "$digest"
+        if [[ -z "$RECORDED" ]]; then LAST="${FAULT:-its delivery record is unreadable}" status=1; fi
+      elif [[ "$dual" == true ]]; then
+        verify_copied_dual "$directory" "$digest"
+        if [[ -n "$FAULT" ]]; then LAST="$FAULT" status=1; fi
+      fi
+    fi
+  fi
+  rm -rf -- "$directory"
+  ((status == 0))
+}
+
+# Inventory hashing was not validation. Read every forwarded index descendant and configuration
+# before the generic path can copy its original digest-addressed bytes.
+function forwarded_documents() { # name digest
+  local name="$1" digest="$2" document config child
+  document="$(mktemp -p "$STEP_DIR")"
+  if ! copy_tool inspect --raw --no-creds "docker://$HARBOR/$name@$digest" > "$document"; then
+    FAULT="the copy tool could not pull it ($LAST)"
+  else
+    FAULT="$(document_fault "$document" 'its manifest' "$EXACT")" || FAULT='its manifest is not one JSON object'
+  fi
+  if [[ -z "$FAULT" ]]; then
+    while IFS= read -r child; do
+      forwarded_documents "$name" "$child"
+      [[ -z "$FAULT" ]] || break
+    done < <(jq -r '.manifests[]?.digest' "$document")
+  fi
+  if [[ -z "$FAULT" ]] && jq -e 'has("config")' "$document" > /dev/null; then
+    config="$(mktemp -p "$STEP_DIR")"
+    if copy_tool inspect --raw --config --no-creds "docker://$HARBOR/$name@$digest" > "$config"; then
+      FAULT="$(document_fault "$config" 'its config' "$EXACT")" || FAULT='its config is not one JSON object'
+    else
+      FAULT="the copy tool could not pull it ($LAST)"
+    fi
+    rm -f -- "$config"
+  fi
+  rm -f -- "$document"
+}
+
+function mirror_reader_pull() { # side name digest [record]
+  reader_pull "$@" || {
+    word refused "$SET_ID" "$SET_ID $HARBOR/$2@$3: $WHO cannot pull it from $SIDE ($LAST): the set is not delivered"
+    return 1
+  }
+}
+
+function mirror_set() { # completed fetched set
+  local bound="$1" builder commit member name digest image record
+  local -a members images=()
+  builder="$(jq -r .builder <<< "$bound")" commit="$(jq -r .commit <<< "$bound")"
+  SET_ID="$builder@$commit"
+  mapfile -t members < <(jq -c '.members | sort_by(.target)[]' <<< "$bound")
+  for member in "${members[@]}"; do
+    name="$(jq -r .name <<< "$member")"
+    destination_check pass "$name" "$commit" "$builder" "$commit" || return 0
+    [[ ! -v "HELD[$(set_of "$name" "$commit")]" ]] || return 0
+  done
+  for member in "${members[@]}"; do
+    name="$(jq -r .name <<< "$member")" digest="$(jq -r .digest <<< "$member")"
+    bound_harbor "$name" "$commit" "$digest" && mirror_copy "$name" "$commit" "$digest" || return 0
+    images+=("$HARBOR/$name@$digest")
+  done
+  for member in "${members[@]}"; do
+    name="$(jq -r .name <<< "$member")" digest="$(jq -r .digest <<< "$member")"
+    mirror_reader_pull harbor "$name" "$digest" && mirror_reader_pull mirror "$name" "$digest" || return 0
+  done
+  record="$(jq -r .record.digest <<< "$bound")"
+  for member in "${members[@]}"; do
+    name="$(jq -r .name <<< "$member")"
+    bound_harbor "$name" "$commit.delivery" "$record" && mirror_reader_pull harbor "$name" "$record" record || return 0
+  done
+  for member in "${members[@]}"; do
+    name="$(jq -r .name <<< "$member")"
+    mirror_copy "$name" "$commit.delivery" "$record" && mirror_reader_pull mirror "$name" "$record" record || return 0
+  done
+  jq -cn --arg set "$SET_ID" '$set' >> "$STEP_DIR/delivered"
+  for image in "${images[@]}"; do
+    word delivered "$SET_ID" "$SET_ID: delivered, $image and its record $record at both registries"
+  done
+  complete=true
+}
+
+function mirror() {
+  local bound builder commit name tag digest handled complete
+  local -a bindings=()
+  local -A handled_tags=() FENCED=() blocked=()
+  while IFS= read -r bound; do
+    whole_set mirror "$bound" && bindings+=("$bound")
+  done < <(jq -c '.sets[]' "$WORK/fetch.json")
+  case "$MIRROR_READER" in
+    private)
+      READER_READ=(--authfile "${ARG["--mirror-authfile"]}")
+      READER_SOURCE=(--src-authfile "${ARG["--mirror-authfile"]}") READER_WHO='the publisher'
+      ;;
+    public\ *)
+      READER_READ=(--registry-token "${MIRROR_READER#public }")
+      READER_SOURCE=(--src-registry-token "${MIRROR_READER#public }") READER_WHO='a reader'
+      ;;
+  esac
+  earlier_holds survey fetch import
+  : > "$STEP_DIR/delivered"
+  # Every fetched member belongs to its bound path, including a set import could not complete.
+  while IFS=$'\t' read -r builder name handled; do
+    if [[ -n "$builder" && -n "$name" && "${OWNER[$name]:-}" == "$builder" ]]; then handled_tags["$name:$handled"]=1; fi
+  done < <(jq -r \
+    '.sets[] | objects | select(.commit | type == "string") | select(.builder | type == "string") | . as $set
+      | .members | arrays | .[] | objects | .name | strings | [$set.builder, ., $set.commit] | @tsv' "$WORK/fetch.json")
+  for bound in "${bindings[@]}"; do
+    builder="$(jq -r .builder <<< "$bound")" commit="$(jq -r .commit <<< "$bound")"
+    SET_ID="$builder@$commit"
+    [[ ! -v "FENCED[$SET_ID]" && ! -v "HELD[$SET_ID]" ]] || continue
+    if [[ -v "blocked[$builder]" ]]; then
+      word notice "$SET_ID" "$SET_ID: left for the next pass behind ${blocked[$builder]}, which was not delivered"
+      continue
+    fi
+    complete=false
+    if jq -e --arg set "$SET_ID" '.imported | index($set) != null' "$WORK/import.json" > /dev/null; then mirror_set "$bound"; fi
+    [[ "$complete" == true || -v "HELD[$SET_ID]" ]] || blocked["$builder"]="$SET_ID"
+  done
+  while IFS=$'\t' read -r name tag; do
+    [[ ! "$tag" =~ $RECORD_TAG && ! -v "handled_tags[$name:$tag]" ]] || continue
+    SET_ID="$name:$tag"
+    if [[ -z "$name" || ! -v "OWNER[$name]" ]]; then
+      import_refused "$HARBOR/$name:$tag" "$name is not a name of the table"
+      continue
+    fi
+    SET_ID="$(set_of "$name" "$tag")"
+    [[ ! -v "FENCED[$SET_ID]" ]] || continue
+    [[ ! -v "HELD[$SET_ID]" ]] || continue
+    harbor_digest "$HARBOR/$name:$tag"
+    if ((READ_STATUS)); then
+      mirror_refused "$name"
+      continue
+    fi
+    digest="$SERVED"
+    mirror_digest "$name" "$tag"
+    if ((READ_STATUS == 0)); then
+      [[ "$SERVED" == "$digest" ]] || mirror_conflict "$name" "$tag" "$digest" "$SERVED"
+      continue
+    elif ((READ_STATUS != 2)); then
+      mirror_refused "$name"
+      continue
+    fi
+    FAULT=""
+    forwarded_documents "$name" "$digest"
+    if [[ -n "$FAULT" ]]; then
+      word refused "$SET_ID" "$HARBOR/$name:$tag: $FAULT, outside the bounds a restore may copy: refused"
+      continue
+    fi
+    mirror_copy "$name" "$tag" "$digest" || :
+  done < <(jq -r '.repositories | to_entries[] | .key as $name | .value.harbor | keys[] | [$name, .] | @tsv' "$WORK/survey.json")
+  replace "$WORK/mirror.json" -n --slurpfile delivered "$STEP_DIR/delivered" \
+    --slurpfile words <(printf '%s' "$WORDS") '{schema: 1, delivered: $delivered, words: $words[0]}'
+  delivery_result
+}
+
+function main() {
+  local step="${1:-}"
+  if [[ "$step" == --help || "$step" == -h ]]; then
+    usage
+    return
+  fi
+  if [[ "$step" == verify-dual ]]; then
+    shift
+    verify_producer_dual "$@"
+    return
+  fi
+  [[ "$step" =~ ^[a-z]+$ && -v "STEP_FLAGS[$step]" ]] || die "Unknown argument: $step"
+  shift
+  arguments "$step" "$@"
+  prepare "$step"
+  case "$step" in
+    survey) survey ;;
+    fetch) fetch ;;
+    import) import ;;
+    mirror) mirror ;;
+  esac
+}
+
+main "$@"

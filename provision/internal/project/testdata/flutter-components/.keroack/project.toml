@@ -1,0 +1,14 @@
+[project]
+schema = 1
+id = "demo-agents"
+name = "demo-agents"
+[project.tools]
+light = "buf"
+
+[components.server]
+path = "Cargo.toml"
+modes = ["heavy"]
+
+[components.server.tools]
+sync = "node"
+heavy = "buf"

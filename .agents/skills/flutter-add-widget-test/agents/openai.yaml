@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Add Widget Test
+  short_description: Write widget tests using WidgetTester
+  default_prompt: Use $flutter-add-widget-test to write component tests using WidgetTester
+    for UI rendering and interactions.
+policy:
+  allow_implicit_invocation: true

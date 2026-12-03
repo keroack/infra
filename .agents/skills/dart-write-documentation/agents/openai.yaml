@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Write Documentation
+  short_description: Rules and guidelines for writing Dart doc comments and API docs
+  default_prompt: Use $dart-write-documentation to write and format Dart API documentation
+    and doc comments.
+policy:
+  allow_implicit_invocation: true

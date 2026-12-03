@@ -1,0 +1,9 @@
+[project]
+name = "demo-service"
+version = "0.0.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.version]
+path = "version.py"

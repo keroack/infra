@@ -1,0 +1,156 @@
+# Keroack machine configuration (schema 1).
+#
+# Machine policy only: where caches live, how long their entries stay, whether tools may reach
+# the network, which checkouts direnv trusts and what the machine provides itself. Project needs
+# stay in project files.
+#
+# Layers, lowest first: these defaults, the system file, the user file, the file named by
+# KEROACK_CONFIG, per-key environment variables (KEROACK_ and the key in upper case with
+# "." and "-" as "_", so cache.offline is KEROACK_CACHE_OFFLINE), then command-line flags.
+# `provision/packages.sh config show` names each value's layer.
+#
+# Sizes are a whole number with K, M, G or T (binary multiples: 30G is 30 GiB). Durations are a
+# whole number with s, m, h or d. Each tool keeps its own cache within its own limits; a family
+# takes a max-age only where something reads it: systemd-tmpfiles ages each entry of a family
+# whose entries stand alone past it (`config apply` writes its rules), and the provisioner's
+# retirement (`cache retire`) the folders it removes whole; empty keeps them.
+
+schema = 1
+
+[cache]
+# The cache root. Empty: ${XDG_CACHE_HOME:-~/.cache}/keroack on Linux,
+# ~/Library/Caches/xyz.keroack.infra on macOS, %LOCALAPPDATA%\Keroack\Cache on Windows.
+# `config apply` renders where the root and each family's folder lie as the cache placement the
+# bootstrap reads, so the engine it builds lands there before any engine reads this file.
+root = ""
+# Tools stay off the network: uv, Cargo, pub, Go, npm, Gradle and act each get their own
+# offline switch.
+offline = false
+# The free space each cache disk keeps: below it new work waits. cache status reports each disk
+# against it.
+min-free = "30G"
+# How often the cache cleanup runs: the systemd user timer `config apply` writes starts each
+# family's own cleanup and the provisioner's retirement.
+gc-every = "1d"
+
+# Each family below takes `path` (empty: beneath the root, named as the family; no family's may
+# be or hold another's, nor the engines' folder).
+
+# Pull-through registries the machines' Docker daemons and kind nodes pull through, so runners
+# and clusters stop re-pulling and work offline: one URL (http://host:port) per upstream; empty
+# keeps its pulls upstream. `cache mirror show` renders the Docker daemon's registry-mirrors
+# (Docker Hub only: the daemon takes no mirror for other registries), kind nodes' containerd
+# hosts.toml files and the registries to run.
+[cache.mirror]
+docker-io = ""
+ghcr-io = ""
+quay-io = ""
+registry-k8s-io = ""
+
+# Verified archives that provisioning downloads, and what runs fetch beside them (apt's and uv's
+# Python archives). Empty path: the cache KEROACK_DOWNLOAD_CACHE names, else the root's `infra`.
+# systemd-tmpfiles removes each entry unused for max-age, archives pinned catalogs name included,
+# so a run each week keeps those; a pin that needs one again downloads it again.
+[cache.downloads]
+path = ""
+max-age = "30d"
+
+# Installed toolchains, kept per catalog. The provisioner's package retirement (`cache retire`)
+# retires a package no pin of repos holds once unreferenced for max-age (empty: never), and a
+# container's toolchains of a catalog no pin uses once unused for max-age (empty: at once), since
+# its downloads rebuild them. repos: the repositories whose Infra pins it keeps, absolute directories
+# or glob patterns joined by the platform's list separator; empty names none, and every package
+# stays.
+[cache.toolchains]
+path = ""
+max-age = "1d"
+repos = ""
+
+# uv's cache (UV_CACHE_DIR). The cache cleanup prunes it (`uv cache prune`). Place it on the
+# filesystem that holds the checkouts' virtual environments, so uv can hardlink into them.
+[cache.uv]
+path = ""
+
+# Dart and Flutter packages (PUB_CACHE), which the cache cleanup collects (`dart pub cache gc`).
+[cache.pub]
+path = ""
+
+# pre-commit's hook environments (PRE_COMMIT_HOME), which the cache cleanup collects
+# (`pre-commit gc`, at the version Infra's uv.lock pins); the provisioner's retirement removes a
+# container's, per runner and catalog, once unused for max-age.
+[cache.pre-commit]
+path = ""
+max-age = "30d"
+
+# ruff's cache (RUFF_CACHE_DIR), one directory per ruff version; systemd-tmpfiles removes each
+# entry unused for max-age.
+[cache.ruff]
+path = ""
+max-age = "30d"
+
+# Cargo's registry and Git sources (CARGO_HOME), which the managed Rust's shell profile publishes
+# too. Empty path: the engine's existing Cargo home beside its state. Cargo's own global-cache GC removes what its builds no longer use,
+# checking this often (CARGO_CACHE_AUTO_CLEAN_FREQUENCY): never, always, or an interval.
+[cache.cargo]
+path = ""
+clean-every = "1d"
+
+# Cargo's intermediate artifacts as earlier pins kept them per checkout path; Cargo now keeps
+# them in each checkout's own build directory. The user's systemd-tmpfiles ages them out by
+# access time, past max-age (config apply writes its rule).
+[cache.cargo-build]
+path = ""
+max-age = "14d"
+
+# sccache's compilations (SCCACHE_DIR), which sccache keeps within its own default size cap
+# (10 GiB).
+[cache.sccache]
+path = ""
+
+# Go's module cache (GOMODCACHE), which the managed Go's shell profile publishes too, kept
+# whole: `setup.sh doctor` reports its size, and only `go clean -modcache` empties it.
+[cache.go-mod]
+path = ""
+
+# Go's build cache (GOCACHE), which the managed Go's shell profile publishes too.
+[cache.go-build]
+path = ""
+
+# Gradle's home (GRADLE_USER_HOME).
+[cache.gradle]
+path = ""
+
+# npm's cache (npm_config_cache), which the cache cleanup verifies (`npm cache verify`).
+[cache.npm]
+path = ""
+
+# Infra's test-impact maps, one per project and tree, which `project affected` selects tests by;
+# systemd-tmpfiles removes a map no selection has read for max-age.
+[cache.impact]
+path = ""
+max-age = "7d"
+
+# act's action sources and each repository's cache server; the provisioner's retirement removes
+# a repository's once its Git directory is gone.
+[cache.act]
+path = ""
+
+# Regenerable outputs: Python bytecode and digest-keyed artifacts; systemd-tmpfiles removes each
+# file unused for max-age.
+[cache.generated]
+path = ""
+max-age = "30d"
+
+# direnv's own direnv.toml, which `config set` and `config apply` write whole: bash_path, the
+# platform's Bash 5 by absolute path, so that direnv never looks bash up on PATH, and the
+# whitelist below. Any other key of that file is dropped.
+[direnv]
+# Directories whose .envrc direnv loads without `direnv allow`: absolute paths joined by
+# the platform's list separator (":" on Linux and macOS, ";" on Windows). Empty keeps the
+# whitelist direnv's file holds.
+allow = ""
+
+# What the machine provides itself rather than through the catalog: capabilities separated by
+# spaces, such as docker where Docker is the host's. `install all` leaves out their suppliers.
+[provision]
+host = ""

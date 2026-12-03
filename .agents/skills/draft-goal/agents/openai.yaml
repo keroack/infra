@@ -1,0 +1,7 @@
+interface:
+  display_name: "Draft Goal"
+  short_description: "Draft a concise /goal command"
+  default_prompt: "Use $draft-goal to turn this outcome into one concise /goal command."
+
+policy:
+  allow_implicit_invocation: false

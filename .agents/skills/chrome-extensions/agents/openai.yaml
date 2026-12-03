@@ -1,0 +1,7 @@
+interface:
+  display_name: Chrome Extensions
+  short_description: Build, test, and package Manifest V3 Chrome extensions
+  default_prompt: Use $chrome-extensions to build, test, package, and publish Manifest
+    V3 Chrome extensions.
+policy:
+  allow_implicit_invocation: true

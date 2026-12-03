@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Collect Coverage
+  short_description: Generate test coverage and LCOV reports
+  default_prompt: Use $dart-collect-coverage to generate test coverage and LCOV reports
+    via package:coverage.
+policy:
+  allow_implicit_invocation: true

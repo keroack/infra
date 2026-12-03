@@ -1,0 +1,765 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: One planned lane to run alone
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Push and pull-request runs of one commit stay in separate groups on purpose:
+# they fire near-simultaneously, and a shared group would let whichever starts
+# later cancel the other, leaving a required context cancelled and the merge
+# blocked. Main-branch runs are never cancelled because branch protection
+# requires every context to have completed successfully within the preceding
+# seven days, and a cancelled run destroys that evidence.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Local CI (act) runs the plan's lanes, the repository audit's included. The cross-platform and
+# template coverage runs hosted only: a job's condition cannot read env.ACT, so the act
+# configuration Infra renders sets vars.ACT, and the template jobs need the scopes job.
+jobs:
+  # Publishes the confidence-lane scope for this change. Every decision fails
+  # open, so an indeterminate base or an unrecognized path runs every lane.
+  # This job is a required context: a failed dependency skips its dependents,
+  # and a skipped check satisfies a required check, so an unrequired gate would
+  # let its own failure waive dependent confidence lanes.
+  changes:
+    name: Changed scopes
+    if: ${{ !vars.ACT }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      dart: ${{ steps.scope.outputs.dart }}
+      flutter: ${{ steps.scope.outputs.flutter }}
+      service_pipeline: ${{ steps.scope.outputs.service_pipeline }}
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed scopes
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash tools/ci/detect-changed-scopes.sh --base "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      # Keep fixture preparation on a required check so a failure cannot waive integration.
+      - name: Prepare the locked native test decoders
+        run: |
+          lock=tools/internal/images/toolchain.json
+          producer="$(jq -er .layer_cache_decoder.producer "$lock")"
+          source_oid="$(jq -er '
+            .layer_cache_decoder.source.buildkit.commit | select(test("\\A[0-9a-f]{40}\\z"))' "$lock")"
+          catalog_ref="$producer"
+          if ! git cat-file -e "${producer}^{commit}" 2> /dev/null; then
+            catalog_ref=HEAD
+          fi
+          go_url="$(git show "$catalog_ref:provision/catalog.json" |
+            jq -er '.. | objects | select(.id == "go-linux-x64") | .url |
+              select(test("\\Ahttps://go[.]dev/dl/go[0-9]+[.][0-9]+[.][0-9]+[.]linux-amd64[.]tar[.]gz\\z"))')"
+          work="$(mktemp -d "$RUNNER_TEMP/.decoder-check.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          curl -q -fsSL --max-time 180 --proto '=https' --proto-redir '=https' "$go_url" -o "$work/go.tar.gz"
+          curl -q -fsSL --max-time 180 --proto '=https' --proto-redir '=https' \
+            "https://codeload.github.com/moby/buildkit/tar.gz/$source_oid" -o "$work/buildkit.tar.gz"
+          output="$RUNNER_TEMP/test-decoders"
+          bash tools/ci/build-layer-cache-decoder.sh "$producer" \
+            "$work/go.tar.gz" "$work/buildkit.tar.gz" "$output"
+          jq -S .layer_cache_decoder "$lock" > "$work/expected.json"
+          cmp "$work/expected.json" "$output/lock.json"
+          cmp "$output/layer-cache-decoder-linux-amd64" .github/actions/images/bin/layer-cache-decoder-linux-amd64
+          cmp "$output/NOTICES.txt" .github/actions/images/bin/layer-cache-decoder-NOTICES.txt
+
+      - name: Carry the macOS and Windows test decoders
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: native-test-decoders
+          path: |
+            ${{ runner.temp }}/test-decoders/layer-cache-decoder-darwin-arm64
+            ${{ runner.temp }}/test-decoders/layer-cache-decoder-windows-amd64.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  # Infra's own plan, as every consumer's stub runs it: the quality lane and the engine's
+  # go-module lane. Job names carry vars.KEROACK_RUN, which git act sets; act ignores a job's
+  # timeout-minutes, so the steps act runs carry their own.
+  plan:
+    name: Plan${{ vars.KEROACK_RUN }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      lanes: ${{ steps.plan.outputs.lanes }}
+      host-lanes: ${{ steps.plan.outputs.host-lanes }}
+      max-parallel: ${{ steps.plan.outputs.max-parallel }}
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Plan the lanes
+        id: plan
+        timeout-minutes: 5
+        env:
+          KEROACK_LANE: ${{ inputs.lane || env.KEROACK_LANE }}
+        uses: ./.github/actions/plan
+
+  # A run's trigger may select no lane.
+  lane:
+    name: ${{ matrix.name }}${{ vars.KEROACK_RUN }}
+    needs: plan
+    if: needs.plan.outputs.lanes != '[]'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.lanes) }}
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run the lane
+        timeout-minutes: ${{ matrix.timeout }}
+        uses: ./.github/actions/lane
+        with:
+          entry: ${{ toJSON(matrix) }}
+          elevation: ${{ !vars.ACT && matrix.id == 'test-python-heavy' && 'allow' || 'never' }}
+
+  # act resolves a job's runs-on once for all its matrix children (act v0.2.89), so the lanes
+  # placed on this host run in a job of their own.
+  host-lane:
+    name: ${{ matrix.name }}${{ vars.KEROACK_RUN }}
+    needs: plan
+    if: needs.plan.outputs.host-lanes != '[]'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.host-lanes) }}
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # act gives a self-hosted job an empty workspace of its own, where it skips the checkout
+      # it binds: the job runs in the checkout its configuration names, which a job container
+      # already has.
+      - name: Use the checkout as the workspace
+        if: vars.ACT == 'true'
+        timeout-minutes: 1
+        run: >-
+          [[ "$GITHUB_WORKSPACE" -ef "$KEROACK_CHECKOUT" ]] ||
+          { rmdir "$GITHUB_WORKSPACE" && ln -s "$KEROACK_CHECKOUT" "$GITHUB_WORKSPACE"; }
+      - name: Run the lane
+        timeout-minutes: ${{ matrix.timeout }}
+        uses: ./.github/actions/lane
+        with:
+          entry: ${{ toJSON(matrix) }}
+
+  # One status for every planned lane, the repository audit's included; `--job quality` runs them all.
+  quality:
+    name: Project checks${{ vars.KEROACK_RUN }}
+    needs: [plan, lane, host-lane]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every planned lane
+        timeout-minutes: 5
+        env:
+          PLAN: ${{ needs.plan.result }}
+          LANES: ${{ needs.lane.result }}
+          PLANNED_EMPTY: ${{ needs.plan.outputs.lanes == '[]' }}
+          HOSTS: ${{ needs.host-lane.result }}
+          HOSTED_EMPTY: ${{ needs.plan.outputs.host-lanes == '[]' }}
+        run: |
+          [[ "$PLAN" == success ]]
+          [[ "$LANES" == success || "$LANES" == skipped && "$PLANNED_EMPTY" == true ]]
+          [[ "$HOSTS" == success || "$HOSTS" == skipped && "$HOSTED_EMPTY" == true ]]
+
+  integration:
+    name: Integration (${{ matrix.os }})
+    needs: changes
+    if: ${{ !vars.ACT }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+        include:
+          - os: ubuntu-24.04
+            native-tools: strace
+          - os: macos-15
+            decoder: layer-cache-decoder-darwin-arm64
+          - os: windows-2025
+            decoder: layer-cache-decoder-windows-amd64.exe
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Full history: the scaffold tests register the checkout itself as a
+      # submodule source, and git cannot fetch a pinned commit that is the
+      # root of a shallow clone.
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Provision the job's tools
+        uses: ./.github/actions/provision-tools
+        with:
+          capabilities: act bash direnv flutter git go jq kubectl node pwsh python uv yq ${{ matrix.native-tools }}
+          elevation: allow
+
+      - name: Compile and test a standard-library Go module
+        run: bash tools/ci/go-smoke.sh
+
+      - name: Install locked development environment
+        run: |
+          uv sync --locked
+          flutter --version
+
+      - name: Test provisioning on the native platform
+        run: go test ./provision/...
+
+      - name: Get the native test decoder
+        if: matrix.decoder
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: native-test-decoders
+          path: ${{ runner.temp }}/test-decoders
+
+      - name: Run integration tests
+        env:
+          KEROACK_TEST_CACHE_DECODER: >-
+            ${{ matrix.decoder && format('{0}/test-decoders/{1}', runner.temp, matrix.decoder) || '' }}
+        run: |
+          pytest_arguments=(-m "not billable" -q -n auto --dist=loadgroup --max-worker-restart=0)
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pytest_arguments+=(--basetemp "$RUNNER_TEMP/pt")
+          fi
+          uv run --locked pytest "${pytest_arguments[@]}"
+
+  catalog-provision:
+    name: Catalog Provisioning (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Every package the platform has, but Docker: the runner's, or under act the host's.
+      - name: Provision the job's tools
+        uses: ./.github/actions/provision-tools
+        env:
+          KEROACK_PROVISION_HOST: docker
+        with:
+          capabilities: all
+          elevation: allow
+
+  service-pipeline:
+    name: Service pipeline
+    needs: changes
+    if: needs.changes.outputs.service_pipeline != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOCKER_AUTH_CONFIG: ""
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Provision the job's tools
+        uses: ./.github/actions/provision-tools
+        env:
+          KEROACK_PROVISION_HOST: docker
+        with:
+          capabilities: act bash docker git jq
+          elevation: allow
+
+      - name: Resolve the pinned tools and start the fixture registry
+        id: pipeline
+        run: |
+          work="$(mktemp -d "$RUNNER_TEMP/service-pipeline.XXXXXXXX")"
+          mkdir -m 700 "$work/docker"
+          printf '{}\n' > "$work/docker/config.json"
+          export DOCKER_CONFIG="$work/docker"
+          unset DOCKER_AUTH_CONFIG
+          lock=tools/internal/images/toolchain.json
+          buildx="$(jq -er '.buildx | strings | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$lock")"
+          buildkit="$(jq -er '.buildkit | strings | select(test("@sha256:[0-9a-f]{64}$"))' "$lock")"
+          registry_image="$(jq -er '.artifacts[] | select(.id == "registry-image-linux-x64")
+            | .url | ltrimstr("oci://") | select(test("@sha256:[0-9a-f]{64}$"))' provision/catalog.json)"
+          registry_id="$(docker run --detach --name "${work##*/}" --publish 127.0.0.1::5000 "$registry_image")"
+          echo "registry-id=$registry_id" >> "$GITHUB_OUTPUT"
+          address="$(docker port "$registry_id" 5000/tcp)"
+          [[ "$address" =~ ^127[.]0[.]0[.]1:[0-9]+$ ]]
+          curl -q --fail --silent --show-error --max-time 5 --retry 15 --retry-delay 1 \
+            --retry-all-errors "http://$address/v2/" > /dev/null
+          printf 'buildx=v%s\nbuildkit=%s\naddress=%s\n' "$buildx" "$buildkit" "$address" >> "$GITHUB_OUTPUT"
+          printf 'PIPELINE_DIR=%s\nDOCKER_CONFIG=%s\nREGISTRY=%s\n' "$work" "$DOCKER_CONFIG" "$address" >> "$GITHUB_ENV"
+
+      - name: Create the pinned producer builder
+        id: producer
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          version: ${{ steps.pipeline.outputs.buildx }}
+          driver-opts: |
+            image=${{ steps.pipeline.outputs.buildkit }}
+            network=host
+            provenance-add-gha=false
+          buildkitd-config-inline: |
+            [registry."${{ steps.pipeline.outputs.address }}"]
+              http = true
+          use: false
+          cache-binary: false
+
+      - name: Export fixture cache from the producer
+        working-directory: tests/fixtures/service-pipeline
+        env:
+          BUILDER: ${{ steps.producer.outputs.name }}
+        run: |
+          main="$REGISTRY/cache:main"
+          docker buildx bake --builder "$BUILDER" --allow "fs.write=$PIPELINE_DIR" \
+            --set "cache.cache-to=type=registry,ref=$main,mode=max" \
+            --set "cache.output=type=local,dest=$PIPELINE_DIR/cold" cache
+          digest="$(docker buildx imagetools inspect "$main" --format '{{.Manifest.Digest}}')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "MAIN_CACHE_DIGEST=$digest" >> "$GITHUB_ENV"
+
+      - name: Create a fresh pinned consumer builder
+        id: consumer
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          version: ${{ steps.pipeline.outputs.buildx }}
+          driver-opts: |
+            image=${{ steps.pipeline.outputs.buildkit }}
+            network=host
+            provenance-add-gha=false
+          buildkitd-config-inline: |
+            [registry."${{ steps.pipeline.outputs.address }}"]
+              http = true
+          use: false
+          cache-binary: false
+
+      - name: Verify digest-bound cache reuse without changing the main export
+        working-directory: tests/fixtures/service-pipeline
+        env:
+          BUILDER: ${{ steps.consumer.outputs.name }}
+          PROGRESS_NO_TRUNC: "1"
+        run: |
+          cache="$REGISTRY/cache@$MAIN_CACHE_DIGEST"
+          log="$PIPELINE_DIR/warm.log"
+          status=0
+          docker buildx bake --builder "$BUILDER" --allow "fs.write=$PIPELINE_DIR" \
+            --set "cache.cache-from=type=registry,ref=$cache" \
+            --set "cache.cache-to=type=registry,ref=$REGISTRY/cache:feature,mode=max" \
+            --set "cache.output=type=local,dest=$PIPELINE_DIR/warm" \
+            --progress=plain cache > "$log" 2>&1 || status=$?
+          cat "$log"
+          bash "$GITHUB_WORKSPACE/tools/internal/images/layer-cache.sh" check-progress "$log" "$status" "$cache"
+          awk '/^#[0-9]+ .* RUN od .* \/dev\/urandom / { vertex = $1 }
+            $1 == vertex && $2 == "CACHED" { reused = 1 }
+            END { exit !reused }' "$log"
+          sha256sum cache/input.txt | cut -d ' ' -f 1 | cmp - "$PIPELINE_DIR/cold/derived.txt"
+          cmp "$PIPELINE_DIR/cold/derived.txt" "$PIPELINE_DIR/warm/derived.txt"
+          test -s "$PIPELINE_DIR/cold/random.txt"
+          cmp "$PIPELINE_DIR/cold/random.txt" "$PIPELINE_DIR/warm/random.txt"
+          main="$(docker buildx imagetools inspect "$REGISTRY/cache:main" --format '{{.Manifest.Digest}}')"
+          [[ "$main" == "$MAIN_CACHE_DIGEST" ]]
+          docker buildx imagetools inspect "$REGISTRY/cache:feature" > /dev/null
+
+      - name: Check the dual OCI export and registry manifest digests
+        working-directory: tests/fixtures/service-pipeline
+        env:
+          BUILDER: ${{ steps.producer.outputs.name }}
+          BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+        run: |
+          repository="$REGISTRY/images/api"
+          archive="$PIPELINE_DIR/api.oci.tar"
+          metadata="$PIPELINE_DIR/api.json"
+          bake=(docker buildx bake --builder "$BUILDER" --allow "fs.write=$PIPELINE_DIR"
+            --set 'api.platform=linux/amd64' --set 'api.platform=linux/arm64'
+            --set "api.output=type=oci,dest=$archive"
+            --set "api.output=type=image,name=$repository:dual,push=true,oci-mediatypes=true" api)
+          "${bake[@]}" --print | jq -e '.target.api |
+            (.platforms | sort) == ["linux/amd64", "linux/arm64"] and (.output | length) == 2'
+          "${bake[@]}" --metadata-file "$metadata"
+          digest="$(jq -er '.api["containerimage.digest"] | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")"
+          docker buildx imagetools inspect --raw "$repository:dual" > "$PIPELINE_DIR/index.json"
+          printf '%s  %s\n' "${digest#sha256:}" "$PIPELINE_DIR/index.json" | sha256sum --check
+          witness="$(bash -p "$GITHUB_WORKSPACE/tools/cmd/images/deliver.sh" verify-dual \
+            "$archive" "$(mktemp -d "$PIPELINE_DIR/oci.XXXXXXXX")")"
+          children="$(jq -cer --arg digest "$digest" 'select(.digest == $digest) | .children' <<< "$witness")"
+          jq -e --argjson children "$children" '
+            .manifests | length == 2 and
+              (map({key:(.platform.os + "/" + .platform.architecture), value:.digest}) | from_entries) == $children
+          ' "$PIPELINE_DIR/index.json"
+          for platform in linux/amd64 linux/arm64; do
+            child="$(jq -er --arg platform "$platform" '.[$platform]' <<< "$children")"
+            docker buildx imagetools inspect --raw "$repository@$child" > "$PIPELINE_DIR/child.json"
+            printf '%s  %s\n' "${child#sha256:}" "$PIPELINE_DIR/child.json" | sha256sum --check
+          done
+          sha256sum "$archive"
+          jq . <<< "$witness"
+
+      - name: Compare the production CLI and images action across portable callers
+        run: |
+          fixtures=tests/fixtures/service-pipeline
+          project="$PIPELINE_DIR/consumer"
+          name="${PIPELINE_DIR##*/}"
+          namespace="keroack.invalid/${name,,}"
+          container_root="/$name/consumer"
+          git init -q -b main "$project"
+          mkdir -p "$project/.keroack" "$project/.github/workflows" "$project/.ci"
+          cp "$fixtures/images.json" "$project/.keroack/images.json"
+          cp "$fixtures/act-images.yaml" "$project/.github/workflows/act-images.yaml"
+          cp "$fixtures/docker-bake.json" "$project/docker-bake.json"
+          cp -R "$fixtures/components" "$fixtures/cache" "$project/"
+          printf 'v0.1.0\n' > "$project/version.txt"
+          git -C "$project" -c protocol.file.allow=always submodule add --name keroack/infra --depth 1 \
+            "file://$GITHUB_WORKSPACE" third_party/keroack/infra
+          [[ "$(git -C "$project/third_party/keroack/infra" rev-parse HEAD)" == "$(git rev-parse HEAD)" ]]
+          git -C "$project" add .
+          git -C "$project" -c user.name=CI -c user.email=ci@example.invalid commit -qm "Pin image fixture source"
+          cli=third_party/keroack/infra/tools/cmd/images/build.sh
+          bash "$project/$cli" build --repository-root "$project" --git-ref refs/heads/main \
+            --local-repository "$namespace/host" > "$PIPELINE_DIR/host.json"
+
+          runner="$(jq -er '.artifacts[] | select(.id == "runner-image-linux-x64")
+            | .url | ltrimstr("oci://") | select(test("@sha256:[0-9a-f]{64}$"))' provision/catalog.json)"
+          buildx="$(docker info --format '{{json .ClientInfo.Plugins}}' |
+            jq -er '.[] | select(.Name == "buildx") | .Path')"
+          [[ "$(id -u)" != 0 ]]
+          docker run --rm --user 0 --entrypoint bash \
+            --volume "$project:$container_root:ro" --volume /var/run/docker.sock:/var/run/docker.sock \
+            --volume "$(command -v docker):/usr/local/bin/docker:ro" \
+            --volume "$(command -v jq):/usr/local/bin/jq:ro" \
+            --volume "$buildx:/usr/local/lib/docker/cli-plugins/docker-buildx:ro" "$runner" \
+            "$container_root/$cli" build --repository-root "$container_root" --git-ref refs/heads/main \
+            --local-repository "$namespace/container" > "$PIPELINE_DIR/container.json"
+
+          (
+            cd "$project"
+            bash third_party/keroack/infra/provision/packages.sh act config --root . \
+              --set "cache.root=$PIPELINE_DIR/act-cache" --write > /dev/null
+            git act workflow_dispatch -W .github/workflows/act-images.yaml \
+              --env KEROACK_IMAGE_RECEIPT=.ci/images.json
+          )
+          cp "$project/.ci/images.json" "$PIPELINE_DIR/act.json"
+          commit="$(git -C "$project" rev-parse HEAD)"
+          jq -es --arg commit "$commit" '
+            length == 3 and all(.[]; .source_commit == $commit and .git_ref == "refs/heads/main"
+              and (.images.api | .source == "built" and .published == false))
+            and (map(.images.api | {source_tree, recipe_sha256, platform, toolchain}) | unique | length == 1)
+          ' "$PIPELINE_DIR/"{host,container,act}.json
+          for lane in host container act; do
+            reference="$(jq -er '.images.api.build_input' "$PIPELINE_DIR/$lane.json")"
+            tag="$REGISTRY/portable/api:$lane"
+            docker tag "$reference" "$tag"
+            docker push "$tag"
+            docker buildx imagetools inspect --raw "$tag" | sha256sum > "$PIPELINE_DIR/$lane.digest"
+          done
+          cmp "$PIPELINE_DIR/host.digest" "$PIPELINE_DIR/container.digest"
+          cmp "$PIPELINE_DIR/host.digest" "$PIPELINE_DIR/act.digest"
+          cat "$PIPELINE_DIR/host.digest"
+
+      - name: Remove the fixture registry
+        if: always() && steps.pipeline.outputs.registry-id != ''
+        env:
+          REGISTRY_ID: ${{ steps.pipeline.outputs.registry-id }}
+        run: docker container rm --force --volumes "$REGISTRY_ID"
+
+  dart-template:
+    name: Dart template (${{ matrix.runner }})
+    needs: changes
+    if: needs.changes.outputs.dart != 'false'
+    runs-on: ${{ matrix.runner }}
+    # Setup, the quality and native target lanes within their own timeouts, then the selectors.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux
+          - runner: macos-15
+            platform: macos
+          - runner: windows-2025
+            platform: windows
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Provision the job's tools
+        uses: ./.github/actions/provision-tools
+        with:
+          capabilities: bash dart git jq pwsh python uv
+          elevation: allow
+
+      - name: Scaffold Dart template without an application SDK
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          infra_source="$(pwd -P)"
+          engine="$(sh "$infra_source/install.sh" --checkout "$infra_source" engine-path)"
+          scaffold_destination="$RUNNER_TEMP/dart-template"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            scaffold_destination="$(cygpath -am -- "$scaffold_destination")"
+            infra_source="$(cygpath -am -- "$infra_source")"
+          fi
+          "$engine" --infra "$infra_source" project create \
+            --root "$scaffold_destination" --name scaffold --starter dart-tui --platforms "$PLATFORM"
+          git -C "$scaffold_destination" -c user.name=CI -c user.email=ci@example.invalid \
+            commit -qm "Scaffold the template"
+
+      - name: Plan the template's quality and native target lanes
+        id: lanes
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          project="$RUNNER_TEMP/dart-template"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then project="$(cygpath -au -- "$project")"; fi
+          execution="$(bash provision/packages.sh project execution)"
+          bash provision/packages.sh project plan --root "$project" --execution "$execution" --trigger candidate |
+            jq -r --arg target "verify-$PLATFORM" '.lanes[] | select(.id == "quality" or .id == $target)
+              | "\(if .id == "quality" then "quality" else "target" end)=\(tojson)"' >> "$GITHUB_OUTPUT"
+
+      - name: Run the template's quality lane
+        timeout-minutes: ${{ fromJSON(steps.lanes.outputs.quality).timeout }}
+        uses: ./.github/actions/lane
+        with:
+          root: ${{ runner.temp }}/dart-template
+          entry: ${{ steps.lanes.outputs.quality }}
+          elevation: allow
+
+      - name: Run the template's native target lane
+        timeout-minutes: ${{ fromJSON(steps.lanes.outputs.target).timeout }}
+        uses: ./.github/actions/lane
+        with:
+          root: ${{ runner.temp }}/dart-template
+          entry: ${{ steps.lanes.outputs.target }}
+          elevation: allow
+
+      - name: Verify native Dart test-mode selectors
+        if: runner.os == 'Linux'
+        run: uv run --locked pytest -m heavy -n 0 tests/scaffold/test_app_test_modes.py -k dart
+
+  flutter-template-quality:
+    name: Flutter template quality
+    needs: changes
+    if: needs.changes.outputs.flutter != 'false'
+    runs-on: ubuntu-24.04
+    # Setup, the quality and Web lanes within their own timeouts, then the selectors.
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Provision the job's tools
+        uses: ./.github/actions/provision-tools
+        with:
+          capabilities: bash chrome flutter git jq pwsh python uv
+          elevation: allow
+
+      - name: Scaffold Flutter template without an application SDK
+        run: |
+          infra_source="$(pwd -P)"
+          engine="$(sh "$infra_source/install.sh" --checkout "$infra_source" engine-path)"
+          scaffold_destination="$RUNNER_TEMP/flutter-template"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            scaffold_destination="$(cygpath -am -- "$scaffold_destination")"
+            infra_source="$(cygpath -am -- "$infra_source")"
+          fi
+          "$engine" --infra "$infra_source" project create \
+            --root "$scaffold_destination" --name scaffold --starter flutter-app --platforms all
+          git -C "$scaffold_destination" -c user.name=CI -c user.email=ci@example.invalid \
+            commit -qm "Scaffold the template"
+
+      # The own light lane, its one Web entry and the hooks, in the planner's order.
+      - name: Plan the template's light quality lanes
+        id: lanes
+        run: |
+          execution="$(bash provision/packages.sh project execution)"
+          bash provision/packages.sh project plan --root "$RUNNER_TEMP/flutter-template" \
+            --execution "$execution" --trigger candidate | jq -er '[.lanes[]
+              | select(.id == "quality" or .id == "quality-flutter" or (.id | startswith("test-flutter-light-")))]
+              | select(map(.id) == ["quality-flutter", "test-flutter-light-web-shard-1", "quality"])
+              | "light=\(.[0] | tojson)", "web=\(.[1] | tojson)", "quality=\(.[2] | tojson)"' >> "$GITHUB_OUTPUT"
+
+      - name: Run the template's quality lane
+        timeout-minutes: ${{ fromJSON(steps.lanes.outputs.quality).timeout }}
+        uses: ./.github/actions/lane
+        with:
+          root: ${{ runner.temp }}/flutter-template
+          entry: ${{ steps.lanes.outputs.quality }}
+          elevation: allow
+
+      - name: Run the template's light lane
+        timeout-minutes: ${{ fromJSON(steps.lanes.outputs.light).timeout }}
+        uses: ./.github/actions/lane
+        with:
+          root: ${{ runner.temp }}/flutter-template
+          entry: ${{ steps.lanes.outputs.light }}
+          elevation: allow
+
+      - name: Run the template's Web quality lane
+        timeout-minutes: ${{ fromJSON(steps.lanes.outputs.web).timeout }}
+        uses: ./.github/actions/lane
+        with:
+          root: ${{ runner.temp }}/flutter-template
+          entry: ${{ steps.lanes.outputs.web }}
+          elevation: allow
+
+      - name: Verify native Flutter test-mode selectors
+        run: uv run --locked pytest -m heavy -n 0 tests/scaffold/test_app_test_modes.py -k flutter
+
+  flutter-template-build:
+    name: Flutter template build (${{ matrix.target }})
+    needs: changes
+    if: needs.changes.outputs.flutter != 'false'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: Android
+            platform: android
+            runner: ubuntu-24.04
+            timeout: 40
+            capabilities: android bash flutter git jdk jq python uv
+          - target: iOS
+            platform: ios
+            runner: macos-15
+            timeout: 40
+            capabilities: bash flutter flutter-native git jq python uv
+          - target: Linux
+            platform: linux
+            runner: ubuntu-24.04
+            timeout: 30
+            capabilities: bash flutter flutter-native git jq python uv
+          - target: macOS
+            platform: macos
+            runner: macos-15
+            timeout: 40
+            capabilities: bash flutter flutter-native git jq python uv
+          - target: Web
+            platform: web
+            runner: ubuntu-24.04
+            timeout: 30
+            capabilities: bash flutter git jq python uv
+          - target: Windows
+            platform: windows
+            runner: windows-2025
+            timeout: 40
+            capabilities: bash flutter flutter-native git jq python uv
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Provision the job's tools
+        uses: ./.github/actions/provision-tools
+        with:
+          capabilities: ${{ matrix.capabilities }}
+          elevation: allow
+
+      - name: Scaffold Flutter template without an application SDK
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          infra_source="$(pwd -P)"
+          engine="$(sh "$infra_source/install.sh" --checkout "$infra_source" engine-path)"
+          scaffold_destination="$RUNNER_TEMP/flutter-template"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            scaffold_destination="$(cygpath -am -- "$scaffold_destination")"
+            infra_source="$(cygpath -am -- "$infra_source")"
+          fi
+          "$engine" --infra "$infra_source" project create \
+            --root "$scaffold_destination" --name scaffold --starter flutter-app --platforms "$PLATFORM"
+          git -C "$scaffold_destination" -c user.name=CI -c user.email=ci@example.invalid \
+            commit -qm "Scaffold the template"
+
+      - name: Plan the template's release target lane
+        id: lanes
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          project="$RUNNER_TEMP/flutter-template"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then project="$(cygpath -au -- "$project")"; fi
+          execution="$(bash provision/packages.sh project execution)"
+          bash provision/packages.sh project plan --root "$project" --execution "$execution" --trigger candidate |
+            jq -r --arg target "build-$PLATFORM" '.lanes[] | select(.id == $target)
+              | "target=\(tojson)"' >> "$GITHUB_OUTPUT"
+
+      - name: Build selected release target
+        timeout-minutes: ${{ fromJSON(steps.lanes.outputs.target).timeout }}
+        uses: ./.github/actions/lane
+        with:
+          root: ${{ runner.temp }}/flutter-template
+          entry: ${{ steps.lanes.outputs.target }}
+          elevation: allow

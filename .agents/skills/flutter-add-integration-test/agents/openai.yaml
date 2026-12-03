@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Add Integration Test
+  short_description: Create permanent integration tests with Flutter Driver
+  default_prompt: Use $flutter-add-integration-test to configure Flutter Driver and
+    create permanent integration tests.
+policy:
+  allow_implicit_invocation: true

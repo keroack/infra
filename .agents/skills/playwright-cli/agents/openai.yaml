@@ -1,0 +1,7 @@
+interface:
+  display_name: "Playwright CLI"
+  short_description: "Drive a browser and work with Playwright tests"
+  default_prompt: "Use $playwright-cli to drive the browser, inspect the page, and work with Playwright tests."
+
+policy:
+  allow_implicit_invocation: true

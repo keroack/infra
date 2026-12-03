@@ -1,0 +1,9 @@
+# The go layer: hooks a project of this toolchain adds to the base.
+repos:
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: gofmt
+        entry: gofmt -l -w
+        language: system
+        types: [go]

@@ -1,0 +1,76 @@
+# Developer environment variables and credentials
+.env
+.secret
+
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# Editor and IDE files
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings_recommended.json
+
+# Local caches and logs
+.cache/
+
+# Flutter, Dart, and Pub tooling
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Flutter localization output
+lib/l10n/app_localizations*.dart
+
+# Flutter native plugin registration
+/macos/Flutter/GeneratedPluginRegistrant.swift
+/windows/flutter/generated_plugin*
+/linux/flutter/generated_plugin*
+
+# Symbolication and obfuscation output
+app.*.symbols
+app.*.map.json
+
+# Android Studio build artifacts
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# Python tooling environment
+__pycache__/
+.venv/
+.direnv/
+
+# Local execution records, provider drafts, and workspaces
+.agents/PLANS.md
+.agents/TASKS.md
+.agents/plans/
+.agents/worktrees/
+.claude/worktrees/
+.qwen/worktrees/
+.qwen/tmp/
+.zcode/plans/
+.zcode/workflow-drafts/
+.zcode/workflow-runs/

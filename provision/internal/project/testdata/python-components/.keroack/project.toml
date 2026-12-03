@@ -1,0 +1,17 @@
+[project]
+schema = 1
+id = "demo-components"
+name = "demo-components"
+modes = ["contract", "heavy", "host", "billable"]
+
+[components.contracts]
+path = "contracts"
+modes = ["contract", "heavy", "host"]
+
+[components.tooling]
+path = "tooling"
+modes = ["host"]
+
+[components.client]
+path = "packages/client"
+modes = ["contract", "host", "billable"]

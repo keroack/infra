@@ -1,0 +1,7 @@
+interface:
+  display_name: Flutter Localization
+  short_description: Configure intl and flutter_localizations in l10n.yaml
+  default_prompt: Use $flutter-setup-localization to configure flutter_localizations,
+    intl, and l10n.yaml.
+policy:
+  allow_implicit_invocation: true

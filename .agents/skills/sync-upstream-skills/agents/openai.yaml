@@ -1,0 +1,7 @@
+interface:
+  display_name: "Sync Upstream Skills"
+  short_description: "Synchronize agent skills from upstream repositories"
+  default_prompt: "Use $sync-upstream-skills to synchronize upstream agent skills into keroack/infra."
+
+policy:
+  allow_implicit_invocation: false

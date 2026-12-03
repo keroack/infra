@@ -1,0 +1,5 @@
+[project]
+schema = 1
+id = "demo-rust"
+name = "demo-rust"
+modes = ["heavy", "host"]

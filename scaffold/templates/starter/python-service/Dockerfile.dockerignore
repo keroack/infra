@@ -1,0 +1,9 @@
+.git
+.venv
+.cache
+build
+dist
+**/__pycache__
+.agents/worktrees
+.claude/worktrees
+third_party/keroack/infra

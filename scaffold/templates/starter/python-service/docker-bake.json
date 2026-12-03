@@ -1,0 +1,14 @@
+{
+  "group": {
+    "default": {
+      "targets": ["service"]
+    }
+  },
+  "target": {
+    "service": {
+      "context": ".",
+      "dockerfile": "Dockerfile",
+      "args": { "ENTRYPOINT": "__PYTHON_DISTRIBUTION_NAME__" }
+    }
+  }
+}

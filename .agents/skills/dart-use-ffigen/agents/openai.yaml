@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Use FFIGEN
+  short_description: Generate FFI bindings automatically using package:ffigen
+  default_prompt: Use $dart-use-ffigen to automatically generate FFI bindings with
+    package:ffigen.
+policy:
+  allow_implicit_invocation: true

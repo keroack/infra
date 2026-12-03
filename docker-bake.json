@@ -1,0 +1,14 @@
+{
+  "group": {
+    "checks": {
+      "targets": ["ci"]
+    }
+  },
+  "target": {
+    "ci": {
+      "context": ".",
+      "dockerfile": "ci/Dockerfile",
+      "target": "ci"
+    }
+  }
+}

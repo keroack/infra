@@ -1,0 +1,5 @@
+[project]
+schema = 1
+id = "demo-library"
+name = "demo-library"
+modes = ["contract"]

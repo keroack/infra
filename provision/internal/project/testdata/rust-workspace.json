@@ -1,0 +1,249 @@
+{
+  "schema": 11,
+  "preview": true,
+  "name": "demo-rust",
+  "execution": "hosted",
+  "host": "linux",
+  "stubs": [
+    ".envrc",
+    "setup.sh",
+    "setup.ps1",
+    ".github/workflows/quality.yaml",
+    "AGENTS.md"
+  ],
+  "shared": [
+    ".pre-commit-config.yaml",
+    ".editorconfig",
+    ".gitattributes",
+    ".prettierrc.json",
+    ".worktreeinclude",
+    ".claude/settings.json",
+    ".grok/config.toml",
+    ".qwen/settings.json",
+    ".vscode/extensions.json",
+    ".vscode/settings_recommended.json",
+    ".agents/hooks/run.sh",
+    ".agents/hooks.json",
+    ".codex/hooks.json",
+    "opencode.json",
+    "rustfmt.toml"
+  ],
+  "templates": {
+    "rustfmt.toml": "toolchain/rust/rustfmt.toml"
+  },
+  "commands": {
+    "fix": "uv run --locked pre-commit run --all-files",
+    "test": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh project test --root . --",
+    "ci": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml",
+    "jobs": {
+      "host-lane": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane",
+      "lane": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane"
+    }
+  },
+  "requires": [
+    "pyproject.toml",
+    "uv.lock",
+    ".pre-commit-config.yaml",
+    "Cargo.toml"
+  ],
+  "platforms": [],
+  "development": {
+    "capabilities": [
+      "bash",
+      "direnv",
+      "gh",
+      "git",
+      "jq",
+      "node",
+      "pwsh",
+      "python",
+      "ripgrep",
+      "rust",
+      "sccache",
+      "uv"
+    ],
+    "notes": []
+  },
+  "sync": ["uv sync --locked"],
+  "warm": [
+    {
+      "path": ".",
+      "run": "uv run --locked pre-commit install-hooks"
+    },
+    {
+      "path": ".",
+      "run": "cargo fetch --locked"
+    }
+  ],
+  "doctor": [
+    {
+      "path": ".",
+      "what": "the packages uv.lock names",
+      "run": "out=$(uv sync --locked --offline --dry-run --no-install-project --no-install-workspace --no-install-local 2\u003e\u00261) \u0026\u0026 ! grep -q '^Would download' \u003c\u003c\u003c \"$out\""
+    },
+    {
+      "path": ".",
+      "what": "the crates Cargo.lock names",
+      "run": "cargo fetch --locked --offline"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "quality",
+      "name": "Quality",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": [
+        "bash",
+        "git",
+        "jq",
+        "node",
+        "pwsh",
+        "python",
+        "rust",
+        "uv"
+      ],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality --env KEROACK_LANE=quality",
+      "commands": [
+        "uv sync --locked",
+        "uv run --locked pre-commit run {hooks} --show-diff-on-failure"
+      ],
+      "tests": [],
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "quality-rust",
+      "name": "Rust",
+      "runner": "ubuntu-24.04",
+      "timeout": 60,
+      "capabilities": ["jq", "python", "rust", "uv"],
+      "path": ".",
+      "env": {
+        "CARGO_INCREMENTAL": "0",
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/quality-rust.json",
+        "KEROACK_TEST_MODES": "light heavy host",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "SCCACHE_BASEDIRS": "<root>",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-rust --env KEROACK_LANE=quality-rust",
+      "commands": [
+        "uv sync --locked",
+        "cargo fmt --check",
+        "cargo test --workspace --locked --no-run",
+        "cargo clippy --workspace --all-targets --locked --config 'build.warnings=\"deny\"'"
+      ],
+      "tests": [
+        "cargo test --workspace --locked --offline --message-format=json 2\u003e\u00261 | tee -a \"$KEROACK_REPORT.raw\" | jq -Rrj '(fromjson? | objects | .message.rendered // \"\") // \"\\(.)\\n\"'"
+      ],
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'cargo test --offline --workspace --locked -- --list --ignored contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_ | { grep '\\'': test$'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a contract test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'cargo test --offline --workspace --locked -- --list --ignored e2e_ --skip billable --skip quarantine_ | { grep '\\'': test$'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a e2e test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'cargo test --offline --workspace --locked -- --list --ignored billable --skip quarantine_ | { grep '\\'': test$'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a billable test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'cargo test --offline --workspace --locked -- --list --ignored quarantine_ $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --skip billable) | { grep '\\'': test$'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a quarantine test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "report": "reduce inputs as $raw ({suite: \"\", tests: [], binaries: 0, results: 0, build: \"passed\", asserted: [], section: null, panicked: false, errors: []};\n  .errors += [$raw | fromjson? | objects | select(.reason == \"compiler-message\" and .message.level == \"error\") | .message.code.code]\n  | ($raw | capture(\"^\\\\s+Running (?:unittests )?(?\u003csource\u003e\\\\S+) \\\\(.*[\\\\\\\\/](?\u003ccrate\u003e[^\\\\\\\\/]+)-[0-9a-f]+(?:\\\\.exe)?\\\\)$\"\n    + \"|^\\\\s+Doc-tests (?\u003cdoc\u003e\\\\S+)$|^test (?\u003cname\u003e.+?) \\\\.\\\\.\\\\. (?\u003cresult\u003eok|FAILED|ignored)\"\n    + \"|^---- (?\u003csection\u003e.+) stdout ----$|^thread '.*' (?\u003cpanicked\u003epanicked) at |^(?\u003csummary\u003etest result: )\"\n    + \"|^error: could not (?\u003cunbuilt\u003ecompile) \") // {}) as $line\n  | if .panicked and ($raw | startswith(\"assertion\")) then .asserted += [\"\\(.suite)::\\(.section)\"] else . end\n  | .panicked = ($line.panicked != null)\n  | if $line.source then .suite = \"\\($line.crate)/\\($line.source | gsub(\"\\\\\\\\\"; \"/\"))\" | .binaries += 1\n    elif $line.doc then .suite = \"\\($line.doc)/doc-tests\" | .binaries += 1\n    elif $line.name then .tests += [{id: \"\\(.suite)::\\($line.name)\", outcome: {ok: \"passed\", FAILED: \"failed\", ignored: \"skipped\"}[$line.result]}]\n    elif $line.section then .section = $line.section\n    elif $line.summary then .results += 1\n    elif $line.unbuilt then .build = \"failed\"\n    else . end)\n| .asserted as $asserted\n| {tests: [.tests[] | if .outcome == \"failed\" then .phase = \"call\" | .kind = (if IN(.id; $asserted[]) then \"assertion\" else \"error\" end) else . end],\n  flaky: [], complete: (.binaries \u003e 0 and .results == .binaries), build}\n  + if .build == \"passed\" then {}\n    elif .errors != [] and all(.errors[]; IN(\"E0405\", \"E0412\", \"E0422\", \"E0425\", \"E0432\", \"E0433\", \"E0599\")) then {build_cause: \"unresolved\"}\n    else {build_cause: \"other\"} end\n",
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": [
+          "${CARGO_TARGET_DIR:-target}",
+          "${CARGO_BUILD_BUILD_DIR+${CARGO_BUILD_BUILD_DIR%%\\{*}}"
+        ],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "test-rust-heavy",
+      "name": "Heavy tests",
+      "runner": "ubuntu-24.04",
+      "timeout": 120,
+      "capabilities": ["jq", "python", "rust", "uv"],
+      "path": ".",
+      "env": {
+        "CARGO_INCREMENTAL": "0",
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/test-rust-heavy.json",
+        "KEROACK_TEST_MODES": "light heavy host",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "SCCACHE_BASEDIRS": "<root>",
+        "TZ": "UTC"
+      },
+      "mode": "heavy",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-rust-heavy --env KEROACK_LANE=test-rust-heavy",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "mapfile -d '' -t selected \u003c \u003c(set -- {selected}; if (( $# )); then cargo metadata --format-version 1 --no-deps --offline | jq -j --arg root \"$(pwd -P)/\" '[.packages[] | .name as $package | .targets[] | select(.kind == [\"test\"]) | {key: .src_path, value: [$package, .name]}] | from_entries as $tests | [$ARGS.positional[] | $tests[$root + .]] | if all(. != null) then group_by(.[0])[] | \"-p\\u0000\\(.[0][0])\\u0000\" + (map(\"--test\\u0000\\(.[1])\\u0000\") | add) + \"\\u0000\" else \"--workspace\\u0000\" end' --args \"$@\"; else printf -- '--workspace\\0'; fi); wait $!; spelled=\"${selected[*]}\"; (( ${#spelled} + 3 * ${#selected[@]} \u003c= 24576 )) || { mapfile -d '' -t selected \u003c \u003c(set -- ; if (( $# )); then cargo metadata --format-version 1 --no-deps --offline | jq -j --arg root \"$(pwd -P)/\" '[.packages[] | .name as $package | .targets[] | select(.kind == [\"test\"]) | {key: .src_path, value: [$package, .name]}] | from_entries as $tests | [$ARGS.positional[] | $tests[$root + .]] | if all(. != null) then group_by(.[0])[] | \"-p\\u0000\\(.[0][0])\\u0000\" + (map(\"--test\\u0000\\(.[1])\\u0000\") | add) + \"\\u0000\" else \"--workspace\\u0000\" end' --args \"$@\"; else printf -- '--workspace\\0'; fi); wait $!; }; group=() ran=0; for argument in \"${selected[@]}\" ''; do if [[ -n $argument ]]; then group+=(\"$argument\"); elif (( ${#group[@]} || ! ran )); then cargo test --locked --message-format=json \"${group[@]}\" -- --ignored --skip contract_ --skip host_ --skip e2e_ --skip billable --skip quarantine_ 2\u003e\u00261 | tee -a \"$KEROACK_REPORT.raw\" | jq -Rrj '(fromjson? | objects | .message.rendered // \"\") // \"\\(.)\\n\"'; group=() ran=1; fi; done"
+      ],
+      "report": "reduce inputs as $raw ({suite: \"\", tests: [], binaries: 0, results: 0, build: \"passed\", asserted: [], section: null, panicked: false, errors: []};\n  .errors += [$raw | fromjson? | objects | select(.reason == \"compiler-message\" and .message.level == \"error\") | .message.code.code]\n  | ($raw | capture(\"^\\\\s+Running (?:unittests )?(?\u003csource\u003e\\\\S+) \\\\(.*[\\\\\\\\/](?\u003ccrate\u003e[^\\\\\\\\/]+)-[0-9a-f]+(?:\\\\.exe)?\\\\)$\"\n    + \"|^\\\\s+Doc-tests (?\u003cdoc\u003e\\\\S+)$|^test (?\u003cname\u003e.+?) \\\\.\\\\.\\\\. (?\u003cresult\u003eok|FAILED|ignored)\"\n    + \"|^---- (?\u003csection\u003e.+) stdout ----$|^thread '.*' (?\u003cpanicked\u003epanicked) at |^(?\u003csummary\u003etest result: )\"\n    + \"|^error: could not (?\u003cunbuilt\u003ecompile) \") // {}) as $line\n  | if .panicked and ($raw | startswith(\"assertion\")) then .asserted += [\"\\(.suite)::\\(.section)\"] else . end\n  | .panicked = ($line.panicked != null)\n  | if $line.source then .suite = \"\\($line.crate)/\\($line.source | gsub(\"\\\\\\\\\"; \"/\"))\" | .binaries += 1\n    elif $line.doc then .suite = \"\\($line.doc)/doc-tests\" | .binaries += 1\n    elif $line.name then .tests += [{id: \"\\(.suite)::\\($line.name)\", outcome: {ok: \"passed\", FAILED: \"failed\", ignored: \"skipped\"}[$line.result]}]\n    elif $line.section then .section = $line.section\n    elif $line.summary then .results += 1\n    elif $line.unbuilt then .build = \"failed\"\n    else . end)\n| .asserted as $asserted\n| {tests: [.tests[] | if .outcome == \"failed\" then .phase = \"call\" | .kind = (if IN(.id; $asserted[]) then \"assertion\" else \"error\" end) else . end],\n  flaky: [], complete: (.binaries \u003e 0 and .results == .binaries), build}\n  + if .build == \"passed\" then {}\n    elif .errors != [] and all(.errors[]; IN(\"E0405\", \"E0412\", \"E0422\", \"E0425\", \"E0432\", \"E0433\", \"E0599\")) then {build_cause: \"unresolved\"}\n    else {build_cause: \"other\"} end\n",
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "test-rust-host",
+      "name": "Host tests",
+      "runner": "keroack-host",
+      "timeout": 120,
+      "capabilities": ["jq", "python", "rust", "uv"],
+      "path": ".",
+      "env": {
+        "CARGO_INCREMENTAL": "0",
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/test-rust-host.json",
+        "KEROACK_TEST_MODES": "light heavy host",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "SCCACHE_BASEDIRS": "<root>",
+        "TZ": "UTC"
+      },
+      "mode": "host",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane --matrix id:test-rust-host --env KEROACK_LANE=test-rust-host",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "mapfile -d '' -t selected \u003c \u003c(set -- {selected}; if (( $# )); then cargo metadata --format-version 1 --no-deps --offline | jq -j --arg root \"$(pwd -P)/\" '[.packages[] | .name as $package | .targets[] | select(.kind == [\"test\"]) | {key: .src_path, value: [$package, .name]}] | from_entries as $tests | [$ARGS.positional[] | $tests[$root + .]] | if all(. != null) then group_by(.[0])[] | \"-p\\u0000\\(.[0][0])\\u0000\" + (map(\"--test\\u0000\\(.[1])\\u0000\") | add) + \"\\u0000\" else \"--workspace\\u0000\" end' --args \"$@\"; else printf -- '--workspace\\0'; fi); wait $!; spelled=\"${selected[*]}\"; (( ${#spelled} + 3 * ${#selected[@]} \u003c= 24576 )) || { mapfile -d '' -t selected \u003c \u003c(set -- ; if (( $# )); then cargo metadata --format-version 1 --no-deps --offline | jq -j --arg root \"$(pwd -P)/\" '[.packages[] | .name as $package | .targets[] | select(.kind == [\"test\"]) | {key: .src_path, value: [$package, .name]}] | from_entries as $tests | [$ARGS.positional[] | $tests[$root + .]] | if all(. != null) then group_by(.[0])[] | \"-p\\u0000\\(.[0][0])\\u0000\" + (map(\"--test\\u0000\\(.[1])\\u0000\") | add) + \"\\u0000\" else \"--workspace\\u0000\" end' --args \"$@\"; else printf -- '--workspace\\0'; fi); wait $!; }; group=() ran=0; for argument in \"${selected[@]}\" ''; do if [[ -n $argument ]]; then group+=(\"$argument\"); elif (( ${#group[@]} || ! ran )); then cargo test --locked --message-format=json \"${group[@]}\" -- --ignored host_ --skip e2e_ --skip billable --skip quarantine_ 2\u003e\u00261 | tee -a \"$KEROACK_REPORT.raw\" | jq -Rrj '(fromjson? | objects | .message.rendered // \"\") // \"\\(.)\\n\"'; group=() ran=1; fi; done"
+      ],
+      "report": "reduce inputs as $raw ({suite: \"\", tests: [], binaries: 0, results: 0, build: \"passed\", asserted: [], section: null, panicked: false, errors: []};\n  .errors += [$raw | fromjson? | objects | select(.reason == \"compiler-message\" and .message.level == \"error\") | .message.code.code]\n  | ($raw | capture(\"^\\\\s+Running (?:unittests )?(?\u003csource\u003e\\\\S+) \\\\(.*[\\\\\\\\/](?\u003ccrate\u003e[^\\\\\\\\/]+)-[0-9a-f]+(?:\\\\.exe)?\\\\)$\"\n    + \"|^\\\\s+Doc-tests (?\u003cdoc\u003e\\\\S+)$|^test (?\u003cname\u003e.+?) \\\\.\\\\.\\\\. (?\u003cresult\u003eok|FAILED|ignored)\"\n    + \"|^---- (?\u003csection\u003e.+) stdout ----$|^thread '.*' (?\u003cpanicked\u003epanicked) at |^(?\u003csummary\u003etest result: )\"\n    + \"|^error: could not (?\u003cunbuilt\u003ecompile) \") // {}) as $line\n  | if .panicked and ($raw | startswith(\"assertion\")) then .asserted += [\"\\(.suite)::\\(.section)\"] else . end\n  | .panicked = ($line.panicked != null)\n  | if $line.source then .suite = \"\\($line.crate)/\\($line.source | gsub(\"\\\\\\\\\"; \"/\"))\" | .binaries += 1\n    elif $line.doc then .suite = \"\\($line.doc)/doc-tests\" | .binaries += 1\n    elif $line.name then .tests += [{id: \"\\(.suite)::\\($line.name)\", outcome: {ok: \"passed\", FAILED: \"failed\", ignored: \"skipped\"}[$line.result]}]\n    elif $line.section then .section = $line.section\n    elif $line.summary then .results += 1\n    elif $line.unbuilt then .build = \"failed\"\n    else . end)\n| .asserted as $asserted\n| {tests: [.tests[] | if .outcome == \"failed\" then .phase = \"call\" | .kind = (if IN(.id; $asserted[]) then \"assertion\" else \"error\" end) else . end],\n  flaky: [], complete: (.binaries \u003e 0 and .results == .binaries), build}\n  + if .build == \"passed\" then {}\n    elif .errors != [] and all(.errors[]; IN(\"E0405\", \"E0412\", \"E0422\", \"E0425\", \"E0432\", \"E0433\", \"E0599\")) then {build_cause: \"unresolved\"}\n    else {build_cause: \"other\"} end\n",
+      "placement": "self-hosted",
+      "job": "host-lane",
+      "pin": "",
+      "scope": "root"
+    }
+  ],
+  "deferred": [],
+  "expected_lanes": 4,
+  "max_parallel": 4,
+  "test_first": {
+    "tests": ["**/tests/**/*.rs"],
+    "code": ["**/*.rs"]
+  },
+  "records_impact": false,
+  "artifact_server": true
+}

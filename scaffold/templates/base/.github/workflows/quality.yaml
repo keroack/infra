@@ -1,0 +1,206 @@
+name: Quality
+
+# Infra owns this stub (its docs/consumer-contract.md): the pinned submodule's plan names the
+# lanes and its lane action runs each. The gitlink is the only Infra pin. Job names carry
+# vars.KEROACK_RUN, which git act sets, so act keeps each run's containers apart; act ignores a
+# job's timeout-minutes, so each step it runs carries its own.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: One planned lane to run alone
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  plan:
+    name: Plan${{ vars.KEROACK_RUN }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      lanes: ${{ steps.plan.outputs.lanes }}
+      host-lanes: ${{ steps.plan.outputs.host-lanes }}
+      max-parallel: ${{ steps.plan.outputs.max-parallel }}
+    steps:
+      - &checkout
+        name: Check out repository
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+          submodules: false
+          # A run from a base reads the change since it, which a shallow checkout lacks.
+          fetch-depth: 0
+      - &infra
+        name: Check out the pinned Infra at its gitlink
+        timeout-minutes: 1
+        shell: bash
+        env:
+          INFRA_COMMIT: __INFRA_COMMIT__
+        run: |
+          set -euo pipefail
+          unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT "${!GIT_CONFIG_KEY_@}" "${!GIT_CONFIG_VALUE_@}"
+          infra=third_party/keroack/infra
+          refuse() { printf 'error: %s\n' "$*" >&2; exit 1; }
+          git_ro() { git --no-replace-objects --no-optional-locks "$@"; }
+
+          recorded="$(git_ro ls-files --stage -- "$infra")" ||
+            refuse "$infra requires a recorded stage-zero gitlink"
+          read -r _ pin _ _ <<< "$recorded"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ && "$recorded" == "160000 $pin 0"$'\t'"$infra" ]] ||
+            refuse "$infra requires a recorded stage-zero gitlink"
+          [[ "$pin" == "$INFRA_COMMIT" ]] || refuse "the pinned Infra differs from the rendered action reference"
+
+          url=https://github.com/keroack/infra.git
+          for directory in third_party third_party/keroack "$infra"; do
+            [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] ||
+              refuse "$directory must be a physical directory"
+          done
+          [[ -f .gitmodules && ! -L .gitmodules && \
+             "$(git_ro config -f .gitmodules --get-all submodule.keroack/infra.path)" == "$infra" && \
+             "$(git_ro config -f .gitmodules --get-all submodule.keroack/infra.url)" == "$url" ]] ||
+            refuse ".gitmodules does not register the canonical Infra submodule"
+          expected_store="$(git_ro rev-parse --path-format=absolute --git-path modules/keroack/infra)" ||
+            refuse "unable to read the Infra submodule store"
+
+          check_checkout() {
+            local top actual_store head changes
+            [[ -f "$infra/.git" && ! -L "$infra/.git" ]] ||
+              refuse "$infra must use the registered keroack/infra submodule Git directory"
+            top="$(git_ro -C "$infra" rev-parse --show-toplevel)" || refuse "$infra must be its own repository"
+            [[ "$top" -ef "$infra" ]] || refuse "$infra must be its own repository"
+            actual_store="$(git_ro -C "$infra" rev-parse --absolute-git-dir)" ||
+              refuse "unable to read the Infra Git directory"
+            [[ "$actual_store" -ef "$expected_store" ]] ||
+              refuse "$infra must use the registered keroack/infra submodule Git directory"
+            head="$(git_ro -C "$infra" rev-parse --verify HEAD)" || refuse "unable to read the Infra commit"
+            [[ "$head" == "$pin" ]] || refuse "the pinned Infra differs from its gitlink"
+            changes="$(git_ro -C "$infra" status --porcelain=v1 --untracked-files=all --ignore-submodules=none)" ||
+              refuse "unable to inspect the pinned Infra"
+            [[ -z "$changes" ]] ||
+              refuse "the pinned Infra holds changes its commit does not: run it from its commit"
+          }
+
+          if [[ -e "$infra/.git" || -L "$infra/.git" ]]; then
+            check_checkout
+          else
+            [[ "${ACT:-}" != true ]] ||
+              refuse "the pinned Infra is not initialized; run git submodule update --init before act"
+            [[ ! -e "$infra" || -z "$(find "$infra" -mindepth 1 -maxdepth 1 -print -quit)" ]] ||
+              refuse "$infra is not an empty uninitialized submodule"
+            git_cfg=(
+              GIT_CONFIG_KEY_0=submodule.keroack/infra.url GIT_CONFIG_VALUE_0="$url"
+              GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1=
+              GIT_CONFIG_KEY_2=http.followRedirects GIT_CONFIG_VALUE_2=false
+            )
+            [[ "$(export GIT_CONFIG_COUNT=3 "${git_cfg[@]}"; git_ro ls-remote --get-url "$url")" == "$url" ]] ||
+              refuse "unexpected effective acquisition URL for keroack/infra"
+            rc=0
+            cfg_url="$(git_ro config --get-all submodule.keroack/infra.url)" || rc=$?
+            [[ $rc -eq 1 || ( $rc -eq 0 && "$cfg_url" == "$url" ) ]] ||
+              refuse "unexpected configured URL for keroack/infra"
+            if [[ -e "$expected_store" || -L "$expected_store" ]]; then
+              [[ -d "$expected_store" && ! -L "$expected_store" && \
+                 "$(git_ro --git-dir="$expected_store" config --get-all remote.origin.url)" == "$url" && \
+                 "$(git_ro --git-dir="$expected_store" remote get-url origin)" == "$url" ]] ||
+                refuse "unexpected retained Infra store remote"
+            fi
+            (
+              export GIT_CONFIG_COUNT=3 "${git_cfg[@]}"
+              GIT_TERMINAL_PROMPT=0 \
+                git submodule update --init --depth 1 --checkout -- "$infra"
+            ) || refuse "cannot check out the pinned public Infra at $pin"
+            check_checkout
+          fi
+      - name: Plan the lanes
+        id: plan
+        timeout-minutes: 5
+        env:
+          KEROACK_LANE: ${{ inputs.lane || env.KEROACK_LANE }}
+        uses: keroack/infra/.github/actions/plan@__INFRA_COMMIT__
+
+  # A run's trigger may select no lane.
+  lane:
+    name: ${{ matrix.name }}${{ vars.KEROACK_RUN }}
+    needs: plan
+    if: needs.plan.outputs.lanes != '[]'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      # act's job limit does not reach matrix children.
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.lanes) }}
+    steps:
+      - *checkout
+      - *infra
+      - name: Run the lane
+        timeout-minutes: ${{ matrix.timeout }}
+        uses: keroack/infra/.github/actions/lane@__INFRA_COMMIT__
+        with:
+          entry: ${{ toJSON(matrix) }}
+
+  # act resolves a job's runs-on once for all its matrix children (act v0.2.89), so the lanes
+  # placed on this host run in a job of their own.
+  host-lane:
+    name: ${{ matrix.name }}${{ vars.KEROACK_RUN }}
+    needs: plan
+    if: needs.plan.outputs.host-lanes != '[]'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      # act's job limit does not reach matrix children.
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max-parallel) }}
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.host-lanes) }}
+    steps:
+      - *checkout
+      # act gives a self-hosted job an empty workspace of its own, where it skips the checkout
+      # it binds: the job runs in the checkout its configuration names, which a job container
+      # already has.
+      - name: Use the checkout as the workspace
+        if: vars.ACT == 'true'
+        timeout-minutes: 1
+        shell: bash
+        run: >-
+          [[ "$GITHUB_WORKSPACE" -ef "$KEROACK_CHECKOUT" ]] ||
+          { rmdir "$GITHUB_WORKSPACE" && ln -s "$KEROACK_CHECKOUT" "$GITHUB_WORKSPACE"; }
+      - name: Run the lane
+        timeout-minutes: ${{ matrix.timeout }}
+        uses: keroack/infra/.github/actions/lane@__INFRA_COMMIT__
+        with:
+          entry: ${{ toJSON(matrix) }}
+
+  # The one stable status for branch protection; `--job quality` runs every job.
+  quality:
+    name: Project checks${{ vars.KEROACK_RUN }}
+    needs: [plan, lane, host-lane]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every planned lane
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PLAN: ${{ needs.plan.result }}
+          LANES: ${{ needs.lane.result }}
+          PLANNED_EMPTY: ${{ needs.plan.outputs.lanes == '[]' }}
+          HOSTS: ${{ needs.host-lane.result }}
+          HOSTED_EMPTY: ${{ needs.plan.outputs.host-lanes == '[]' }}
+        run: |
+          [[ "$PLAN" == success ]]
+          [[ "$LANES" == success || "$LANES" == skipped && "$PLANNED_EMPTY" == true ]]
+          [[ "$HOSTS" == success || "$HOSTS" == skipped && "$HOSTED_EMPTY" == true ]]

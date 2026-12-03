@@ -1,0 +1,35 @@
+# The flutter layer: hooks a project of this toolchain adds to the base.
+repos:
+  - repo: local
+    hooks:
+      - id: flutter-pub-get
+        name: flutter pub get --enforce-lockfile
+        entry: bash {infra}/tools/cmd/project/run-sdk.sh flutter pub get --enforce-lockfile
+        language: system
+        files: ^pubspec\.(yaml|lock)$
+        pass_filenames: false
+        require_serial: true
+      - id: flutter-gen-l10n
+        name: flutter gen-l10n
+        entry: bash {infra}/tools/cmd/project/run-sdk.sh flutter gen-l10n
+        language: system
+        files: ^(analysis_options\.yaml|l10n\.yaml|pubspec\.(yaml|lock)|lib/l10n/.*\.arb|.*\.dart)$
+        pass_filenames: false
+        require_serial: true
+      - id: dart-format
+        name: dart format
+        entry: >-
+          bash {infra}/tools/cmd/project/run-sdk.sh dart format --output=none --set-exit-if-changed
+        language: system
+        files: \.dart$
+        types: [file]
+        exclude: (^|/)third_party/
+        pass_filenames: true
+        require_serial: true
+      - id: flutter-analyze
+        name: flutter analyze
+        entry: bash {infra}/tools/cmd/project/run-sdk.sh flutter analyze --no-pub
+        language: system
+        files: ^(analysis_options\.yaml|l10n\.yaml|pubspec\.(yaml|lock)|lib/l10n/.*\.arb|.*\.dart)$
+        pass_filenames: false
+        require_serial: true

@@ -1,0 +1,16 @@
+[project]
+name = "cluster"
+# A virtual project builds nothing; 0.0.0 fills the version uv requires and copies no version.txt.
+version = "0.0.0"
+description = "Cluster tooling workspace"
+license-files = ["LICENSE"]
+authors = [{ name = "Sébastien Kéroack", email = "code@sebastienkeroack.com" }]
+requires-python = ">=3.14"
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.6.2",
+]
+
+[tool.uv]
+package = false

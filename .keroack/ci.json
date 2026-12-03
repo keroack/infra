@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "bake_file": "docker-bake.json",
+  "checks": {
+    "ci": {
+      "paths": ["."]
+    }
+  }
+}

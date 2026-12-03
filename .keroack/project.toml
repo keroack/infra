@@ -1,0 +1,35 @@
+[project]
+schema = 1
+id = "keroack-infra"
+name = "infra"
+modes = ["contract", "heavy", "quarantine"]
+# Infra's witnesses resolve its Dart and Flutter starters' locked packages offline: warm resolves
+# copies of the starters' pubspec files, each from inside its copy, since Flutter's tool writes
+# into its working directory, and doctor resolves them again offline.
+# Each row keeps to one line: Git reads this file as configuration too (.agents/hooks/run.sh).
+warm = ['''d="$(mktemp -d)"; trap 'rm -rf -- "$d"' EXIT; for starter in dart-tui flutter-app; do mkdir "$d/$starter"; cp "scaffold/templates/starter/$starter/pubspec.yaml" "scaffold/templates/starter/$starter/pubspec.lock" "$d/$starter/"; done && (cd "$d/dart-tui" && dart pub get --enforce-lockfile) && (cd "$d/flutter-app" && flutter pub get --enforce-lockfile)''']
+doctor = [{ what = "the packages Infra's Dart and Flutter starters lock", run = '''d="$(mktemp -d)"; trap 'rm -rf -- "$d"' EXIT; for starter in dart-tui flutter-app; do mkdir "$d/$starter"; cp "scaffold/templates/starter/$starter/pubspec.yaml" "scaffold/templates/starter/$starter/pubspec.lock" "$d/$starter/"; done && (cd "$d/dart-tui" && dart pub get --enforce-lockfile --offline) && (cd "$d/flutter-app" && flutter pub get --enforce-lockfile --offline)''' }]
+
+# Flutter for the post-sync hook in every lane of the project; its witnesses' tools where they run.
+[project.tools]
+sync = "flutter"
+contract = "act direnv go golangci-lint jq kubectl rust yq"
+heavy = "act direnv gitleaks go golangci-lint jq kubectl node pwsh rust yq"
+heavy-linux = "strace"
+quarantine = "act direnv go golangci-lint jq kubectl rust yq"
+
+[hooks]
+post-sync = "flutter --version"
+
+[components.engine]
+path = "go.mod"
+modes = ["contract", "heavy", "host"]
+
+[components.engine.tools]
+light = "act direnv flutter jq kubectl rust uv yq"
+contract = "act direnv flutter jq kubectl python rust uv yq"
+heavy = "act direnv flutter jq kubectl node python rust uv yq"
+host = "act direnv flutter jq kubectl python rust uv yq"
+
+[components.repository]
+path = ".gitleaks.toml"

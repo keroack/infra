@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Generate Test Mocks
+  short_description: Generate test mocks with mockito and build_runner
+  default_prompt: Use $dart-generate-test-mocks to generate test mocks using package:mockito
+    and build_runner.
+policy:
+  allow_implicit_invocation: true

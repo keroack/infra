@@ -1,0 +1,12 @@
+.git
+.venv
+.cache
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.claude/worktrees
+.qwen/worktrees
+.agents/worktrees/**
+**/__pycache__
+**/*.pyc
+**/*.pyo

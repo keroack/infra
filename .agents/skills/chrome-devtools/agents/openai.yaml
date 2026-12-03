@@ -1,0 +1,7 @@
+interface:
+  display_name: Chrome DevTools
+  short_description: Browser automation, inspection, and performance profiling
+  default_prompt: Use $chrome-devtools to inspect web pages, profile performance,
+    and debug via Chrome DevTools.
+policy:
+  allow_implicit_invocation: true

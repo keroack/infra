@@ -1,0 +1,7 @@
+interface:
+  display_name: Dart Add Unit Test
+  short_description: Organize and write unit tests using package:test
+  default_prompt: Use $dart-add-unit-test to write unit tests for functions and classes
+    using package:test.
+policy:
+  allow_implicit_invocation: true

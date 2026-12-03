@@ -1,0 +1,28 @@
+name: Bake checks
+description: >-
+  Run path-scoped BuildKit Bake check targets declared in .keroack/ci.json across remote mTLS,
+  remote loopback, or local Docker Buildx backends with read-only Harbor layer cache import.
+inputs:
+  targets:
+    description: Space-separated check targets to run; empty selects changed targets or all on dispatch.
+    required: false
+    default: ""
+outputs:
+  selected:
+    description: Space-separated check targets selected for this run.
+    value: ${{ steps.bake.outputs.selected }}
+  skipped:
+    description: Whether zero check targets matched the change and Bake was skipped.
+    value: ${{ steps.bake.outputs.skipped }}
+runs:
+  using: composite
+  steps:
+    - name: Run declared Bake checks
+      id: bake
+      shell: bash
+      env:
+        ACTION_REF: ${{ github.action_ref }}
+        TARGETS: ${{ inputs.targets }}
+        GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GITHUB_BEFORE_SHA: ${{ github.event.before }}
+      run: bash "$GITHUB_ACTION_PATH/bake.sh"

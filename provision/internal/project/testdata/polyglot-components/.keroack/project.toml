@@ -1,0 +1,21 @@
+[project]
+schema = 1
+id = "demo-polyglot"
+name = "demo-polyglot"
+
+[components.core]
+path = "services/core"
+modes = ["heavy"]
+
+[components.automation]
+path = "services/automation/pyproject.toml"
+
+[components.fixtures]
+path = "integration/fixtures"
+
+[components.gui]
+path = "clients/gui/pubspec.yaml"
+modes = ["heavy"]
+
+[components.tui]
+path = "clients/tui"

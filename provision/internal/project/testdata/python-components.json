@@ -1,0 +1,636 @@
+{
+  "schema": 11,
+  "preview": true,
+  "name": "demo-components",
+  "execution": "hosted",
+  "host": "linux",
+  "stubs": [
+    ".envrc",
+    "setup.sh",
+    "setup.ps1",
+    ".github/workflows/quality.yaml",
+    "AGENTS.md"
+  ],
+  "shared": [
+    ".pre-commit-config.yaml",
+    ".editorconfig",
+    ".gitattributes",
+    ".prettierrc.json",
+    ".worktreeinclude",
+    ".claude/settings.json",
+    ".grok/config.toml",
+    ".qwen/settings.json",
+    ".vscode/extensions.json",
+    ".vscode/settings_recommended.json",
+    ".agents/hooks/run.sh",
+    ".agents/hooks.json",
+    ".codex/hooks.json",
+    "opencode.json"
+  ],
+  "templates": {},
+  "commands": {
+    "fix": "uv run --locked pre-commit run --all-files",
+    "test": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh project test --root . --",
+    "ci": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml",
+    "jobs": {
+      "host-lane": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane",
+      "lane": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane"
+    }
+  },
+  "requires": ["pyproject.toml", "uv.lock", ".pre-commit-config.yaml"],
+  "platforms": [],
+  "development": {
+    "capabilities": [
+      "bash",
+      "dart",
+      "direnv",
+      "gh",
+      "git",
+      "jq",
+      "node",
+      "pwsh",
+      "python",
+      "ripgrep",
+      "uv"
+    ],
+    "notes": []
+  },
+  "sync": ["uv sync --locked"],
+  "warm": [
+    {
+      "path": ".",
+      "run": "uv run --locked pre-commit install-hooks"
+    }
+  ],
+  "doctor": [
+    {
+      "path": ".",
+      "what": "the packages uv.lock names",
+      "run": "out=$(uv sync --locked --offline --dry-run --no-install-project --no-install-workspace --no-install-local 2\u003e\u00261) \u0026\u0026 ! grep -q '^Would download' \u003c\u003c\u003c \"$out\""
+    }
+  ],
+  "lanes": [
+    {
+      "id": "quality-python",
+      "name": "Python",
+      "runner": "ubuntu-24.04",
+      "timeout": 40,
+      "capabilities": ["python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/quality-python.json",
+        "KEROACK_TEST_MODES": "light contract heavy host billable",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-python --env KEROACK_LANE=quality-python",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --offline --no-sync pytest -p no:cacheprovider {selected} || [ $? -eq 5 ]"
+      ],
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'uv run --offline --no-sync pytest -p no:cacheprovider --collect-only -qq \u003e\u00262 || [ $? -eq 5 ]') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a test of a mode it does not declare' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "quality",
+      "name": "Quality",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["bash", "git", "jq", "node", "pwsh", "python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality --env KEROACK_LANE=quality",
+      "commands": [
+        "uv sync --locked",
+        "uv run --locked pre-commit run {hooks} --show-diff-on-failure"
+      ],
+      "tests": [],
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "quality-client",
+      "name": "Dart tests (client)",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["dart", "jq"],
+      "component": "client",
+      "path": "packages/client",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../../.cache/lanes/quality-client.json",
+        "KEROACK_TEST_MODES": "light contract host billable",
+        "KEROACK_TEST_SCOPE": "client",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["dart pub get --enforce-lockfile"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-client --env KEROACK_LANE=quality-client",
+      "commands": ["dart pub get --enforce-lockfile", "dart analyze"],
+      "tests": ["dart test --file-reporter \"json:$KEROACK_REPORT.raw\""],
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'status=0\ndart test --run-skipped --tags \"(heavy \u0026\u0026 !(host || e2e || billable || quarantine)) || (e2e \u0026\u0026 !(billable || quarantine)) || (quarantine$([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo '\\'' \u0026\u0026 !(billable)'\\''))\" --concurrency 4 \u003e\u00262 || status=$?\ncase $status in 79) ;; 0|1) printf '\\''%s\\n'\\'' \"(heavy \u0026\u0026 !(host || e2e || billable || quarantine)) || (e2e \u0026\u0026 !(billable || quarantine)) || (quarantine$([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo '\\'' \u0026\u0026 !(billable)'\\''))\" ;; *) exit \"$status\" ;; esac\n') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s: %s: add that mode to its modes\n' 'client holds tests of a mode it does not declare, one of heavy, e2e, quarantine' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "report": "def slashed: gsub(\"\\\\\\\\\"; \"/\") | sub(\"^(?\u003cdrive\u003e[A-Za-z]):/\"; \"/\\(.drive | ascii_downcase)/\");\n($checkout | slashed) as $checkout\n| reduce (inputs | fromjson? | objects) as $event ({suites: {}, names: {}, failed: {}, kinds: {}, tests: [], flaky: [],\n    runs: 0, done: 0, build: \"passed\", errors: []};\n  ($event.suite.id // $event.test.id // $event.testID | tostring) as $key\n  | if $event.type == \"start\" then .failed = {} | .runs += 1\n    elif $event.type == \"done\" then .done += 1\n    elif $event.type == \"suite\" then .suites[$key] = {path: ($event.suite.path | slashed | ltrimstr($checkout)),\n      variant: ($event.suite.platform // \"vm\" | if . == \"vm\" then \"\" else \"@\\(.)\" end)}\n    elif $event.type == \"testStart\" then .suites[$event.test.suiteID | tostring] as $suite\n      | .names[$key] = \"\\($suite.path)::\\($event.test.name | gsub(\"(?\u003cc\u003e[\\\\\\\\@])\"; \"\\\\\\(.c)\"))\\($suite.variant)\"\n    elif $event.type == \"error\" then .failed[$key] = true\n      | .kinds[.names[$key] // \"\"] = (if $event.isFailure then \"assertion\" else .kinds[.names[$key] // \"\"] // \"error\" end)\n    elif $event.type == \"testDone\" and ($event.hidden | not) then\n      .tests += [{id: .names[$key], outcome: (if $event.skipped then \"skipped\"\n        elif $event.result == \"success\" then \"passed\" else \"failed\" end)}]\n      | if $event.result == \"success\" and .failed[$key] then .flaky += [.names[$key]] else . end\n      | if $event.result != \"success\" and (.names[$key] | test(\"::loading \")) then .build = \"failed\" else . end\n    elif $event.diagnostics then .errors += [$event.diagnostics[] | select(.severity == \"ERROR\") | .code]\n    else . end)\n| .kinds as $kinds\n| {tests: [.tests[] | if .outcome == \"failed\" then .phase = \"call\" | .kind = ($kinds[.id] // \"error\") else . end],\n  flaky, complete: (.runs \u003e 0 and .done == .runs), build}\n  + if .build == \"passed\" then {}\n    elif .errors != [] and all(.errors[]; IN(\"undefined_identifier\", \"undefined_function\", \"undefined_class\", \"undefined_method\",\n      \"undefined_getter\", \"undefined_setter\", \"undefined_prefixed_name\", \"uri_does_not_exist\")) then {build_cause: \"unresolved\"}\n    else {build_cause: \"other\"} end\n",
+      "no_tests_exit": 79,
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": [
+          "$(cache=\"$(dirname \"$(command -v dart)\")/cache\"; [[ ! -d $cache ]] || printf %s \"$cache\")",
+          ".dart_tool",
+          "$HOME/.dart-tool"
+        ],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "client"
+    },
+    {
+      "id": "quality-contracts",
+      "name": "Python tests (contracts)",
+      "runner": "ubuntu-24.04",
+      "timeout": 30,
+      "capabilities": ["python", "uv"],
+      "component": "contracts",
+      "path": "contracts",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../.cache/lanes/quality-contracts.json",
+        "KEROACK_TEST_MODES": "light contract heavy host",
+        "KEROACK_TEST_SCOPE": "contracts",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-contracts --env KEROACK_LANE=quality-contracts",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --offline --no-sync pytest -p no:cacheprovider {selected} || [ $? -eq 5 ]"
+      ],
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'uv run --offline --no-sync pytest -p no:cacheprovider --collect-only -qq \u003e\u00262 || [ $? -eq 5 ]') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'contracts holds a test of a mode it does not declare' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "contracts"
+    },
+    {
+      "id": "quality-tooling",
+      "name": "Node tests (tooling)",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["jq", "node"],
+      "component": "tooling",
+      "path": "tooling",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../.cache/lanes/quality-tooling.json",
+        "KEROACK_TEST_MODES": "light host",
+        "KEROACK_TEST_SCOPE": "tooling",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "light",
+      "sync": ["npm ci --no-audit --no-fund"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-tooling --env KEROACK_LANE=quality-tooling",
+      "commands": ["npm ci --no-audit --no-fund"],
+      "tests": [
+        "node --test --test-skip-pattern '^(?:contract|heavy|host|native|e2e|billable|quarantine):' --test-isolation=process --test-reporter=spec --test-reporter-destination=stdout --test-reporter='data:text/javascript,export default async function* (source) {\n  for await (const {type, data: {entryFile, file, nesting, name, details, skip, todo, expectFailure}} of source) {\n    if (![\"test:start\", \"test:pass\", \"test:fail\", \"test:interrupted\", \"test:summary\"].includes(type)) continue;\n    const error = details?.error;\n    yield JSON.stringify({type, entryFile, file, nesting, name, testType: details?.type, skip, todo, expectFailure,\n      failureType: error?.failureType, assertion: (error?.cause?.code ?? error?.code) === \"ERR_ASSERTION\"}) + \"\\n\";\n  }\n}' --test-reporter-destination=\"$KEROACK_REPORT.raw\""
+      ],
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'node --test --test-name-pattern '\\''^contract:'\\'' --test-reporter=tap | tee /dev/stderr | { grep -E '\\''^ *(not )?ok [0-9]+ - contract:'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'tooling holds a contract test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'node --test --test-name-pattern '\\''^heavy:'\\'' --test-reporter=tap | tee /dev/stderr | { grep -E '\\''^ *(not )?ok [0-9]+ - heavy:'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'tooling holds a heavy test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'node --test --test-name-pattern '\\''^native:'\\'' --test-reporter=tap | tee /dev/stderr | { grep -E '\\''^ *(not )?ok [0-9]+ - native:'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'tooling holds a native test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'node --test --test-name-pattern '\\''^e2e:'\\'' --test-reporter=tap | tee /dev/stderr | { grep -E '\\''^ *(not )?ok [0-9]+ - e2e:'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'tooling holds a e2e test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'node --test --test-name-pattern '\\''^billable:'\\'' --test-reporter=tap | tee /dev/stderr | { grep -E '\\''^ *(not )?ok [0-9]+ - billable:'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'tooling holds a billable test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'node --test --test-name-pattern '\\''^quarantine:'\\'' $([[ ${KEROACK_BILLABLE_TESTS:-} == 1 ]] || echo --test-skip-pattern ^quarantine:.billable:) --test-reporter=tap | tee /dev/stderr | { grep -E '\\''^ *(not )?ok [0-9]+ - quarantine:'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'tooling holds a quarantine test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "report": "def escaped: gsub(\"(?\u003cc\u003e[\\\\\\\\\u003e])\"; \"\\\\\\(.c)\");\nreduce (inputs | fromjson?) as $event ({parents: [], tests: [], flaky: [], complete: false, build: \"passed\"};\n  if $event.type == \"test:interrupted\" then .interrupted = true\n  elif $event.type == \"test:summary\" and $event.file == null and $event.entryFile == null then .complete = true\n  elif $event.entryFile == null then\n    if $event.type == \"test:fail\" then .build = \"failed\" | .build_cause = \"other\" else . end\n  elif $event.type == \"test:start\" then .parents = .parents[:$event.nesting] + [$event.name | escaped]\n  elif ($event.type | IN(\"test:pass\", \"test:fail\")) and $event.testType == \"test\" and $event.failureType != \"subtestsFailed\" then\n    .tests += [{id: (.parents[:$event.nesting] + [$event.name | escaped] | join(\" \u003e \"))} +\n      (if $event.skip != null or $event.todo != null then {outcome: \"skipped\"}\n       elif $event.type == \"test:pass\" then {outcome: \"passed\"}\n       else {outcome: \"failed\", phase: \"call\", kind: (if $event.assertion then \"assertion\" else \"error\" end)} end)]\n  else . end)\n| .complete = (.complete and (.interrupted | not)) | del(.parents, .interrupted)\n",
+      "confine": {
+        "offline": true,
+        "read_only": true
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "tooling"
+    },
+    {
+      "id": "test-python-contract",
+      "name": "Contract tests",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/test-python-contract.json",
+        "KEROACK_TEST_MODES": "light contract heavy host billable",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "contract",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-python-contract --env KEROACK_LANE=test-python-contract",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not e2e and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "test-client-contract",
+      "name": "Contract tests (client)",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["dart", "jq"],
+      "component": "client",
+      "path": "packages/client",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../../.cache/lanes/test-client-contract.json",
+        "KEROACK_TEST_MODES": "light contract host billable",
+        "KEROACK_TEST_SCOPE": "client",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "contract",
+      "sync": ["dart pub get --enforce-lockfile"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-client-contract --env KEROACK_LANE=test-client-contract",
+      "commands": ["dart pub get --enforce-lockfile"],
+      "tests": [
+        "dart test --run-skipped --tags \"contract \u0026\u0026 !(heavy || host || e2e || billable || quarantine)\" --concurrency 4 --file-reporter \"json:$KEROACK_REPORT.raw\""
+      ],
+      "report": "def slashed: gsub(\"\\\\\\\\\"; \"/\") | sub(\"^(?\u003cdrive\u003e[A-Za-z]):/\"; \"/\\(.drive | ascii_downcase)/\");\n($checkout | slashed) as $checkout\n| reduce (inputs | fromjson? | objects) as $event ({suites: {}, names: {}, failed: {}, kinds: {}, tests: [], flaky: [],\n    runs: 0, done: 0, build: \"passed\", errors: []};\n  ($event.suite.id // $event.test.id // $event.testID | tostring) as $key\n  | if $event.type == \"start\" then .failed = {} | .runs += 1\n    elif $event.type == \"done\" then .done += 1\n    elif $event.type == \"suite\" then .suites[$key] = {path: ($event.suite.path | slashed | ltrimstr($checkout)),\n      variant: ($event.suite.platform // \"vm\" | if . == \"vm\" then \"\" else \"@\\(.)\" end)}\n    elif $event.type == \"testStart\" then .suites[$event.test.suiteID | tostring] as $suite\n      | .names[$key] = \"\\($suite.path)::\\($event.test.name | gsub(\"(?\u003cc\u003e[\\\\\\\\@])\"; \"\\\\\\(.c)\"))\\($suite.variant)\"\n    elif $event.type == \"error\" then .failed[$key] = true\n      | .kinds[.names[$key] // \"\"] = (if $event.isFailure then \"assertion\" else .kinds[.names[$key] // \"\"] // \"error\" end)\n    elif $event.type == \"testDone\" and ($event.hidden | not) then\n      .tests += [{id: .names[$key], outcome: (if $event.skipped then \"skipped\"\n        elif $event.result == \"success\" then \"passed\" else \"failed\" end)}]\n      | if $event.result == \"success\" and .failed[$key] then .flaky += [.names[$key]] else . end\n      | if $event.result != \"success\" and (.names[$key] | test(\"::loading \")) then .build = \"failed\" else . end\n    elif $event.diagnostics then .errors += [$event.diagnostics[] | select(.severity == \"ERROR\") | .code]\n    else . end)\n| .kinds as $kinds\n| {tests: [.tests[] | if .outcome == \"failed\" then .phase = \"call\" | .kind = ($kinds[.id] // \"error\") else . end],\n  flaky, complete: (.runs \u003e 0 and .done == .runs), build}\n  + if .build == \"passed\" then {}\n    elif .errors != [] and all(.errors[]; IN(\"undefined_identifier\", \"undefined_function\", \"undefined_class\", \"undefined_method\",\n      \"undefined_getter\", \"undefined_setter\", \"undefined_prefixed_name\", \"uri_does_not_exist\")) then {build_cause: \"unresolved\"}\n    else {build_cause: \"other\"} end\n",
+      "no_tests_exit": 79,
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": [
+          "$(cache=\"$(dirname \"$(command -v dart)\")/cache\"; [[ ! -d $cache ]] || printf %s \"$cache\")",
+          ".dart_tool",
+          "$HOME/.dart-tool"
+        ],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "client"
+    },
+    {
+      "id": "test-contracts-contract",
+      "name": "Contract tests (contracts)",
+      "runner": "ubuntu-24.04",
+      "timeout": 20,
+      "capabilities": ["python", "uv"],
+      "component": "contracts",
+      "path": "contracts",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../.cache/lanes/test-contracts-contract.json",
+        "KEROACK_TEST_MODES": "light contract heavy host",
+        "KEROACK_TEST_SCOPE": "contracts",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "contract",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-contracts-contract --env KEROACK_LANE=test-contracts-contract",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not e2e and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "confine": {
+        "offline": true,
+        "read_only": true,
+        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
+        "temporary": ["TMPDIR"]
+      },
+      "job": "lane",
+      "pin": "",
+      "scope": "contracts"
+    },
+    {
+      "id": "test-python-heavy",
+      "name": "Heavy tests",
+      "runner": "ubuntu-24.04",
+      "timeout": 60,
+      "capabilities": ["python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/test-python-heavy.json",
+        "KEROACK_TEST_MODES": "light contract heavy host billable",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "heavy",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-python-heavy --env KEROACK_LANE=test-python-heavy",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --no-sync pytest -p no:cacheprovider --reruns 1 --durations=25 -m 'heavy and not host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "test-contracts-heavy",
+      "name": "Heavy tests (contracts)",
+      "runner": "ubuntu-24.04",
+      "timeout": 60,
+      "capabilities": ["python", "uv"],
+      "component": "contracts",
+      "path": "contracts",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../.cache/lanes/test-contracts-heavy.json",
+        "KEROACK_TEST_MODES": "light contract heavy host",
+        "KEROACK_TEST_SCOPE": "contracts",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "heavy",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-contracts-heavy --env KEROACK_LANE=test-contracts-heavy",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --no-sync pytest -p no:cacheprovider --reruns 1 --durations=25 -m 'heavy and not host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "job": "lane",
+      "pin": "",
+      "scope": "contracts"
+    },
+    {
+      "id": "test-python-host",
+      "name": "Host tests",
+      "runner": "keroack-host",
+      "timeout": 60,
+      "capabilities": ["python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/test-python-host.json",
+        "KEROACK_TEST_MODES": "light contract heavy host billable",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "host",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane --matrix id:test-python-host --env KEROACK_LANE=test-python-host",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --no-sync pytest -p no:cacheprovider --reruns 1 --durations=25 -m 'host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "placement": "self-hosted",
+      "job": "host-lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "test-client-host",
+      "name": "Host tests (client)",
+      "runner": "keroack-host",
+      "timeout": 60,
+      "capabilities": ["dart", "jq"],
+      "component": "client",
+      "path": "packages/client",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../../.cache/lanes/test-client-host.json",
+        "KEROACK_TEST_MODES": "light contract host billable",
+        "KEROACK_TEST_SCOPE": "client",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "host",
+      "sync": ["dart pub get --enforce-lockfile"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane --matrix id:test-client-host --env KEROACK_LANE=test-client-host",
+      "commands": ["dart pub get --enforce-lockfile"],
+      "tests": [
+        "dart test --run-skipped --tags \"host \u0026\u0026 !(e2e || billable || quarantine)\" --concurrency 4 --file-reporter \"json:$KEROACK_REPORT.raw\" {selected}"
+      ],
+      "report": "def slashed: gsub(\"\\\\\\\\\"; \"/\") | sub(\"^(?\u003cdrive\u003e[A-Za-z]):/\"; \"/\\(.drive | ascii_downcase)/\");\n($checkout | slashed) as $checkout\n| reduce (inputs | fromjson? | objects) as $event ({suites: {}, names: {}, failed: {}, kinds: {}, tests: [], flaky: [],\n    runs: 0, done: 0, build: \"passed\", errors: []};\n  ($event.suite.id // $event.test.id // $event.testID | tostring) as $key\n  | if $event.type == \"start\" then .failed = {} | .runs += 1\n    elif $event.type == \"done\" then .done += 1\n    elif $event.type == \"suite\" then .suites[$key] = {path: ($event.suite.path | slashed | ltrimstr($checkout)),\n      variant: ($event.suite.platform // \"vm\" | if . == \"vm\" then \"\" else \"@\\(.)\" end)}\n    elif $event.type == \"testStart\" then .suites[$event.test.suiteID | tostring] as $suite\n      | .names[$key] = \"\\($suite.path)::\\($event.test.name | gsub(\"(?\u003cc\u003e[\\\\\\\\@])\"; \"\\\\\\(.c)\"))\\($suite.variant)\"\n    elif $event.type == \"error\" then .failed[$key] = true\n      | .kinds[.names[$key] // \"\"] = (if $event.isFailure then \"assertion\" else .kinds[.names[$key] // \"\"] // \"error\" end)\n    elif $event.type == \"testDone\" and ($event.hidden | not) then\n      .tests += [{id: .names[$key], outcome: (if $event.skipped then \"skipped\"\n        elif $event.result == \"success\" then \"passed\" else \"failed\" end)}]\n      | if $event.result == \"success\" and .failed[$key] then .flaky += [.names[$key]] else . end\n      | if $event.result != \"success\" and (.names[$key] | test(\"::loading \")) then .build = \"failed\" else . end\n    elif $event.diagnostics then .errors += [$event.diagnostics[] | select(.severity == \"ERROR\") | .code]\n    else . end)\n| .kinds as $kinds\n| {tests: [.tests[] | if .outcome == \"failed\" then .phase = \"call\" | .kind = ($kinds[.id] // \"error\") else . end],\n  flaky, complete: (.runs \u003e 0 and .done == .runs), build}\n  + if .build == \"passed\" then {}\n    elif .errors != [] and all(.errors[]; IN(\"undefined_identifier\", \"undefined_function\", \"undefined_class\", \"undefined_method\",\n      \"undefined_getter\", \"undefined_setter\", \"undefined_prefixed_name\", \"uri_does_not_exist\")) then {build_cause: \"unresolved\"}\n    else {build_cause: \"other\"} end\n",
+      "no_tests_exit": 79,
+      "placement": "self-hosted",
+      "job": "host-lane",
+      "pin": "",
+      "scope": "client"
+    },
+    {
+      "id": "test-contracts-host",
+      "name": "Host tests (contracts)",
+      "runner": "keroack-host",
+      "timeout": 60,
+      "capabilities": ["python", "uv"],
+      "component": "contracts",
+      "path": "contracts",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../.cache/lanes/test-contracts-host.json",
+        "KEROACK_TEST_MODES": "light contract heavy host",
+        "KEROACK_TEST_SCOPE": "contracts",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "host",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane --matrix id:test-contracts-host --env KEROACK_LANE=test-contracts-host",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --no-sync pytest -p no:cacheprovider --reruns 1 --durations=25 -m 'host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "placement": "self-hosted",
+      "job": "host-lane",
+      "pin": "",
+      "scope": "contracts"
+    },
+    {
+      "id": "test-tooling-host",
+      "name": "Host tests (tooling)",
+      "runner": "keroack-host",
+      "timeout": 60,
+      "capabilities": ["jq", "node"],
+      "component": "tooling",
+      "path": "tooling",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../.cache/lanes/test-tooling-host.json",
+        "KEROACK_TEST_MODES": "light host",
+        "KEROACK_TEST_SCOPE": "tooling",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "host",
+      "sync": ["npm ci --no-audit --no-fund"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane --matrix id:test-tooling-host --env KEROACK_LANE=test-tooling-host",
+      "commands": ["npm ci --no-audit --no-fund"],
+      "tests": [
+        "node --test --test-name-pattern '^host:' --test-isolation=process --test-reporter=spec --test-reporter-destination=stdout --test-reporter='data:text/javascript,export default async function* (source) {\n  for await (const {type, data: {entryFile, file, nesting, name, details, skip, todo, expectFailure}} of source) {\n    if (![\"test:start\", \"test:pass\", \"test:fail\", \"test:interrupted\", \"test:summary\"].includes(type)) continue;\n    const error = details?.error;\n    yield JSON.stringify({type, entryFile, file, nesting, name, testType: details?.type, skip, todo, expectFailure,\n      failureType: error?.failureType, assertion: (error?.cause?.code ?? error?.code) === \"ERR_ASSERTION\"}) + \"\\n\";\n  }\n}' --test-reporter-destination=\"$KEROACK_REPORT.raw\" {selected}"
+      ],
+      "report": "def escaped: gsub(\"(?\u003cc\u003e[\\\\\\\\\u003e])\"; \"\\\\\\(.c)\");\nreduce (inputs | fromjson?) as $event ({parents: [], tests: [], flaky: [], complete: false, build: \"passed\"};\n  if $event.type == \"test:interrupted\" then .interrupted = true\n  elif $event.type == \"test:summary\" and $event.file == null and $event.entryFile == null then .complete = true\n  elif $event.entryFile == null then\n    if $event.type == \"test:fail\" then .build = \"failed\" | .build_cause = \"other\" else . end\n  elif $event.type == \"test:start\" then .parents = .parents[:$event.nesting] + [$event.name | escaped]\n  elif ($event.type | IN(\"test:pass\", \"test:fail\")) and $event.testType == \"test\" and $event.failureType != \"subtestsFailed\" then\n    .tests += [{id: (.parents[:$event.nesting] + [$event.name | escaped] | join(\" \u003e \"))} +\n      (if $event.skip != null or $event.todo != null then {outcome: \"skipped\"}\n       elif $event.type == \"test:pass\" then {outcome: \"passed\"}\n       else {outcome: \"failed\", phase: \"call\", kind: (if $event.assertion then \"assertion\" else \"error\" end)} end)]\n  else . end)\n| .complete = (.complete and (.interrupted | not)) | del(.parents, .interrupted)\n",
+      "placement": "self-hosted",
+      "job": "host-lane",
+      "pin": "",
+      "scope": "tooling"
+    },
+    {
+      "id": "test-python-billable",
+      "name": "Billable tests",
+      "runner": "ubuntu-24.04",
+      "timeout": 30,
+      "capabilities": ["python", "uv"],
+      "path": ".",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": ".cache/lanes/test-python-billable.json",
+        "KEROACK_TEST_MODES": "light contract heavy host billable",
+        "KEROACK_TEST_SCOPE": "root",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "billable",
+      "sync": ["uv sync --locked"],
+      "triggers": ["release", "grant"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-python-billable --env KEROACK_LANE=test-python-billable",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --no-sync pytest -p no:cacheprovider --reruns 1 -m 'billable and not quarantine' || [ $? -eq 5 ]"
+      ],
+      "job": "lane",
+      "pin": "",
+      "scope": "root"
+    },
+    {
+      "id": "test-client-billable",
+      "name": "Billable tests (client)",
+      "runner": "ubuntu-24.04",
+      "timeout": 30,
+      "capabilities": ["dart", "jq"],
+      "component": "client",
+      "path": "packages/client",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../../.cache/lanes/test-client-billable.json",
+        "KEROACK_TEST_MODES": "light contract host billable",
+        "KEROACK_TEST_SCOPE": "client",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "billable",
+      "sync": ["dart pub get --enforce-lockfile"],
+      "triggers": ["release", "grant"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-client-billable --env KEROACK_LANE=test-client-billable",
+      "commands": ["dart pub get --enforce-lockfile"],
+      "tests": [
+        "dart test --run-skipped --tags \"billable \u0026\u0026 !(quarantine)\" --file-reporter \"json:$KEROACK_REPORT.raw\""
+      ],
+      "report": "def slashed: gsub(\"\\\\\\\\\"; \"/\") | sub(\"^(?\u003cdrive\u003e[A-Za-z]):/\"; \"/\\(.drive | ascii_downcase)/\");\n($checkout | slashed) as $checkout\n| reduce (inputs | fromjson? | objects) as $event ({suites: {}, names: {}, failed: {}, kinds: {}, tests: [], flaky: [],\n    runs: 0, done: 0, build: \"passed\", errors: []};\n  ($event.suite.id // $event.test.id // $event.testID | tostring) as $key\n  | if $event.type == \"start\" then .failed = {} | .runs += 1\n    elif $event.type == \"done\" then .done += 1\n    elif $event.type == \"suite\" then .suites[$key] = {path: ($event.suite.path | slashed | ltrimstr($checkout)),\n      variant: ($event.suite.platform // \"vm\" | if . == \"vm\" then \"\" else \"@\\(.)\" end)}\n    elif $event.type == \"testStart\" then .suites[$event.test.suiteID | tostring] as $suite\n      | .names[$key] = \"\\($suite.path)::\\($event.test.name | gsub(\"(?\u003cc\u003e[\\\\\\\\@])\"; \"\\\\\\(.c)\"))\\($suite.variant)\"\n    elif $event.type == \"error\" then .failed[$key] = true\n      | .kinds[.names[$key] // \"\"] = (if $event.isFailure then \"assertion\" else .kinds[.names[$key] // \"\"] // \"error\" end)\n    elif $event.type == \"testDone\" and ($event.hidden | not) then\n      .tests += [{id: .names[$key], outcome: (if $event.skipped then \"skipped\"\n        elif $event.result == \"success\" then \"passed\" else \"failed\" end)}]\n      | if $event.result == \"success\" and .failed[$key] then .flaky += [.names[$key]] else . end\n      | if $event.result != \"success\" and (.names[$key] | test(\"::loading \")) then .build = \"failed\" else . end\n    elif $event.diagnostics then .errors += [$event.diagnostics[] | select(.severity == \"ERROR\") | .code]\n    else . end)\n| .kinds as $kinds\n| {tests: [.tests[] | if .outcome == \"failed\" then .phase = \"call\" | .kind = ($kinds[.id] // \"error\") else . end],\n  flaky, complete: (.runs \u003e 0 and .done == .runs), build}\n  + if .build == \"passed\" then {}\n    elif .errors != [] and all(.errors[]; IN(\"undefined_identifier\", \"undefined_function\", \"undefined_class\", \"undefined_method\",\n      \"undefined_getter\", \"undefined_setter\", \"undefined_prefixed_name\", \"uri_does_not_exist\")) then {build_cause: \"unresolved\"}\n    else {build_cause: \"other\"} end\n",
+      "no_tests_exit": 79,
+      "job": "lane",
+      "pin": "",
+      "scope": "client"
+    }
+  ],
+  "deferred": [],
+  "expected_lanes": 16,
+  "max_parallel": 16,
+  "test_first": {
+    "tests": [
+      "packages/client/test/**/*_test.dart",
+      "contracts/test_*.py",
+      "contracts/tests/**/test_*.py",
+      "contracts/integration/**/test_*.py",
+      "tooling/**/*.test.js",
+      "tooling/**/*.test.mjs",
+      "tooling/**/*.test.cjs",
+      "tests/**/test_*.py",
+      "integration/**/test_*.py"
+    ],
+    "code": [
+      "packages/client/**/*.dart",
+      "contracts/**/*.py",
+      "tooling/**/*.js",
+      "tooling/**/*.mjs",
+      "tooling/**/*.cjs",
+      "**/*.py"
+    ]
+  },
+  "records_impact": true,
+  "artifact_server": true
+}
