@@ -86,13 +86,19 @@ function image_cache_stage_decoder() {
 }
 
 function image_cache_resolve() {
-  local decoder="$1" requested="" cacert="" allow_http_loopback=false tag_ref=""
+  local decoder="$1" requested="" cacert="" body_out="" allow_http_loopback=false tag_ref=""
   shift
   while (($#)); do
     case "$1" in
       --cacert)
         (($# >= 2 && ${#2} > 0)) || fail "--cacert requires a path." || return 1
         cacert="$2"
+        shift 2
+        ;;
+      --body-out)
+        (($# >= 2 && ${#2} > 0)) && [[ -z "$body_out" && "$2" != *[[:cntrl:]]* ]] ||
+          fail "--body-out requires one path." || return 1
+        body_out="$2"
         shift 2
         ;;
       --cache-decoder)
@@ -118,6 +124,10 @@ function image_cache_resolve() {
   [[ -z "$cacert" || "$cacert" == /* ]] || cacert="$PWD/$cacert"
   [[ -z "$cacert" ]] || [[ -f "$cacert" && -r "$cacert" && "$cacert" != *[[:cntrl:]]* ]] ||
     fail "Invalid layer-cache CA bundle path." || return 1
+  if [[ -n "$body_out" ]]; then
+    [[ "$body_out" == /* ]] || body_out="$PWD/$body_out"
+    [[ ! -L "$body_out" ]] || fail "--body-out must not be a symlink." || return 1
+  fi
   local repo="${tag_ref%:*}" tag="${tag_ref##*:}"
   local authority="${repo%%/*}" repo_path="${repo#*/}" scheme=https
   if [[ "$allow_http_loopback" == true ]]; then
@@ -168,6 +178,10 @@ function image_cache_resolve() {
         }
         END { exit bad }
       ' "$work/headers" || fail "layer-cache probe refused for $tag_ref (manifest digest header mismatch)" || exit 1
+      if [[ -n "$body_out" ]]; then
+        cp -- "$work/body" "$body_out" ||
+          fail "layer-cache probe refused for $tag_ref (could not write manifest body)" || exit 1
+      fi
       jq -nc --arg requested "$tag_ref" --arg digest "$digest" '{status: "resolved", requested: $requested, digest: $digest}'
     elif [[ "$http_code" == 404 ]] && jq -se '
         length == 1 and (.[0] | type == "object") and (.[0].errors | type == "array" and length > 0)
@@ -287,7 +301,7 @@ function main() {
       ;;
     -h | --help | help)
       printf '%s\n' \
-        'Usage: layer-cache.sh resolve [--cache-decoder ABSOLUTE_PATH] [--cacert PATH] [--allow-http-loopback] TAG_REFERENCE' \
+        'Usage: layer-cache.sh resolve [--cache-decoder ABSOLUTE_PATH] [--cacert PATH] [--body-out PATH] [--allow-http-loopback] TAG_REFERENCE' \
         '       layer-cache.sh check-progress LOG NATIVE_EXIT [EXPECTED_DIGEST_REFERENCE...]'
       ;;
     *) fail "Expected resolve or check-progress; use --help." ;;

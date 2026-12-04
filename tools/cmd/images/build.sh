@@ -28,6 +28,7 @@ PIPELINE_RECEIPT_TEMP=""
 PIPELINE_STAGE_DIRECTORY=""
 PIPELINE_SOURCE_COMMIT="" PIPELINE_SOURCE_EPOCH="" PIPELINE_EXPORT_DIRECTORY="" PIPELINE_REMOTE_BUILDKIT=""
 PIPELINE_LAYER_CACHE="" PIPELINE_LAYER_CACHE_SET=false PIPELINE_COMPLETED=false
+PIPELINE_STAGE_PREFIX="" PIPELINE_STAGE_PREFIX_SET=false
 PIPELINE_CACHE_DECODER=""
 PIPELINE_VERIFY_REPRODUCIBILITY=false
 PIPELINE_SCOPES='{}'
@@ -126,7 +127,7 @@ function pipeline_arguments() {
         --publish | --builder | --output | --target | --local-repository | \
         --container-client | --containerd-address | --containerd-namespace | \
         --nerdctl-snapshotter | --builder-state-root | --buildx-binary | --source-commit | --source-date-epoch | \
-        --buildkit-host | --export-directory | --layer-cache | --cache-decoder)
+        --buildkit-host | --export-directory | --layer-cache | --stage-prefix | --cache-decoder)
         (($# >= 2)) || pipeline_die "$1 requires a value."
         case "$1" in
           --repository-root) PIPELINE_ROOT="$2" ;;
@@ -159,6 +160,11 @@ function pipeline_arguments() {
             [[ "$PIPELINE_LAYER_CACHE_SET" == false && -n "$2" ]] || pipeline_die "Invalid or ambiguous --layer-cache prefix."
             PIPELINE_LAYER_CACHE="$2"
             PIPELINE_LAYER_CACHE_SET=true
+            ;;
+          --stage-prefix)
+            [[ "$PIPELINE_STAGE_PREFIX_SET" == false && -n "$2" ]] || pipeline_die "Invalid or ambiguous --stage-prefix prefix."
+            PIPELINE_STAGE_PREFIX="$2"
+            PIPELINE_STAGE_PREFIX_SET=true
             ;;
           --cache-decoder)
             [[ -z "$PIPELINE_CACHE_DECODER" && -n "$2" ]] || pipeline_die "Invalid or ambiguous --cache-decoder path."
@@ -207,7 +213,7 @@ function pipeline_initialize() {
     [[ -d "$parent" && -n "$leaf" && "$leaf" != . && "$leaf" != .. && ! -L "$PIPELINE_OUTPUT" &&
       (! -e "$PIPELINE_OUTPUT" || -f "$PIPELINE_OUTPUT") ]] || pipeline_die "Unsafe output destination."
   fi
-  if [[ "$PIPELINE_LAYER_CACHE_SET" == true ]]; then
+  if [[ "$PIPELINE_LAYER_CACHE_SET" == true || "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
     [[ -z "${KEROACK_LAYER_CACHE_CA:-}" || "$KEROACK_LAYER_CACHE_CA" == /* ]] ||
       KEROACK_LAYER_CACHE_CA="$PWD/$KEROACK_LAYER_CACHE_CA"
     [[ -z "${DOCKER_CONFIG:-}" ]] || DOCKER_CONFIG="$(realpath -m -- "$DOCKER_CONFIG")"
@@ -229,6 +235,10 @@ function pipeline_initialize() {
   if [[ "$PIPELINE_LAYER_CACHE_SET" == true ]]; then
     [[ "$PIPELINE_REF" == refs/heads/main ]] || pipeline_die "--layer-cache requires --git-ref refs/heads/main."
     image_cache_validate_prefix "$PIPELINE_LAYER_CACHE" || pipeline_die "Invalid --layer-cache repository prefix."
+  fi
+  if [[ "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
+    [[ "$PIPELINE_REF" == refs/heads/main ]] || pipeline_die "--stage-prefix requires --git-ref refs/heads/main."
+    image_cache_validate_prefix "$PIPELINE_STAGE_PREFIX" || pipeline_die "Invalid --stage-prefix repository prefix."
   fi
   PIPELINE_DESCRIPTOR="$(pipeline_path "$PIPELINE_DESCRIPTOR")"
   PIPELINE_TEMP="$(image_backend_temp)"
@@ -286,18 +296,23 @@ function pipeline_recipe() {
       ((has("SOURCE_DATE_EPOCH") | not) or .SOURCE_DATE_EPOCH == $epoch)
     ' "$input" > /dev/null || pipeline_die "Target $target owning source conflicts with Bake arguments."
   else
-    # Selected-path history keeps unrelated transport commits out of ordinary recipes.
-    read -r oid epoch < <(git -C "$PIPELINE_ROOT" log -1 --format='%h %ct' "$PIPELINE_COMMIT" -- "${history[@]}")
+    # Selected-path history keeps unrelated transport commits out of ordinary recipes;
+    # epoch 0 matches touch -h -d @0 so commit timestamps do not invalidate BuildKit heredoc caches.
+    oid="$(git -C "$PIPELINE_ROOT" log -1 --format='%h' "$PIPELINE_COMMIT" -- "${history[@]}")"
+    epoch="0"
   fi
   platforms="$(jq -c --arg target "$target" '.images[$target].platforms // ["linux/amd64"] | sort' "$PIPELINE_TEMP/descriptor.json")"
   jq --arg target "$target" --arg context "$context" --arg dockerfile "$dockerfile" \
-    --arg oid "$oid" --arg epoch "$epoch" --arg client "$IMAGE_CONTAINER_CLIENT" --argjson platforms "$platforms" '
+    --arg oid "$oid" --arg epoch "$epoch" --arg client "$IMAGE_CONTAINER_CLIENT" \
+    --argjson staged "$PIPELINE_STAGE_PREFIX_SET" --argjson platforms "$platforms" '
     .target[$target] |
     {context: $context, dockerfile: $dockerfile, target: (.target // ""),
      args: ((.args // {}) + {SOURCE_DATE_EPOCH: $epoch, PROJECT_GIT_OID: $oid}), labels: (.labels // {}),
      contexts: (.contexts // {}), platforms: $platforms,
      attest: ["type=provenance,disabled=true", "type=sbom,disabled=true"],
-     output: [{type: (if $client == "remote" then "oci" else "docker" end), "rewrite-timestamp": "true"}]}
+     output: [(if $staged then {type: "registry", "oci-mediatypes": "true", "rewrite-timestamp": "true"}
+               elif $client == "remote" then {type: "oci", "rewrite-timestamp": "true"}
+               else {type: "docker", "rewrite-timestamp": "true"} end)]}
   ' "$input" > "$PIPELINE_TEMP/recipe.json"
   while IFS= read -r named; do
     path="$(jq "${jq_binary[@]}" -r --arg name "$named" '.contexts[$name]' "$PIPELINE_TEMP/recipe.json")"
@@ -315,7 +330,7 @@ function pipeline_recipe() {
 }
 
 function pipeline_plan() {
-  local target selection refs version_file version source_identity recipe_identity repository local_key cache_ref cache_repo
+  local target selection refs version_file version source_identity recipe_identity repository local_key cache_ref cache_repo stage_repo
   PIPELINE_BAKE=""
   pipeline_blob "$PIPELINE_DESCRIPTOR" > "$PIPELINE_TEMP/input.json"
   jq -e -f "$IMAGE_CMD/descriptor.jq" "$PIPELINE_TEMP/input.json" > "$PIPELINE_TEMP/descriptor.json"
@@ -393,7 +408,7 @@ function pipeline_plan() {
     )"
     recipe_identity="${recipe_identity%% *}"
     repository="$(jq "${jq_binary[@]}" -r --arg target "$target" '.images[$target].repository' "$PIPELINE_TEMP/descriptor.json")"
-    cache_ref=""
+    cache_ref="" cache_repo="" stage_repo=""
     if [[ "$PIPELINE_LAYER_CACHE_SET" == true ]]; then
       image_cache_valid_component "$target" || pipeline_die "Target $target is incompatible with --layer-cache."
       cache_repo="$PIPELINE_LAYER_CACHE/$target"
@@ -403,6 +418,22 @@ function pipeline_plan() {
       ' "$PIPELINE_TEMP/descriptor.json" > /dev/null ||
         pipeline_die "Explicit layer-cache repository collides with declared image repository."
       cache_ref="$cache_repo:cache-v2-$(sha256_text "$target:refs/heads/main")"
+    fi
+    if [[ "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
+      image_cache_valid_component "$target" || pipeline_die "Target $target is incompatible with --stage-prefix."
+      stage_repo="$PIPELINE_STAGE_PREFIX/$target"
+      jq -e --arg repo "$stage_repo" '
+        def endpoint: split("/") | .[0] |= (ascii_downcase | sub(":0*443$"; "")) | join("/");
+        ($repo | endpoint) as $key | any(.images[]; (.repository | endpoint) == $key) | not
+      ' "$PIPELINE_TEMP/descriptor.json" > /dev/null ||
+        pipeline_die "Staging repository collides with declared image repository."
+      if [[ "$PIPELINE_LAYER_CACHE_SET" == true ]]; then
+        jq -ne --arg cache "$cache_repo" --arg stage "$stage_repo" '
+          def endpoint: split("/") | .[0] |= (ascii_downcase | sub(":0*443$"; "")) | join("/");
+          ($cache | endpoint) != ($stage | endpoint)
+        ' > /dev/null ||
+          pipeline_die "Staging repository must be disjoint from --layer-cache repository."
+      fi
     fi
     # An image tags with the version file it names among its build paths, else the root's.
     version_file="$(jq "${jq_binary[@]}" -r --arg target "$target" '.images[$target].version // "version.txt"' "$PIPELINE_TEMP/descriptor.json")"
@@ -577,9 +608,65 @@ function pipeline_verify_archive() {
   fi
 }
 
+function pipeline_verify_staged_manifest() {
+  local target="$1" manifest="$2"
+  if jq -e --arg target "$target" '.images[$target] | has("platforms")' "$PIPELINE_TEMP/plan.json" > /dev/null; then
+    jq "${jq_binary[@]}" -ce '
+      def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+      def runnable: type == "object" and .os == "linux" and
+        ((.architecture == "amd64" and (has("variant") | not))
+          or (.architecture == "arm64" and ((has("variant") | not) or .variant == "v8")));
+      select(.schemaVersion == 2 and .mediaType == "application/vnd.oci.image.index.v1+json"
+        and (has("artifactType") | not) and (has("subject") | not)
+        and (has("config") | not) and (has("layers") | not)
+        and (.manifests | type == "array" and length == 2)
+        and all(.manifests[]; type == "object"
+          and .mediaType == "application/vnd.oci.image.manifest.v1+json"
+          and (.digest | digest)
+          and (.size | type == "number" and . >= 0 and floor == .)
+          and (has("urls") | not) and (has("data") | not)
+          and (.platform | runnable and (keys - ["architecture", "os", "variant"] == [])))
+        and ([.manifests[].platform.architecture] | sort) == ["amd64", "arm64"]
+        and ([.manifests[].digest] | unique | length) == 2)
+      | .manifests | map({key: ("linux/" + .platform.architecture), value: .digest}) | from_entries
+    ' "$manifest" 2> /dev/null ||
+      pipeline_die "Staged manifest for $target is not a valid dual OCI image index."
+  else
+    jq -e '
+      def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+      def desc: type == "object" and (.digest | digest)
+        and (.size | type == "number" and . >= 0 and floor == .) and (has("urls") | not);
+      .schemaVersion == 2 and .mediaType == "application/vnd.oci.image.manifest.v1+json"
+        and (.config | desc and .mediaType == "application/vnd.oci.image.config.v1+json")
+        and (.layers | type == "array" and length > 0 and all(.[]; desc))
+    ' "$manifest" > /dev/null 2>&1 ||
+      pipeline_die "Staged manifest for $target is not a valid single OCI image manifest."
+    printf 'null\n'
+  fi
+}
+
 function pipeline_verify_reproducibility() {
   local target="$1" context="$2" digest="$3" rebuilt
-  local archive="$PIPELINE_STAGE_DIRECTORY/.rebuild.oci.tar" metadata="$PIPELINE_TEMP/rebuild-metadata.json"
+  local metadata="$PIPELINE_TEMP/rebuild-metadata.json"
+  if [[ "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
+    jq --arg target "$target" '
+      .target[$target] |= (
+        del(.["cache-from"], .["cache-to"], .tags)
+        | .output = [{type: "image", push: "false", "oci-mediatypes": "true", "rewrite-timestamp": "true"}]
+      )
+    ' "$PIPELINE_TEMP/execution.json" > "$PIPELINE_TEMP/rebuild.json"
+    (
+      cd -- "$context"
+      image_buildx bake --builder "$PIPELINE_BUILDER" \
+        --file "$PIPELINE_TEMP/rebuild.json" --no-cache --metadata-file "$metadata" "$target" >&2
+    )
+    rebuilt="$(pipeline_metadata_digest "$target" "$metadata")"
+    [[ "$digest" == "$rebuilt" ]] ||
+      pipeline_die "Image $target digest changed from $digest to $rebuilt without cache (not reproducible)."
+    rm -- "$metadata"
+    return
+  fi
+  local archive="$PIPELINE_STAGE_DIRECTORY/.rebuild.oci.tar"
   jq --arg target "$target" --arg archive "$archive" '
     .target[$target] |= (del(.["cache-from"], .["cache-to"]) | .output[0].dest = $archive)
   ' "$PIPELINE_TEMP/execution.json" > "$PIPELINE_TEMP/rebuild.json"
@@ -598,19 +685,25 @@ function pipeline_verify_reproducibility() {
 function pipeline_build() {
   local target tag status mode source digest reference context repository metadata archive archive_sha children
   local cache_ref resolve_json import_digest import_completed progress bake_rc oracle_rc oracle_json scoped_auth alternate decoder=""
+  local stage_ref stage_manifest stage_status stage_digest recipe_sha
   local -a destinations=() allow=() expected_imports=()
-  if [[ "$PIPELINE_LAYER_CACHE_SET" == true ]]; then
+  if [[ "$PIPELINE_LAYER_CACHE_SET" == true || "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
     unset DOCKER_AUTH_CONFIG SSLKEYLOGFILE
     [[ -z "${KEROACK_LAYER_CACHE_CA:-}" ]] || export SSL_CERT_FILE="$KEROACK_LAYER_CACHE_CA"
   fi
   image_backend_client_version "$PIPELINE_TOOLS"
   cp -- "$PIPELINE_TEMP/plan.json" "$PIPELINE_TEMP/receipt.json"
   if [[ "$IMAGE_CONTAINER_CLIENT" == remote ]]; then
-    for target in "${PIPELINE_TARGETS[@]}"; do
-      [[ "$PIPELINE_OUTPUT" != "$PIPELINE_EXPORT_DIRECTORY/$target.oci.tar" ]] ||
-        pipeline_die "Output destination overlaps a selected archive."
-    done
-    PIPELINE_STAGE_DIRECTORY="$(mktemp -d "$PIPELINE_EXPORT_DIRECTORY/.keroack-stage.XXXXXX")"
+    if [[ "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
+      jq '.export = {buildkit: null, staged: {}}' "$PIPELINE_TEMP/receipt.json" > "$PIPELINE_TEMP/updated.json"
+      mv -- "$PIPELINE_TEMP/updated.json" "$PIPELINE_TEMP/receipt.json"
+    else
+      for target in "${PIPELINE_TARGETS[@]}"; do
+        [[ "$PIPELINE_OUTPUT" != "$PIPELINE_EXPORT_DIRECTORY/$target.oci.tar" ]] ||
+          pipeline_die "Output destination overlaps a selected archive."
+      done
+      PIPELINE_STAGE_DIRECTORY="$(mktemp -d "$PIPELINE_EXPORT_DIRECTORY/.keroack-stage.XXXXXX")"
+    fi
   fi
   for target in "${PIPELINE_TARGETS[@]}"; do
     BUILD_PATHS="$(jq "${jq_binary[@]}" -r --arg target "$target" '.images[$target].build_paths[] | strings' "$PIPELINE_TEMP/plan.json")"
@@ -629,12 +722,37 @@ function pipeline_build() {
     fi
     tag="$(jq "${jq_binary[@]}" -r --arg target "$target" '.images[$target].build_input' "$PIPELINE_TEMP/plan.json")"
     repository="$(jq "${jq_binary[@]}" -r --arg target "$target" '.images[$target].repository' "$PIPELINE_TEMP/plan.json")"
+    recipe_sha="$(jq "${jq_binary[@]}" -r --arg target "$target" '.images[$target].recipe_sha256' "$PIPELINE_TEMP/plan.json")"
+    stage_ref="" stage_manifest=""
     mode=local
     [[ "$PIPELINE_POLICY" != registry ]] || mode=remote
-    # The remote client keeps no image to reuse: it builds and exports every target.
+    # The remote archive client keeps no image to reuse; staged mode probes build-v2-<recipe_sha256>.
     status=status=missing
-    [[ "$IMAGE_CONTAINER_CLIENT" == remote ]] ||
+    if [[ "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
+      stage_ref="$PIPELINE_STAGE_PREFIX/$target:build-v2-$recipe_sha"
+      stage_manifest="$PIPELINE_TEMP/stage-manifest-$target.json"
+      if [[ "$PIPELINE_VERIFY_REPRODUCIBILITY" != true ]]; then
+        if [[ -z "$decoder" ]]; then
+          decoder="$(image_cache_stage_decoder "$PIPELINE_CACHE_DECODER" "$PIPELINE_TEMP")" || exit 1
+        fi
+        resolve_json="$(image_cache_resolve "$decoder" --body-out "$stage_manifest" "$stage_ref")" || exit 1
+        stage_status="$(jq "${jq_binary[@]}" -r '.status' <<< "$resolve_json")"
+        if [[ "$stage_status" == resolved ]]; then
+          stage_digest="$(jq "${jq_binary[@]}" -r '.digest' <<< "$resolve_json")"
+          children="$(pipeline_verify_staged_manifest "$target" "$stage_manifest")"
+          jq --arg target "$target" --arg ref "$stage_ref" --arg digest "$stage_digest" --argjson children "$children" '
+            .export.staged[$target] = ({ref: $ref, digest: $digest}
+              + if $children == null then {} else {children: $children} end)' \
+            "$PIPELINE_TEMP/receipt.json" > "$PIPELINE_TEMP/updated.json"
+          mv -- "$PIPELINE_TEMP/updated.json" "$PIPELINE_TEMP/receipt.json"
+          status=status=staged
+        elif [[ "$stage_status" != cold ]]; then
+          pipeline_die "Stage probe did not return a recognized result."
+        fi
+      fi
+    elif [[ "$IMAGE_CONTAINER_CLIENT" != remote ]]; then
       status="$(IMAGE="$tag" MODE="$mode" REMOTE_INSPECTOR=buildx bash "$PIPELINE_TOOLS/probe-image-availability.sh")"
+    fi
     source=reused cache_ref="" import_digest="" import_completed=null
     if [[ "$status" == status=missing ]]; then
       source=built
@@ -669,7 +787,13 @@ function pipeline_build() {
       case "$IMAGE_CONTAINER_CLIENT" in
         docker) archive="" ;;
         nerdctl) archive="$PIPELINE_TEMP/image-$target.tar" ;;
-        remote) archive="$PIPELINE_STAGE_DIRECTORY/$target.oci.tar" ;;
+        remote)
+          if [[ "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
+            archive=""
+          else
+            archive="$PIPELINE_STAGE_DIRECTORY/$target.oci.tar"
+          fi
+          ;;
       esac
       allow=()
       if [[ -n "$archive" ]]; then allow=(--allow "fs.write=${archive%/*}"); fi
@@ -691,6 +815,7 @@ function pipeline_build() {
       [[ -z "$cargo_jobs" || "$cargo_jobs" =~ ^[1-9][0-9]*$ ]] ||
         pipeline_die "CARGO_BUILD_JOBS override must be a positive integer."
       jq --arg target "$target" --arg root "$context" --arg tag "$tag" --arg archive "$archive" \
+        --arg stage_ref "$stage_ref" \
         --arg cache_mode "$([[ "$PIPELINE_LAYER_CACHE_SET" == true ]] && echo explicit || echo "$PIPELINE_POLICY")" \
         --arg from "${expected_imports[0]:-}" --arg to "$cache_ref" \
         --arg current "$repository:cache-v2-$(sha256_text "$target:$PIPELINE_REF")" \
@@ -702,8 +827,13 @@ function pipeline_build() {
         .dockerfile = ($root + "/" + .dockerfile) |
         .contexts |= with_entries(.value = ($root + "/" + .value)) |
         (if $cargo_jobs == "" then . else .args = ((.args // {}) + {CARGO_BUILD_JOBS: $cargo_jobs}) end) |
-        .tags = [$tag] |
-        (if $archive == "" then . else .output[0].dest = $archive end) |
+        (if $stage_ref == "" then
+          .tags = [$tag] |
+          (if $archive == "" then . else .output[0].dest = $archive end)
+        else
+          del(.tags) |
+          .output[0].name = $stage_ref
+        end) |
         (if $cache_mode == "explicit" then
           (if $from == "" then del(.["cache-from"]) else .["cache-from"] = [{type:"registry", ref:$from}] end) |
           .["cache-to"] = [{type:"registry", ref:$to, mode:"max", compression:"zstd", "oci-mediatypes":"true", "force-compression":"true"}]
@@ -737,6 +867,28 @@ function pipeline_build() {
       if [[ "$IMAGE_CONTAINER_CLIENT" == nerdctl ]]; then
         image_client load --platform linux/amd64 --input "$archive" >&2
         image_client image inspect "$tag" > /dev/null
+      elif [[ "$IMAGE_CONTAINER_CLIENT" == remote && "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
+        if [[ -z "$decoder" ]]; then
+          decoder="$(image_cache_stage_decoder "$PIPELINE_CACHE_DECODER" "$PIPELINE_TEMP")" || exit 1
+        fi
+        rm -f -- "$stage_manifest"
+        resolve_json="$(image_cache_resolve "$decoder" --body-out "$stage_manifest" "$stage_ref")" || exit 1
+        stage_status="$(jq "${jq_binary[@]}" -r '.status' <<< "$resolve_json")"
+        [[ "$stage_status" == resolved ]] ||
+          pipeline_die "Staged image $target was not found at $stage_ref after push."
+        stage_digest="$(jq "${jq_binary[@]}" -r '.digest' <<< "$resolve_json")"
+        [[ "$stage_digest" == "$digest" ]] ||
+          pipeline_die "Staged image $target manifest digest ($stage_digest) does not match Buildx digest ($digest)."
+        children="$(pipeline_verify_staged_manifest "$target" "$stage_manifest")"
+        if [[ "$PIPELINE_VERIFY_REPRODUCIBILITY" == true ]]; then
+          pipeline_verify_reproducibility "$target" "$context" "$digest"
+        fi
+        jq --arg target "$target" --arg buildkit "$PIPELINE_REMOTE_BUILDKIT" --arg ref "$stage_ref" \
+          --arg digest "$digest" --argjson children "$children" '
+          .export.buildkit = $buildkit | .export.staged[$target] = ({ref: $ref, digest: $digest}
+            + if $children == null then {} else {children: $children} end)' \
+          "$PIPELINE_TEMP/receipt.json" > "$PIPELINE_TEMP/updated.json"
+        mv -- "$PIPELINE_TEMP/updated.json" "$PIPELINE_TEMP/receipt.json"
       elif [[ "$IMAGE_CONTAINER_CLIENT" == remote ]]; then
         children="$(pipeline_verify_archive "$target" "$archive" "$digest")"
         if [[ "$PIPELINE_VERIFY_REPRODUCIBILITY" == true ]]; then
@@ -750,6 +902,8 @@ function pipeline_build() {
           "$PIPELINE_TEMP/receipt.json" > "$PIPELINE_TEMP/updated.json"
         mv -- "$PIPELINE_TEMP/updated.json" "$PIPELINE_TEMP/receipt.json"
       fi
+    elif [[ "$status" == status=staged ]]; then
+      :
     elif [[ "$status" == status=available ]]; then
       [[ "$PIPELINE_POLICY" != registry ]] || image_pull "$tag" >&2
     else
@@ -777,7 +931,7 @@ function pipeline_build() {
       ' "$PIPELINE_TEMP/receipt.json" > "$PIPELINE_TEMP/updated.json"
     mv -- "$PIPELINE_TEMP/updated.json" "$PIPELINE_TEMP/receipt.json"
   done
-  if [[ "$IMAGE_CONTAINER_CLIENT" == remote ]]; then
+  if [[ "$IMAGE_CONTAINER_CLIENT" == remote && "$PIPELINE_STAGE_PREFIX_SET" == false ]]; then
     for target in "${PIPELINE_TARGETS[@]}"; do
       PIPELINE_EXPOSED_ARCHIVES+=("$PIPELINE_EXPORT_DIRECTORY/$target.oci.tar")
       mv -nT -- "$PIPELINE_STAGE_DIRECTORY/$target.oci.tar" "$PIPELINE_EXPORT_DIRECTORY/$target.oci.tar"
@@ -795,6 +949,7 @@ function main() {
       printf '%s\n' 'Usage: build-images.sh preflight|plan|build --repository-root PATH [--git-ref REF] [--descriptor PATH] [--commit-oid OID] [--target NAME] [--policy local|registry] [--publish true|false] [--builder NAME] [--output PATH] [--layer-cache REPOSITORY_PREFIX]' \
         'Exported source: --source-commit FULL_OID --source-date-epoch SECONDS (both required; caller proves source/input equality)' \
         'Explicit cache: --layer-cache REPOSITORY_PREFIX [--cache-decoder ABSOLUTE_PATH] (requires --git-ref refs/heads/main; plan needs no credential)' \
+        'Staged remote: --stage-prefix REPOSITORY_PREFIX (requires --container-client remote --git-ref refs/heads/main; mutually exclusive with --export-directory)' \
         'Remote build: --verify-reproducibility repeats each solve without cache and requires matching OCI digests.' \
         'Backend: --container-client docker|nerdctl|remote --containerd-address SOCKET --containerd-namespace NAME --nerdctl-snapshotter NAME --builder-state-root PATH --buildx-binary PATH --buildkit-host ADDRESS --export-directory PATH' \
         'preflight is nerdctl-only. plan/build require --git-ref. nerdctl preflight/build require an explicit --builder identifying a running, pinned, owned BuildKit container with verified cache/socket mounts.'
@@ -806,6 +961,8 @@ function main() {
   pipeline_arguments "$@"
   [[ "$action" != preflight || "$PIPELINE_LAYER_CACHE_SET" == false ]] ||
     pipeline_die "--layer-cache is not supported for preflight."
+  [[ "$action" != preflight || "$PIPELINE_STAGE_PREFIX_SET" == false ]] ||
+    pipeline_die "--stage-prefix is not supported for preflight."
   if [[ -n "$PIPELINE_SOURCE_COMMIT" || -n "$PIPELINE_SOURCE_EPOCH" ]]; then
     [[ "$action" != preflight && "$PIPELINE_SOURCE_COMMIT" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ &&
       "$PIPELINE_SOURCE_COMMIT" =~ [1-9a-f] && "$PIPELINE_SOURCE_EPOCH" =~ ^(0|[1-9][0-9]{0,9})$ ]] ||
@@ -817,17 +974,23 @@ function main() {
   if [[ "$IMAGE_CONTAINER_CLIENT" != remote ]]; then
     [[ -z "$IMAGE_BUILDKIT_HOST" && -z "$PIPELINE_EXPORT_DIRECTORY" ]] ||
       pipeline_die "--buildkit-host and --export-directory are for the remote client alone."
+    [[ "$PIPELINE_STAGE_PREFIX_SET" == false ]] ||
+      pipeline_die "--stage-prefix is for the remote client alone."
   else
     [[ "$PIPELINE_POLICY" == local && "$PIPELINE_PUBLISH" == false ]] ||
       pipeline_die "The remote client exports archives and publishes nothing: build with --policy local."
     [[ -z "$PIPELINE_BUILDER" ]] || pipeline_die "The remote client names its daemon with --buildkit-host, not --builder."
+    [[ "$PIPELINE_STAGE_PREFIX_SET" == false || -z "$PIPELINE_EXPORT_DIRECTORY" ]] ||
+      pipeline_die "--stage-prefix and --export-directory are mutually exclusive."
   fi
   if [[ "$IMAGE_CONTAINER_CLIENT" == remote && "$action" == build ]]; then
     [[ "$IMAGE_BUILDKIT_HOST" =~ ^(tcp|unix)://[^[:space:][:cntrl:]]+$ ]] ||
       pipeline_die "--buildkit-host must name the runner's BuildKit daemon as tcp://HOST:PORT or unix:///PATH."
-    if ! (image_backend_path "$PIPELINE_EXPORT_DIRECTORY") 2> /dev/null || [[ ! -d "$PIPELINE_EXPORT_DIRECTORY" ||
-      ! -O "$PIPELINE_EXPORT_DIRECTORY" || ! -w "$PIPELINE_EXPORT_DIRECTORY" || -n "$(ls -A -- "$PIPELINE_EXPORT_DIRECTORY")" ]]; then
-      pipeline_die "--export-directory must be an existing empty directory the caller owns, named by its canonical absolute path."
+    if [[ "$PIPELINE_STAGE_PREFIX_SET" == false ]]; then
+      if ! (image_backend_path "$PIPELINE_EXPORT_DIRECTORY") 2> /dev/null || [[ ! -d "$PIPELINE_EXPORT_DIRECTORY" ||
+        ! -O "$PIPELINE_EXPORT_DIRECTORY" || ! -w "$PIPELINE_EXPORT_DIRECTORY" || -n "$(ls -A -- "$PIPELINE_EXPORT_DIRECTORY")" ]]; then
+        pipeline_die "--export-directory must be an existing empty directory the caller owns, named by its canonical absolute path."
+      fi
     fi
   fi
   if [[ "$IMAGE_CONTAINER_CLIENT" == nerdctl && "$action" != plan ]]; then

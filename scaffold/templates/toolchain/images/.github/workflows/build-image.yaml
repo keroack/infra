@@ -6,7 +6,9 @@ name: Build images
 # estate's publisher takes them from there. An admitted build may receive the cache-only robot.
 # The estate publisher holds the image-publisher credential. Local CI skips it.
 on:
-  push:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] checks out github.sha; guards main, repo, conclusion, head_sha
+    workflows: ["Quality"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -25,7 +27,13 @@ concurrency:
 jobs:
   build:
     name: Build images
-    if: vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''
+    if: >-
+      vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''
+      && (github.event_name != 'workflow_run'
+          || (github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_branch == 'main'
+              && github.event.workflow_run.head_repository.full_name == github.repository
+              && github.event.workflow_run.head_sha == github.sha))
     runs-on: ${{ vars.KEROACK_IMAGE_RUNNERS }}
     timeout-minutes: 45
     container:

@@ -629,6 +629,7 @@ def image_adapter_fixture(tmp_path: Path) -> tuple[Path, Path]:
     infra = tmp_path / "infra"
     for file in (
         ".github/actions/images/build.sh",
+        "tools/internal/images/layer-cache.sh",
         "tools/internal/images/scoped.sh",
         "tools/internal/lib/lib.sh",
         "tools/internal/lib/temporary.sh",
@@ -1219,7 +1220,7 @@ exec {cat} "$@"
 @pytest.mark.heavy
 @pytest.mark.parametrize("symlink_auth", [False, True])
 @pytest.mark.parametrize("restrictive_umask", [False, True])
-@pytest.mark.parametrize("event_name", ["push", "workflow_dispatch"])
+@pytest.mark.parametrize("event_name", ["push", "workflow_dispatch", "workflow_run"])
 def test_on_estate_runners_the_action_binds_layer_cache_privately_and_cleans_up(
     tmp_path: Path, symlink_auth: bool, restrictive_umask: bool, event_name: str
 ) -> None:
@@ -1326,6 +1327,152 @@ PY
         assert secret not in result.stdout + result.stderr
         assert secret not in output.read_text(encoding="utf-8")
         assert all(secret not in a for a in args)
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("dual", [False, True], ids=["single", "dual"])
+@pytest.mark.parametrize("reused", [False, True], ids=["built", "reused"])
+def test_image_action_staged_transport_skips_archive_outputs_and_validates_receipt(
+    tmp_path: Path, dual: bool, reused: bool
+) -> None:
+    entry, tool, temp, auth, ca_path, canary_b64 = layer_cache_action_fixture(tmp_path)
+    workspace = tmp_path / "consumer"
+    initialize_repository(workspace)
+    (workspace / ".keroack").mkdir()
+    target_decl: dict[str, Any] = {
+        "repository": "registry.example.invalid:18443/product/api",
+        "build_paths": ["Dockerfile"],
+    }
+    if dual:
+        target_decl["platforms"] = ["linux/amd64", "linux/arm64"]
+    (workspace / ".keroack/images.json").write_text(
+        json.dumps({"schema": 1, "bake_file": "docker-bake.json", "images": {"api": target_decl}}),
+        encoding="utf-8",
+    )
+    commit = commit_all(workspace, "declare api")
+    recipe_sha = "a" * 64
+    stage_project = "registry.example.invalid:18443/product-build-cache/stage"
+    stage_ref = f"{stage_project}/keroack/demo-service/api:build-v2-{recipe_sha}"
+    staged_entry: dict[str, Any] = {"ref": stage_ref, "digest": "sha256:" + "b" * 64}
+    image_entry: dict[str, Any] = {
+        "repository": "registry.example.invalid:18443/product/api",
+        "recipe_sha256": recipe_sha,
+        "source_tree": "1" * 40,
+        "container_client": "remote",
+        "source": "reused" if reused else "built",
+        "published": False,
+        "digest": None,
+        "reference": None,
+    }
+    if dual:
+        image_entry["platforms"] = ["linux/amd64", "linux/arm64"]
+        staged_entry["children"] = {
+            "linux/amd64": "sha256:" + "c" * 64,
+            "linux/arm64": "sha256:" + "d" * 64,
+        }
+    else:
+        image_entry["platform"] = "linux/amd64"
+    fake_receipt = {
+        "schema": 1,
+        "source_commit": commit,
+        "git_ref": "refs/heads/main",
+        "images": {"api": image_entry},
+        "export": {"buildkit": None if reused else "v0.34.2", "staged": {"api": staged_entry}},
+    }
+    receipt_template = tmp_path / "receipt-template.json"
+    receipt_template.write_text(json.dumps(fake_receipt), encoding="utf-8")
+    arg_log = tmp_path / "args.json"
+    make_executable(
+        tool,
+        f"""#!/bin/bash
+set -euo pipefail
+exec python - "$@" << 'PY'
+import json, sys
+from pathlib import Path
+Path({str(arg_log)!r}).write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
+out = Path(sys.argv[sys.argv.index("--output") + 1])
+out.write_text(Path({str(receipt_template)!r}).read_text(encoding="utf-8"), encoding="utf-8")
+PY
+""",
+    )
+    output = tmp_path / "output"
+    output.write_bytes(b"")
+    result = bash(
+        entry,
+        cwd=tmp_path,
+        env={
+            "ACT": "",
+            "CLIENT": "remote",
+            "BUILDKIT_HOST": "tcp://127.0.0.1:1234",
+            "RUNNER_TEMP": posix(temp),
+            "GITHUB_WORKSPACE": posix(workspace),
+            "GITHUB_ACTION_PATH": posix(entry.parent),
+            "GITHUB_OUTPUT": posix(output),
+            "GITHUB_REPOSITORY": "Keroack/Demo-Service",
+            "GITHUB_EVENT_NAME": "workflow_run",
+            "COMMIT_OID": commit,
+            "GIT_REF": "refs/heads/main",
+            "LOCAL_REPOSITORY": "",
+            "KEROACK_IMAGE_STAGE_PROJECT": stage_project,
+            "KEROACK_LAYER_CACHE_PROJECT": "registry.example.invalid:18443/product-build-cache",
+            "KEROACK_LAYER_CACHE_AUTHFILE": auth.as_posix(),
+            "KEROACK_LAYER_CACHE_CA": ca_path,
+        },
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    args = json.loads(arg_log.read_text(encoding="utf-8"))
+    assert "--export-directory" not in args
+    assert args[args.index("--stage-prefix") + 1] == f"{stage_project}/keroack/demo-service"
+    assert (
+        args[args.index("--layer-cache") + 1]
+        == "registry.example.invalid:18443/product-build-cache/keroack/demo-service"
+    )
+    assert parse_github_output(output) == {
+        "receipt": posix(temp / "keroack-images/images-receipt.json"),
+        "archive": "",
+        "archives": "{}",
+    }
+    assert not list(temp.glob(".keroack-layer-cache.*"))
+    assert canary_b64 not in result.stdout + result.stderr
+
+    # Refuses tampered staged ref prefix and cleans up private auth and receipt.
+    bad_temp = tmp_path / "bad-staged-temp"
+    bad_temp.mkdir()
+    bad_out = tmp_path / "bad-staged-out"
+    bad_out.write_bytes(b"")
+    tampered = json.loads(json.dumps(fake_receipt))
+    tampered["export"]["staged"]["api"]["ref"] = (
+        f"registry.example.invalid:18443/wrong/prefix/api:build-v2-{recipe_sha}"
+    )
+    receipt_template.write_text(json.dumps(tampered), encoding="utf-8")
+    bad = bash(
+        entry,
+        cwd=tmp_path,
+        env={
+            "ACT": "",
+            "CLIENT": "remote",
+            "BUILDKIT_HOST": "tcp://127.0.0.1:1234",
+            "RUNNER_TEMP": posix(bad_temp),
+            "GITHUB_WORKSPACE": posix(workspace),
+            "GITHUB_ACTION_PATH": posix(entry.parent),
+            "GITHUB_OUTPUT": posix(bad_out),
+            "GITHUB_REPOSITORY": "Keroack/Demo-Service",
+            "GITHUB_EVENT_NAME": "workflow_run",
+            "COMMIT_OID": commit,
+            "GIT_REF": "refs/heads/main",
+            "LOCAL_REPOSITORY": "",
+            "KEROACK_IMAGE_STAGE_PROJECT": stage_project,
+            "KEROACK_LAYER_CACHE_AUTHFILE": auth.as_posix(),
+            "KEROACK_LAYER_CACHE_CA": ca_path,
+        },
+        check=False,
+    )
+    assert bad.returncode != 0
+    assert "staged receipt is invalid" in bad.stderr
+    assert not list(bad_temp.glob(".keroack-layer-cache.*"))
+    assert not (bad_temp / "keroack-images/images-receipt.json").exists()
+    assert bad_out.read_bytes() == b""
 
 
 @pytest.mark.heavy
@@ -1536,7 +1683,12 @@ def test_image_stub_builds_on_the_repository_runners_at_the_gitlink_and_uploads_
     ).read_text()
     workflow = yaml.safe_load(source)
     # PyYAML reads the bare key `on` as True.
-    assert workflow[True]["push"] == {"branches": ["main"]}
+    assert "push" not in workflow[True]
+    assert workflow[True]["workflow_run"] == {
+        "workflows": ["Quality"],
+        "types": ["completed"],
+        "branches": ["main"],
+    }
     dispatch = workflow[True]["workflow_dispatch"]
     assert isinstance(dispatch, dict)
     dispatch = dispatch["inputs"]["verify_reproducibility"]
@@ -1548,7 +1700,17 @@ def test_image_stub_builds_on_the_repository_runners_at_the_gitlink_and_uploads_
     # (owner, 8 Nov).
     assert list(workflow["jobs"]) == ["build"]
     job = workflow["jobs"]["build"]
-    assert job.get("if") == "vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''"
+    assert (
+        job.get("if", "").split()
+        == (
+            "vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != '' "
+            "&& (github.event_name != 'workflow_run' "
+            "|| (github.event.workflow_run.conclusion == 'success' "
+            "&& github.event.workflow_run.head_branch == 'main' "
+            "&& github.event.workflow_run.head_repository.full_name == github.repository "
+            "&& github.event.workflow_run.head_sha == github.sha))"
+        ).split()
+    )
     assert job["runs-on"] == "${{ vars.KEROACK_IMAGE_RUNNERS }}"
     assert re.fullmatch(
         r"ghcr\.io/actions/actions-runner:2\.338\.2@sha256:[0-9a-f]{64}", job["container"]["image"]

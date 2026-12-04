@@ -56,6 +56,8 @@ func TestBakeConsumerRendersLeanQualityWorkflowWithoutLegacyPlanOrToken(t *testi
 		t.Fatalf("managedCatalog did not render %s", qualityWorkflow)
 	}
 	for _, want := range []string{
+		"on:\n  push:\n    branches: [main]\n  pull_request:\n",
+		"concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n",
 		"checks-arc:",
 		"checks-hosted:",
 		"name: Project checks",
@@ -152,6 +154,14 @@ func TestLegacyQualityWorkflowOmitsDeliveryReadToken(t *testing.T) {
 	if !strings.Contains(quality, "/.github/actions/plan@"+pin) {
 		t.Fatalf("non-Bake consumer lost legacy plan job")
 	}
+	for _, want := range []string{
+		"on:\n  push:\n    branches: [main]\n  pull_request:\n",
+		"concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n",
+	} {
+		if !strings.Contains(quality, want) {
+			t.Errorf("legacy quality.yaml missing %q\n%s", want, quality)
+		}
+	}
 	for _, forbid := range []string{"GITHUB_DELIVERY_READ_TOKEN", "secrets.", "x-access-token"} {
 		if strings.Contains(quality, forbid) {
 			t.Errorf("legacy quality.yaml must not contain %q now that infra is public", forbid)
@@ -166,7 +176,14 @@ func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"if: vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''",
+		"  workflow_run:",
+		"    workflows: [\"Quality\"]\n    types: [completed]\n    branches: [main]\n",
+		"vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''",
+		"github.event_name != 'workflow_run'",
+		"github.event.workflow_run.conclusion == 'success'",
+		"github.event.workflow_run.head_branch == 'main'",
+		"github.event.workflow_run.head_repository.full_name == github.repository",
+		"github.event.workflow_run.head_sha == github.sha",
 		"if: steps.images.outputs.archive != ''",
 		"if: steps.images.outputs.receipt != ''",
 		"uses: keroack/infra/.github/actions/images@__INFRA_COMMIT__",
@@ -175,13 +192,19 @@ func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
 			t.Errorf("build-image.yaml template missing %q\n%s", want, text)
 		}
 	}
+	if strings.Contains(text, "\n  push:\n") {
+		t.Errorf("build-image.yaml template must gate on workflow_run, not push:\n%s", text)
+	}
 	multi, err := renderMultiImageWorkflow(pinnedWorktree{worktreeSource{infraRoot}, strings.Repeat("e", 40)}, []string{"api", "web"})
 	if err != nil {
 		t.Fatalf("renderMultiImageWorkflow failed: %v", err)
 	}
 	multiText := string(multi)
 	for _, want := range []string{
-		"if: vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''",
+		"  workflow_run:",
+		"    workflows: [\"Quality\"]\n    types: [completed]\n    branches: [main]\n",
+		"vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''",
+		"github.event.workflow_run.head_sha == github.sha",
 		"if: fromJSON(steps.images.outputs.archives || '{}')['api'] != null",
 		"if: fromJSON(steps.images.outputs.archives || '{}')['web'] != null",
 		"if: steps.images.outputs.receipt != ''",

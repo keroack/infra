@@ -464,7 +464,7 @@ function scoped_action_store() {
     "${GITHUB_ACTION_REPOSITORY:-}" == keroack/infra && "${GITHUB_JOB:-}" == build &&
     "$repository" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ &&
     "${GITHUB_REF:-}" == refs/heads/main && "$ref" == "$GITHUB_REF" && "$descriptor" == .keroack/images.json &&
-    ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch) &&
+    ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "${GITHUB_EVENT_NAME:-}" == workflow_run) &&
     "${GITHUB_WORKFLOW_REF:-}" == "$repository/$SCOPED_WORKFLOW@refs/heads/main" &&
     "${GITHUB_SHA:-}" == "$commit" && "${GITHUB_WORKFLOW_SHA:-}" == "$commit" &&
     "${SCOPED_MODE[$SCOPED_INFRA]:-}" == 160000 &&

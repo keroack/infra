@@ -683,9 +683,39 @@ TABLE_REFUSALS: dict[str, tuple[Callable[[list[str]], list[str]], str]] = {
         unreadable(7),
     ),
     "a blank line": (lambda lines: [*lines[:3], "", *lines[3:]], unreadable(4)),
-    "an event outside push and workflow_dispatch": (
+    "an event outside push, workflow_dispatch, and workflow_run": (
         lambda lines: [*lines[:6], f"builder {BUILDER} {BUILD} none pull_request {NAME}"],
         unreadable(7),
+    ),
+    "duplicate event in builder row": (
+        lambda lines: [*lines[:6], f"builder {BUILDER} {BUILD} none push,push {NAME}"],
+        "names event push twice: nothing read",
+    ),
+    "duplicate workflow_run event in three-event builder row": (
+        lambda lines: [
+            *lines[:6],
+            f"builder {BUILDER} {BUILD} none workflow_run,workflow_dispatch,workflow_run {NAME}",
+        ],
+        "names event workflow_run twice: nothing read",
+    ),
+    "four events in builder row": (
+        lambda lines: [
+            *lines[:6],
+            f"builder {BUILDER} {BUILD} none push,workflow_dispatch,workflow_run,push {NAME}",
+        ],
+        unreadable(7),
+    ),
+    "duplicate stage row": (
+        lambda lines: [*lines, "stage core-build-cache/stage", "stage other-stage"],
+        "names stage twice: nothing read",
+    ),
+    "invalid stage prefix with uppercase": (
+        lambda lines: [*lines, "stage Core-Stage"],
+        unreadable(8),
+    ),
+    "invalid stage prefix with traversal": (
+        lambda lines: [*lines, "stage ../escape"],
+        unreadable(8),
     ),
 }
 
@@ -8109,3 +8139,248 @@ def test_a_set_mirrored_under_one_name_lets_the_next_commit_advance_past_it(
     assert [s["commit"] for s in fetch["sets"]] == [C3]
     assert said(fetch) == [("held", f16(C2, EXPIRED))]
     assert publisher.tag("ghcr.io", f"{C2}.delivery", WORKER) is None
+
+
+def seed_staged_blobs(publisher: Publisher, image: Image, repo_path: str, tag: str) -> str:
+    manifest, blobs = image
+    (publisher.registries / HARBOR / "blobs").mkdir(exist_ok=True)
+    for d, data in blobs.items():
+        (publisher.registries / HARBOR / "blobs" / d[7:]).write_bytes(data)
+    listed = publisher.registries / HARBOR / "tags" / repo_path.replace("/", "%2F")
+    listed.mkdir(parents=True, exist_ok=True)
+    (listed / tag).write_text(digest(manifest))
+    return digest(manifest)
+
+
+def staged_receipt_doc(
+    commit: str,
+    stage_prefix: str,
+    entries: dict[str, tuple[str, Image, str, bool]],
+    *,
+    buildkit: str | None = "v0.34.2",
+) -> dict[str, Any]:
+    images_out: dict[str, Any] = {}
+    staged_out: dict[str, Any] = {}
+    for target, (name, image, source, is_dual) in entries.items():
+        manifest, _ = image
+        root_digest = digest(manifest)
+        recipe_sha = hashlib.sha256(f"{commit}:{target}".encode()).hexdigest()
+        img_obj: dict[str, Any] = {
+            "repository": f"{HARBOR}/{PROJECT}/{name}",
+            "recipe_sha256": recipe_sha,
+            "source_tree": "1" * 40,
+            "container_client": "remote",
+            "source": source,
+            "published": False,
+            "digest": None,
+            "reference": None,
+        }
+        st_obj: dict[str, Any] = {
+            "ref": f"{HARBOR}/{stage_prefix}/{BUILDER.lower()}/{target}:build-v2-{recipe_sha}",
+            "digest": root_digest,
+        }
+        if is_dual:
+            img_obj["platforms"] = ["linux/amd64", "linux/arm64"]
+            parsed = json.loads(manifest)
+            st_obj["children"] = {
+                f"linux/{m['platform']['architecture']}": m["digest"] for m in parsed["manifests"]
+            }
+        else:
+            img_obj["platform"] = "linux/amd64"
+        images_out[target] = img_obj
+        staged_out[target] = st_obj
+    return {
+        "schema": 1,
+        "source_commit": commit,
+        "git_ref": "refs/heads/main",
+        "images": images_out,
+        "export": {"buildkit": buildkit, "staged": staged_out},
+    }
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("dual", [False, True], ids=["single", "dual"])
+def test_staged_delivery_full_pass_with_workflow_run_and_reused_target(
+    publisher: Publisher, fake_github: GitHub, dual: bool
+) -> None:
+    stage_prefix = "core-build-cache/stage"
+    lines = [
+        *publisher.table_lines(form="none", names=(NAME, WORKER))[:-1],
+        f"builder {BUILDER} {BUILD} {CHECKS} push,workflow_dispatch,workflow_run {NAME},{WORKER}",
+        f"stage {stage_prefix}",
+    ]
+    if dual:
+        lines.append(f"profile {NAME} dual")
+    publisher.table.write_text("\n".join(lines) + "\n")
+
+    primary_image = dual_index() if dual else oci_image(layer=b"primary staged payload")
+    worker_image = oci_image(layer=b"worker staged payload")
+    entries = {
+        NAME: (NAME, primary_image, "built", dual),
+        WORKER: (WORKER, worker_image, "reused", False),
+    }
+    receipt_doc = staged_receipt_doc(C2, stage_prefix, entries)
+    for target, (_, img, _, _) in entries.items():
+        recipe_sha = receipt_doc["images"][target]["recipe_sha256"]
+        seed_staged_blobs(
+            publisher, img, f"{stage_prefix}/{BUILDER.lower()}/{target}", f"build-v2-{recipe_sha}"
+        )
+
+    builds = Builds(fake_github, publisher.root, "checks", {NAME: NAME, WORKER: WORKER})
+    if dual:
+        builds.descriptor["images"][NAME]["platforms"] = ["linux/amd64", "linux/arm64"]
+    builds.run(102, C2, BUILD, 20, event="workflow_run")
+    builds.run(202, C2, CHECKS, 30, event="push")
+    builds.artifact(102, 1029, C2, "images-receipt.json", json.dumps(receipt_doc).encode())
+    builds.serve(chain=(C2, C1))
+
+    result, document = full_pass(publisher, fake_github)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"delivery of {PROJECT}: 1 delivered, 0 refused, 0 held, 0 stale\n"
+    assert document["delivered"] == [f"{BUILDER}@{C2}"]
+
+    fetch_doc = publisher.document("fetch")
+    bound = fetch_doc["sets"][0]
+    for member in bound["members"]:
+        assert "layout" not in member
+        expected_digest = receipt_doc["export"]["staged"][member["target"]]["digest"]
+        assert member["digest"] == expected_digest
+        assert member["staged"] == (
+            f"{HARBOR}/{stage_prefix}/{BUILDER.lower()}/{member['target']}@{expected_digest}"
+        )
+        if dual and member["target"] == NAME:
+            assert member["dual"] is True
+            assert member["children"] == receipt_doc["export"]["staged"][NAME]["children"]
+        else:
+            assert member["dual"] is False
+            assert "children" not in member
+
+    # Confirm import copied directly from Harbor staging with --src-authfile and --dest-authfile.
+    import_copies = [
+        call
+        for call in publisher.calls()
+        if call[0] == "copy"
+        and call[-2].startswith(f"docker://{HARBOR}/{stage_prefix}/")
+        and call[-1].startswith(f"docker://{HARBOR}/{PROJECT}/")
+    ]
+    assert len(import_copies) == 2
+    for call in import_copies:
+        assert call[call.index("--src-authfile") + 1] == str(publisher.authfiles[HARBOR])
+        assert call[call.index("--dest-authfile") + 1] == str(publisher.authfiles[HARBOR])
+        assert "--all" in call
+        assert "--preserve-digests" in call
+
+    assert publisher.tag(HARBOR, C2, NAME) == digest(primary_image[0])
+    assert publisher.tag(HARBOR, C2, WORKER) == digest(worker_image[0])
+    assert publisher.tag("ghcr.io", C2, NAME) == digest(primary_image[0])
+    assert publisher.tag("ghcr.io", C2, WORKER) == digest(worker_image[0])
+
+
+@pytest.mark.heavy
+def test_archive_fallback_still_delivers_when_stage_row_is_declared(
+    publisher: Publisher, fake_github: GitHub
+) -> None:
+    lines = [*publisher.table_lines(), "stage core-build-cache/stage"]
+    publisher.table.write_text("\n".join(lines) + "\n")
+    builds = Builds(fake_github, publisher.root, "none")
+    builds.qualify(102, C2)
+    builds.serve(chain=(C2, C1))
+    result, document = full_pass(publisher, fake_github)
+    assert result.returncode == 0, result.stderr
+    assert document["delivered"] == [f"{BUILDER}@{C2}"]
+    assert "layout" in publisher.document("fetch")["sets"][0]["members"][0]
+    assert "staged" not in publisher.document("fetch")["sets"][0]["members"][0]
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "digest",
+        "prefix",
+        "bounds",
+        "urls",
+        "platform",
+        "source-link",
+        "dual-children",
+        "both-layout-and-staged",
+    ],
+)
+def test_staged_import_refuses_faults_atomically_without_writing_any_member(
+    publisher: Publisher, fake_github: GitHub, fault: str
+) -> None:
+    stage_prefix = "core-build-cache/stage"
+    dual = fault == "dual-children"
+    lines = [
+        *publisher.table_lines(form="none", names=(NAME, WORKER), max_archive_bytes=4096)[:-1],
+        f"builder {BUILDER} {BUILD} none workflow_run {NAME},{WORKER}",
+        f"stage {stage_prefix}",
+    ]
+    if dual:
+        lines.append(f"profile {WORKER} dual")
+    publisher.table.write_text("\n".join(lines) + "\n")
+
+    first_image = oci_image(layer=b"valid first member")
+    if fault == "bounds":
+        second_image = oci_image(layer=b"x" * 5000)
+    elif fault == "urls":
+        second_image = oci_image(
+            layer=b"layer", layer_extra={"urls": ["https://evil.example.invalid/blob"]}
+        )
+    elif fault == "platform":
+        second_image = oci_image(layer=b"arm64 payload", platform=("linux", "arm64"))
+    elif fault == "source-link":
+        second_image = oci_image(
+            layer=b"linked payload", source_label="https://github.com/keroack/private-repo"
+        )
+    elif fault == "dual-children":
+        second_image = dual_index()
+    else:
+        second_image = oci_image(layer=b"second member")
+
+    entries = {
+        NAME: (NAME, first_image, "built", False),
+        WORKER: (WORKER, second_image, "built", dual),
+    }
+    receipt_doc = staged_receipt_doc(C2, stage_prefix, entries)
+    for target, (_, img, _, _) in entries.items():
+        recipe_sha = receipt_doc["images"][target]["recipe_sha256"]
+        seed_staged_blobs(
+            publisher, img, f"{stage_prefix}/{BUILDER.lower()}/{target}", f"build-v2-{recipe_sha}"
+        )
+
+    builds = Builds(fake_github, publisher.root, "none", {NAME: NAME, WORKER: WORKER})
+    if dual:
+        builds.descriptor["images"][WORKER]["platforms"] = ["linux/amd64", "linux/arm64"]
+    builds.run(102, C2, BUILD, 20, event="workflow_run")
+    builds.artifact(102, 1029, C2, "images-receipt.json", json.dumps(receipt_doc).encode())
+    builds.serve(chain=(C2, C1))
+
+    assert publisher.survey().returncode == 0
+    fetched(publisher, fake_github)
+
+    # Inject post-fetch / registry faults to prove import enforces every invariant independently.
+    fetch_path = publisher.work / "fetch.json"
+    fetch_doc = json.loads(fetch_path.read_text(encoding="utf-8"))
+    worker_member = next(m for m in fetch_doc["sets"][0]["members"] if m["target"] == WORKER)
+    if fault == "digest":
+        blob_path = publisher.registries / HARBOR / "blobs" / worker_member["digest"][7:]
+        blob_path.write_bytes(b'{"tampered":true}')
+    elif fault == "prefix":
+        worker_member["staged"] = f"{HARBOR}/other-project/repo/{WORKER}@{worker_member['digest']}"
+        fetch_path.write_text(json.dumps(fetch_doc), encoding="utf-8")
+    elif fault == "dual-children":
+        worker_member["children"]["linux/arm64"] = "sha256:" + "0" * 64
+        fetch_path.write_text(json.dumps(fetch_doc), encoding="utf-8")
+    elif fault == "both-layout-and-staged":
+        worker_member["layout"] = str(publisher.work / "unused")
+        fetch_path.write_text(json.dumps(fetch_doc), encoding="utf-8")
+
+    result = publisher.import_()
+    assert result.returncode == 0, result.stderr
+    import_doc = publisher.document("import")
+    assert import_doc["imported"] == []
+    assert words(import_doc, "refused")
+    # Atomic refusal: neither the valid first member nor the faulty second member was written!
+    assert publisher.tag(HARBOR, C2, NAME) is None
+    assert publisher.tag(HARBOR, C2, WORKER) is None

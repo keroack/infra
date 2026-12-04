@@ -5,6 +5,7 @@ name: Quality
 # non-main branches and pull requests. Local CI skips it.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:

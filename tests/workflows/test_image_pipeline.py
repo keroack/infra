@@ -1456,10 +1456,7 @@ def test_estate_producer_solves_once_and_hands_off_only_complete_outputs(
         target["args"]["PROJECT_GIT_OID"]
         == git(root, "rev-parse", "--short", input_commit).stdout.strip()
     )
-    assert (
-        target["args"]["SOURCE_DATE_EPOCH"]
-        == git(root, "show", "-s", "--format=%ct", input_commit).stdout.strip()
-    )
+    assert target["args"]["SOURCE_DATE_EPOCH"] == "0"
     warming = root / "tools/cmd/images/job/warming"
     assert solve["warming"] == {
         p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in warming.iterdir()
@@ -1468,8 +1465,8 @@ def test_estate_producer_solves_once_and_hands_off_only_complete_outputs(
     main_bytes = git(root, "show", f"main:{changed.relative_to(root).as_posix()}").stdout.encode()
     assert solve["warming"][changed.name] != hashlib.sha256(main_bytes).hexdigest()
     assert (
-        target["args"]["SOURCE_DATE_EPOCH"]
-        != git(root, "show", "-s", "--format=%ct", "main").stdout.strip()
+        target["args"]["PROJECT_GIT_OID"]
+        != git(root, "rev-parse", "--short", "main").stdout.strip()
     )
     assert target["output"][0]["type"] == "oci"
     assert target["cache-to"] == [
@@ -1678,9 +1675,9 @@ def test_estate_producer_refuses_job_and_projection_mismatches(
         ("untracked", "committed, unchanged regular file"),
         ("symlink", "committed, unchanged regular file"),
         ("dirty", "committed, unchanged regular file"),
-        ("image", "declare only estate/job"),
-        ("destination", "declare only estate/job"),
-        ("bake path", "declare only estate/job"),
+        ("image", "declare only the job image for ghcr.io/keroack/job"),
+        ("destination", "declare only the job image for ghcr.io/keroack/job"),
+        ("bake path", "declare only the job image for ghcr.io/keroack/job"),
         ("target", "select only the generated Dockerfile"),
         ("stage", "select only the generated Dockerfile"),
         ("Dockerfile path", "select only the generated Dockerfile"),
@@ -3265,10 +3262,7 @@ def test_nerdctl_build_preserves_context_export_and_publication_contract(
         assert permitted(row["args"]) == [
             f"fs.write={os.path.dirname(target['output'][0]['dest'])}"
         ]
-        assert (
-            target["args"]["SOURCE_DATE_EPOCH"]
-            == git(repository, "log", "-1", "--format=%ct").stdout.strip()
-        )
+        assert target["args"]["SOURCE_DATE_EPOCH"] == "0"
         assert target["platforms"] == ["linux/amd64"]
         assert row["files"] == ["Dockerfile", "payload.txt"]
         if registry:
@@ -3644,12 +3638,7 @@ def test_exported_source_identity_is_retained_separately_from_transport(
                 repository, "log", "-1", "--format=%h", "--", f"components/{name}"
             ).stdout.strip()
         )
-        assert (
-            default_args["SOURCE_DATE_EPOCH"]
-            == git(
-                repository, "log", "-1", "--format=%ct", "--", f"components/{name}"
-            ).stdout.strip()
-        )
+        assert default_args["SOURCE_DATE_EPOCH"] == "0"
         assert image["source_tree"] == default["images"][name]["source_tree"]
         assert image["recipe"]["args"]["PROJECT_GIT_OID"] == owning_commit
         assert image["recipe"]["args"]["SOURCE_DATE_EPOCH"] == epoch
@@ -3932,9 +3921,9 @@ def test_unsupported_recipe_cannot_start_a_build(tmp_path: Path, field: str, val
 
 
 @pytest.mark.heavy
-def test_an_image_is_dated_by_the_last_commit_of_what_it_builds_from(tmp_path: Path) -> None:
+def test_default_source_date_epoch_is_zero_while_git_oid_tracks_build_paths(tmp_path: Path) -> None:
     repository = image_fixture(tmp_path)
-    first = git(repository, "log", "-1", "--format=%ct").stdout.strip()
+    first_oid = git(repository, "log", "-1", "--format=%h").stdout.strip()
     (repository / "components/worker/payload.txt").write_text("worker, changed", encoding="utf-8")
     git(repository, "add", "-A")
     run(
@@ -3946,15 +3935,23 @@ def test_an_image_is_dated_by_the_last_commit_of_what_it_builds_from(tmp_path: P
             "GIT_COMMITTER_DATE": "@2000000000 +0000",
         },
     )
+    second_oid = git(repository, "log", "-1", "--format=%h").stdout.strip()
     environment = docker_fixture(tmp_path)
     result = invoke(repository, environment, "build")
     assert result.returncode == 0, result.stderr
-    dated = {
-        row["args"][-1]: row["recipe"]["target"][row["args"][-1]]["args"]["SOURCE_DATE_EPOCH"]
+    built = {
+        row["args"][-1]: row["recipe"]["target"][row["args"][-1]]["args"]
         for row in calls(environment)
         if "--metadata-file" in row["args"]
     }
-    assert dated == {"api": first, "worker": "2000000000"}
+    assert {name: args["SOURCE_DATE_EPOCH"] for name, args in built.items()} == {
+        "api": "0",
+        "worker": "0",
+    }
+    assert {name: args["PROJECT_GIT_OID"] for name, args in built.items()} == {
+        "api": first_oid,
+        "worker": second_oid,
+    }
 
 
 @pytest.mark.heavy
@@ -4064,10 +4061,7 @@ def test_local_build_uses_separate_committed_contexts_and_local_outputs(tmp_path
         assert target["platforms"] == ["linux/amd64"]
         assert target["tags"][0].startswith("keroack.invalid/")
         assert target["output"] == [{"type": "docker", "rewrite-timestamp": "true"}]
-        assert (
-            target["args"]["SOURCE_DATE_EPOCH"]
-            == git(repository, "log", "-1", "--format=%ct").stdout.strip()
-        )
+        assert target["args"]["SOURCE_DATE_EPOCH"] == "0"
         assert "cache-from" not in target
         assert "cache-to" not in target
         assert receipt["images"][name]["published"] is False
@@ -4241,7 +4235,7 @@ def test_scoped_sibling_plan_history_export_and_reuse(tmp_path: Path) -> None:
         assert image["source_tree"] != initial[target]["source_tree"]
         assert image["recipe"]["args"]["PROJECT_GIT_OID"] == pin_update[:7]
         assert image["recipe"]["args"]["PROJECT_GIT_OID"] != baseline[:7]
-        assert image["recipe"]["args"]["SOURCE_DATE_EPOCH"] == "1600000000"
+        assert image["recipe"]["args"]["SOURCE_DATE_EPOCH"] == "0"
     (repository / "README.md").write_text("unrelated successor", encoding="utf-8")
     commit_all(repository, "update unrelated document")
     later = plan(repository, environment)["images"]
@@ -4610,7 +4604,11 @@ def test_scoped_hosted_archive_binds_the_workflow_before_export(tmp_path: Path) 
         assert solve["named_context_directories"] == {"sdk": True}
         (exports / "api.oci.tar").unlink()
 
-        solves = 1
+        workflow_run_result = build(GITHUB_EVENT_NAME="workflow_run")
+        assert workflow_run_result.returncode == 0, workflow_run_result.stderr
+        (exports / "api.oci.tar").unlink()
+
+        solves = 2
 
         def refused(message: str, **overrides: str) -> None:
             result = build(**overrides)
@@ -4623,6 +4621,7 @@ def test_scoped_hosted_archive_binds_the_workflow_before_export(tmp_path: Path) 
                 == solves
             )
 
+        refused("no admitted hosted action", GITHUB_EVENT_NAME="pull_request")
         refused("no admitted hosted action", GITHUB_WORKFLOW_SHA="f" * 40)
         refused("no admitted hosted action", KEROACK_IMAGE_ACTION_REF="f" * 40)
         refused("no admitted hosted action", GITHUB_ACTION_PATH=posix(root))
@@ -4726,7 +4725,7 @@ exec "$REAL_BASH" "$@"
             "--no-cache" in row["args"]
             for row in calls(environment)
             if "--metadata-file" in row["args"]
-        ] == [False, False, True]
+        ] == [False, False, False, True]
 
         solves += 2
         workflow_path.write_text(workflow + step, encoding="utf-8")
@@ -4786,3 +4785,484 @@ def test_escaping_source_symlink_cannot_reach_builder(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "symlink outside" in result.stderr
     assert not any("--bootstrap" in row["args"] for row in calls(environment))
+
+
+STAGED_FAKE_BUILDX = r"""#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+log = Path(os.environ["PIPELINE_DOCKER_LOG"])
+store_path = Path(os.environ["FAKE_STAGE_STORE"])
+record = {"client": Path(sys.argv[0]).name, "args": args}
+
+
+def finish(code=0):
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record) + "\n")
+    raise SystemExit(code)
+
+
+def manifest_for(target_name, platforms, salt=""):
+    if len(platforms) == 2:
+        amd = "sha256:" + hashlib.sha256(f"{target_name}:amd64:{salt}".encode()).hexdigest()
+        arm = "sha256:" + hashlib.sha256(f"{target_name}:arm64:{salt}".encode()).hexdigest()
+        doc = {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": [
+                {
+                    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                    "digest": amd,
+                    "size": 512,
+                    "platform": {"os": "linux", "architecture": "amd64"},
+                },
+                {
+                    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                    "digest": arm,
+                    "size": 512,
+                    "platform": {"os": "linux", "architecture": "arm64"},
+                },
+            ],
+        }
+    else:
+        cfg = "sha256:" + hashlib.sha256(f"{target_name}:cfg:{salt}".encode()).hexdigest()
+        layer = "sha256:" + hashlib.sha256(f"{target_name}:layer:{salt}".encode()).hexdigest()
+        doc = {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": cfg,
+                "size": 128,
+            },
+            "layers": [
+                {
+                    "mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
+                    "digest": layer,
+                    "size": 256,
+                }
+            ],
+        }
+    body = json.dumps(doc, sort_keys=True, separators=(",", ":"))
+    return body, "sha256:" + hashlib.sha256(body.encode()).hexdigest()
+
+
+if args == ["version"]:
+    print("github.com/docker/buildx v0.38.1 fixture")
+elif args[0] == "create":
+    pass
+elif args[0] == "inspect" and "--bootstrap" in args:
+    print("Name:          keroack-remote\nDriver:        remote")
+    print("BuildKit version: " + os.environ.get("FAKE_BUILDKIT_VERSION", "v0.34.2"))
+elif args[0] == "bake":
+    recipe = json.loads(Path(args[args.index("--file") + 1]).read_text(encoding="utf-8"))
+    if "--print" in args:
+        print(json.dumps(recipe))
+    else:
+        name = args[-1]
+        target = recipe["target"][name]
+        record["recipe"] = recipe
+        record["ssl_cert_file"] = os.environ.get("SSL_CERT_FILE")
+        record["docker_auth_config_present"] = "DOCKER_AUTH_CONFIG" in os.environ
+        if "--progress=plain" in args:
+            for entry in target.get("cache-from", []):
+                print(
+                    f"#4 importing cache manifest from {entry['ref']}\n#4 DONE 0.0s",
+                    file=sys.stderr,
+                )
+        out = target["output"][0]
+        body, digest = manifest_for(name, target["platforms"])
+        if "--no-cache" in args:
+            digest = os.environ.get("FAKE_REBUILD_DIGEST", digest)
+        elif out.get("type") == "registry":
+            store = json.loads(store_path.read_text(encoding="utf-8"))
+            if os.environ.get("FAKE_STAGE_OMIT_PUSH") != name:
+                pushed_body = body
+                if os.environ.get("FAKE_STAGE_CORRUPT_PUSH") == name:
+                    pushed_body, _ = manifest_for(name, target["platforms"], salt="tampered")
+                store[out["name"]] = pushed_body
+                store_path.write_text(json.dumps(store), encoding="utf-8")
+        Path(args[args.index("--metadata-file") + 1]).write_text(
+            json.dumps({name: {"containerimage.digest": digest}}), encoding="utf-8"
+        )
+else:
+    finish(91)
+finish()
+"""
+
+STAGED_FAKE_CURL = r"""#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+config = sys.stdin.read()
+store = json.loads(Path(os.environ["FAKE_STAGE_STORE"]).read_text(encoding="utf-8"))
+log_path = Path(os.environ["FAKE_CURL_LOG"])
+records = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else []
+url = args[-1]
+match = re.match(r"^https?://([^/]+)/v2/(.+)/manifests/([^/]+)$", url)
+assert match, f"unexpected url: {url}"
+ref = f"{match.group(1)}/{match.group(2)}:{match.group(3)}"
+records.append({"url": url, "ref": ref, "auth_present": "Authorization:" in config})
+log_path.write_text(json.dumps(records), encoding="utf-8")
+output_path = Path(args[args.index("--output") + 1])
+header_path = Path(args[args.index("--dump-header") + 1])
+if ref in store:
+    body = store[ref]
+    digest = "sha256:" + hashlib.sha256(body.encode()).hexdigest()
+    output_path.write_bytes(body.encode())
+    header_path.write_bytes(f"HTTP/1.1 200 OK\r\nDocker-Content-Digest: {digest}\r\n".encode())
+    print("200", end="")
+else:
+    body = json.dumps({"errors": [{"code": "NOT_FOUND"}]})
+    output_path.write_bytes(body.encode())
+    header_path.write_bytes(b"HTTP/1.1 404 Not Found\r\n")
+    print("404", end="")
+"""
+
+
+def staged_remote_fixture(
+    tmp_path: Path, *, authority: str = "registry.example.invalid:18443"
+) -> tuple[dict[str, str], Path, Path, list[str]]:
+    tools = tmp_path / "staged-tools"
+    tools.mkdir()
+    buildx = tools / "buildx"
+    make_executable(buildx, STAGED_FAKE_BUILDX)
+    make_executable(tools / "curl", STAGED_FAKE_CURL)
+    store = tmp_path / "stage-store.json"
+    store.write_text("{}", encoding="utf-8")
+    curl_log = tmp_path / "stage-curl.json"
+    docker_config = tmp_path / "stage-docker-config"
+    docker_config.mkdir(mode=0o700)
+    token = base64.b64encode(b"stage-robot:fake-canary-secret").decode()
+    (docker_config / "config.json").write_text(
+        json.dumps({"auths": {authority: {"auth": token}}}), encoding="utf-8"
+    )
+    ca = tmp_path / "harbor-ca.crt"
+    ca.write_text("-----BEGIN CERTIFICATE-----\n", encoding="utf-8")
+    env = {
+        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+        "PIPELINE_DOCKER_LOG": str(tmp_path / "staged-buildx.jsonl"),
+        "FAKE_STAGE_STORE": str(store),
+        "FAKE_CURL_LOG": str(curl_log),
+        "DOCKER_CONFIG": str(docker_config),
+        "KEROACK_LAYER_CACHE_CA": str(ca),
+    }
+    args = [
+        "--container-client",
+        "remote",
+        "--buildkit-host",
+        "tcp://127.0.0.1:1234",
+        "--buildx-binary",
+        f"{bash_pwd(tools)}/buildx",
+    ]
+    return env, store, curl_log, args
+
+
+@pytest.mark.heavy
+def test_layer_cache_resolve_body_out_writes_verified_body_only_on_200(tmp_path: Path) -> None:
+    assert BASH is not None
+    env, store, _, _ = staged_remote_fixture(tmp_path)
+    manifest = json.dumps(
+        {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": "sha256:" + "1" * 64,
+                "size": 10,
+            },
+            "layers": [
+                {
+                    "mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
+                    "digest": "sha256:" + "2" * 64,
+                    "size": 20,
+                }
+            ],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    ref = "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo/api:build-v2-" + (
+        "a" * 64
+    )
+    cold_out = tmp_path / "cold-body.json"
+    cold = run(
+        [
+            BASH,
+            posix(REPOSITORY_ROOT / "tools/internal/images/layer-cache.sh"),
+            "resolve",
+            "--body-out",
+            posix(cold_out),
+            ref,
+        ],
+        cwd=tmp_path,
+        env={**os.environ, **env},
+        check=False,
+    )
+    assert cold.returncode == 0, cold.stderr
+    assert json.loads(cold.stdout)["status"] == "cold"
+    assert not cold_out.exists()
+
+    store.write_text(json.dumps({ref: manifest}), encoding="utf-8")
+    hit_out = tmp_path / "hit-body.json"
+    hit = run(
+        [
+            BASH,
+            posix(REPOSITORY_ROOT / "tools/internal/images/layer-cache.sh"),
+            "resolve",
+            "--body-out",
+            posix(hit_out),
+            ref,
+        ],
+        cwd=tmp_path,
+        env={**os.environ, **env},
+        check=False,
+    )
+    assert hit.returncode == 0, hit.stderr
+    parsed = json.loads(hit.stdout)
+    assert parsed["status"] == "resolved"
+    assert parsed["digest"] == "sha256:" + hashlib.sha256(manifest.encode()).hexdigest()
+    assert hit_out.read_text(encoding="utf-8") == manifest
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("dual", [False, True], ids=["single", "dual"])
+def test_remote_staged_build_cold_push_then_content_addressed_reuse_skips_buildx(
+    tmp_path: Path, dual: bool
+) -> None:
+    repository = image_fixture(tmp_path)
+    if dual:
+        desc_path = repository / ".keroack/images.json"
+        desc = json.loads(desc_path.read_text(encoding="utf-8"))
+        desc["images"]["api"]["platforms"] = ["linux/amd64", "linux/arm64"]
+        desc_path.write_text(json.dumps(desc), encoding="utf-8")
+        commit_all(repository, "declare dual api")
+    env, _, curl_log, base_args = staged_remote_fixture(tmp_path)
+    stage_prefix = "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo"
+    cache_prefix = "registry.example.invalid:18443/jaaas-build-cache/keroack/demo"
+
+    # Changing --stage-prefix must NOT change recipe_sha256.
+    p1 = invoke(repository, env, "plan", *base_args, "--stage-prefix", stage_prefix)
+    p2 = invoke(
+        repository,
+        env,
+        "plan",
+        *base_args,
+        "--stage-prefix",
+        "registry.example.invalid:18443/other-stage/keroack/demo",
+    )
+    assert p1.returncode == 0, p1.stderr
+    assert p2.returncode == 0, p2.stderr
+    plan1, plan2 = json.loads(p1.stdout), json.loads(p2.stdout)
+    for name in ("api", "worker"):
+        assert plan1["images"][name]["recipe_sha256"] == plan2["images"][name]["recipe_sha256"]
+        assert plan1["images"][name]["recipe"]["output"] == [
+            {"type": "registry", "oci-mediatypes": "true", "rewrite-timestamp": "true"}
+        ]
+    Path(env["PIPELINE_DOCKER_LOG"]).unlink(missing_ok=True)
+
+    # First run: cold miss on both targets -> builds, pushes, and verifies pushed manifests.
+    first = invoke(
+        repository,
+        env,
+        "build",
+        *base_args,
+        "--stage-prefix",
+        stage_prefix,
+        "--layer-cache",
+        cache_prefix,
+    )
+    assert first.returncode == 0, first.stderr
+    receipt1 = json.loads(first.stdout)
+    assert receipt1["export"]["buildkit"] == "v0.34.2"
+    assert "archives" not in receipt1["export"]
+    assert set(receipt1["export"]["staged"]) == {"api", "worker"}
+    solves1 = [row for row in calls(env) if "--metadata-file" in row["args"]]
+    assert [row["args"][-1] for row in solves1] == ["api", "worker"]
+    for row in solves1:
+        name = row["args"][-1]
+        recipe_sha = receipt1["images"][name]["recipe_sha256"]
+        expected_ref = f"{stage_prefix}/{name}:build-v2-{recipe_sha}"
+        target_spec = row["recipe"]["target"][name]
+        assert "tags" not in target_spec
+        assert target_spec["output"] == [
+            {
+                "type": "registry",
+                "oci-mediatypes": "true",
+                "rewrite-timestamp": "true",
+                "name": expected_ref,
+            }
+        ]
+        assert not any(arg == "--allow" for arg in row["args"])
+        assert receipt1["images"][name]["source"] == "built"
+        assert receipt1["images"][name]["layer_cache"]["import_completed"] is False
+        staged_entry = receipt1["export"]["staged"][name]
+        assert staged_entry["ref"] == expected_ref
+        assert staged_entry["digest"].startswith("sha256:")
+        if dual and name == "api":
+            assert set(staged_entry["children"]) == {"linux/amd64", "linux/arm64"}
+        else:
+            assert "children" not in staged_entry
+
+    # Second run: both targets hit build-v2-<recipe_sha256> -> reused, zero buildx solves/creates,
+    # zero layer-cache probes, export.buildkit is null!
+    Path(env["PIPELINE_DOCKER_LOG"]).unlink()
+    curl_log.unlink()
+    second = invoke(
+        repository,
+        env,
+        "build",
+        *base_args,
+        "--stage-prefix",
+        stage_prefix,
+        "--layer-cache",
+        cache_prefix,
+    )
+    assert second.returncode == 0, second.stderr
+    receipt2 = json.loads(second.stdout)
+    assert receipt2["export"]["buildkit"] is None
+    assert receipt2["export"]["staged"] == receipt1["export"]["staged"]
+    for name in ("api", "worker"):
+        assert receipt2["images"][name]["source"] == "reused"
+        assert receipt2["images"][name]["layer_cache"]["import_digest"] is None
+        assert receipt2["images"][name]["layer_cache"]["import_completed"] is None
+    second_calls = calls(env)
+    assert not any("--metadata-file" in row["args"] for row in second_calls)
+    assert not any(row["args"][:1] in (["create"], ["inspect"]) for row in second_calls)
+    probed_refs = [row["ref"] for row in json.loads(curl_log.read_text(encoding="utf-8"))]
+    assert len(probed_refs) == 2
+    assert all(":build-v2-" in r for r in probed_refs)
+
+    # Third run: modify only worker -> api reused, worker rebuilt!
+    (repository / "components/worker/payload.txt").write_text("worker v2\n", encoding="utf-8")
+    commit_all(repository, "update worker only")
+    Path(env["PIPELINE_DOCKER_LOG"]).unlink()
+    third = invoke(
+        repository,
+        env,
+        "build",
+        *base_args,
+        "--stage-prefix",
+        stage_prefix,
+        "--layer-cache",
+        cache_prefix,
+    )
+    assert third.returncode == 0, third.stderr
+    receipt3 = json.loads(third.stdout)
+    assert receipt3["export"]["buildkit"] == "v0.34.2"
+    assert receipt3["images"]["api"]["source"] == "reused"
+    assert receipt3["images"]["worker"]["source"] == "built"
+    solves3 = [row for row in calls(env) if "--metadata-file" in row["args"]]
+    assert [row["args"][-1] for row in solves3] == ["worker"]
+
+
+@pytest.mark.heavy
+def test_remote_staged_verify_reproducibility_and_refusals(tmp_path: Path) -> None:
+    repository = image_fixture(tmp_path)
+    env, store, _, base_args = staged_remote_fixture(tmp_path)
+    stage_prefix = "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo"
+
+    # --verify-reproducibility passes when rebuild matches containerimage.digest.
+    ok = invoke(
+        repository,
+        env,
+        "build",
+        *base_args,
+        "--target",
+        "api",
+        "--stage-prefix",
+        stage_prefix,
+        "--verify-reproducibility",
+    )
+    assert ok.returncode == 0, ok.stderr
+    solves = [row for row in calls(env) if "--metadata-file" in row["args"]]
+    assert len(solves) == 2
+    rebuild_target = solves[1]["recipe"]["target"]["api"]
+    assert "--no-cache" in solves[1]["args"]
+    assert "tags" not in rebuild_target
+    assert rebuild_target["output"] == [
+        {"type": "image", "push": "false", "oci-mediatypes": "true", "rewrite-timestamp": "true"}
+    ]
+
+    # Non-reproducible rebuild fails loudly.
+    bad_repro = invoke(
+        repository,
+        {**env, "FAKE_REBUILD_DIGEST": "sha256:" + "0" * 64},
+        "build",
+        *base_args,
+        "--target",
+        "api",
+        "--stage-prefix",
+        stage_prefix,
+        "--verify-reproducibility",
+    )
+    assert bad_repro.returncode != 0
+    assert "not reproducible" in bad_repro.stderr
+
+    # Post-push digest mismatch is refused.
+    store.write_text("{}", encoding="utf-8")
+    corrupt = invoke(
+        repository,
+        {**env, "FAKE_STAGE_CORRUPT_PUSH": "api"},
+        "build",
+        *base_args,
+        "--target",
+        "api",
+        "--stage-prefix",
+        stage_prefix,
+    )
+    assert corrupt.returncode != 0
+    assert "does not match Buildx digest" in corrupt.stderr
+
+    # Mutual exclusion with --export-directory.
+    exports = tmp_path / "exports"
+    exports.mkdir()
+    both = invoke(
+        repository,
+        env,
+        "build",
+        *base_args,
+        "--export-directory",
+        bash_pwd(exports),
+        "--stage-prefix",
+        stage_prefix,
+    )
+    assert both.returncode != 0
+    assert "mutually exclusive" in both.stderr
+
+    # Must be disjoint from --layer-cache.
+    collide = invoke(
+        repository,
+        env,
+        "plan",
+        *base_args,
+        "--layer-cache",
+        stage_prefix,
+        "--stage-prefix",
+        stage_prefix,
+    )
+    assert collide.returncode != 0
+    assert "disjoint from --layer-cache" in collide.stderr
+
+    # Requires refs/heads/main.
+    branch = invoke(
+        repository,
+        env,
+        "plan",
+        *base_args,
+        "--stage-prefix",
+        stage_prefix,
+        "--git-ref",
+        "refs/heads/feature",
+    )
+    assert branch.returncode != 0
+    assert "refs/heads/main" in branch.stderr

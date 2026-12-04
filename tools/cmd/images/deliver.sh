@@ -33,6 +33,7 @@ declare -rA STEP_NEEDS=(
 readonly CREDENTIALS=' --mirror-authfile --github-token-file --harbor-authfile '
 readonly TABLE_KEYS=(harbor mirror max-archive-bytes stale-after cluster images builder)
 readonly PROFILE_ROW='^profile ([a-z0-9]+([._-][a-z0-9]+)*) dual$'
+readonly STAGE_ROW='^stage ([a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*)$'
 declare -rA TABLE_PATTERN=(
   [harbor]='^harbor (https?)://([a-z0-9.-]+(:[0-9]+)?) ([a-z0-9]+([._-][a-z0-9]+)*)$'
   [mirror]='^mirror ([a-z0-9.-]+(:[0-9]+)?/([a-z0-9-]+)) (private|public [A-Za-z0-9+/=._-]+)$'
@@ -40,7 +41,7 @@ declare -rA TABLE_PATTERN=(
   ["stale-after"]='^stale-after ([1-9][0-9]{0,6})$'
   [cluster]='^cluster ([0-9a-f]{40})$'
   [images]='^images ([^ @]+@sha256:[0-9a-f]{64}) ([^ @]+@sha256:[0-9a-f]{64})$'
-  [builder]='^builder ([A-Za-z0-9-]+/[A-Za-z0-9._-]+) (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml) (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml|none) ((push|workflow_dispatch)(,(push|workflow_dispatch))?) ([a-z0-9]+([._-][a-z0-9]+)*(,[a-z0-9]+([._-][a-z0-9]+)*)*)$'
+  [builder]='^builder ([A-Za-z0-9-]+/[A-Za-z0-9._-]+) (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml) (\.github/workflows/[A-Za-z0-9._-]+\.ya?ml|none) ((push|workflow_dispatch|workflow_run)(,(push|workflow_dispatch|workflow_run)){0,2}) ([a-z0-9]+([._-][a-z0-9]+)*(,[a-z0-9]+([._-][a-z0-9]+)*)*)$'
 )
 readonly ABSENT='(^|[^[:alnum:]])name unknown|repository name not known|(repository|artifact) [^ ]+ not found'
 readonly DENIED='unauthorized|denied|forbidden'
@@ -127,19 +128,32 @@ readonly CHOOSE='
   def sealed: .digest | type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
   def whole: all(.members[]; .live | length == 1);
   def receipt_fits: .size_in_bytes <= 1048576;
+  def archive_ok($dual): whole and (($dual | not) or
+    (.receipt | sealed) and all(.members[].live[0]; sealed and .size_in_bytes <= $max));
+  def staged_ok: $staged and (.any_archive | not) and (.receipt_live | length == 1)
+    and (.receipt != null) and (.receipt | sealed);
   (any($members[]; .dual)) as $dual
   | . as $listed
   | [$runs[] as $run | ($listed["\($run.id)"] | map(latest($run))) as $own
+     | any($own[]; .name | endswith(".oci.tar")) as $any_archive
+     | ([$own[] | select(.name == "images-receipt.json")]) as $receipt_named
+     | ([$receipt_named[] | select(.expired | not)]) as $receipt_live
      | {run: $run,
+        any_archive: $any_archive,
         members: [$members[] | .target as $t | . + {named: [$own[] | select(.name == "\($t).oci.tar")]}
           | .live = [.named[] | select(.expired | not)]],
-        receipt: ([$own[] | select(.name == "images-receipt.json" and (.expired | not)
-          and ($dual or receipt_fits))]
+        receipt_named: $receipt_named,
+        receipt_live: $receipt_live,
+        receipt: ([$receipt_live[] | select($dual or ($staged and ($any_archive | not)) or receipt_fits)]
           | if length == 1 and (.[0] | receipt_fits) then .[0] else null end)}]
-  | (first(.[] | select(whole and (($dual | not) or
-      (.receipt | sealed) and all(.members[].live[0]; sealed and .size_in_bytes <= $max))))
-      | {run, receipt, members: [.members[] | {target, name, artifact: .live[0]} +
-          (if .dual then {dual: true} else {} end)]})
+  | (first(.[] | select(archive_ok($dual) or staged_ok))
+      | if archive_ok($dual) then
+          {transport: "archive", run, receipt, members: [.members[] | {target, name, artifact: .live[0]} +
+            (if .dual then {dual: true} else {} end)]}
+        else
+          {transport: "staged", run, receipt, members: [.members[] | {target, name} +
+            (if .dual then {dual: true} else {} end)]}
+        end)
     // (first(.[] | select($dual and whole)) | {outcome: "refused", refusal: (prefix(.run) +
         (if .receipt | sealed then "an archive has no valid digest or exceeds its byte bound"
          else "a declared dual image requires a same-attempt producer receipt" end) + ": refused")})
@@ -151,6 +165,19 @@ readonly CHOOSE='
         // (first(.members[] | select(.live == [])) | {outcome: "refused", refusal: (prefix($run)
             + "artifact \(.named[0].name) has expired: a full re-run of run \($rerun) of \($workflow), where GitHub "
             + "still allows one, builds it again")}))
+    // (first(.[] | select($staged and (.any_archive | not) and (.receipt_named | length > 0)))
+      | .run as $run
+      | if (.receipt_live | length) > 1 then
+          {outcome: "refused", refusal: (prefix($run)
+            + "GitHub lists \(.receipt_live | length) artifacts named images-receipt.json for its latest attempt: refused")}
+        elif (.receipt_live | length) == 1 then
+          {outcome: "refused", refusal: (prefix($run)
+            + "staged receipt images-receipt.json has no valid digest or exceeds its byte bound: refused")}
+        else
+          {outcome: "refused", refusal: (prefix($run)
+            + "artifact images-receipt.json has expired: a full re-run of run \($run.id) of \($workflow), where GitHub "
+            + "still allows one, builds it again")}
+        end)
     // (.[0] | {outcome: "partial", refusal: (prefix(.run) + ".keroack/images.json declares \([.members[].target]
       | join(", ")) and the run holds no artifact for \([.members[] | select(.named == []) | .target] | join(", "))"
       + ": a partial set, nothing imported")})'
@@ -170,6 +197,14 @@ readonly HEX40="type == \"string\" and length == 40 and test(\"^$COMMIT\$\")"
 # One structural boundary for fetched bindings, before either step visits a destination.
 readonly WHOLE_SET='
   def nonempty: type == "string" and length > 0;
+  def member_fault:
+    if type != "object" then "is not an object with non-empty name, digest and layout strings"
+    elif has("layout") and has("staged") then "cannot name both layout and staged"
+    elif has("staged") then
+      (if all(.name, .digest, .staged; nonempty) then "" else "is not an object with non-empty name, digest and staged strings" end)
+    else
+      (if all(.name, .digest, .layout; nonempty) then "" else "is not an object with non-empty name, digest and layout strings" end)
+    end;
   . as $binding | (if type == "object" then . else {} end) as $entry
   | ($ARGS.positional | . as $pairs | [range(0; length; 2)
       | {key: $pairs[.], value: $pairs[. + 1]}] | from_entries) as $owners
@@ -183,9 +218,8 @@ readonly WHOLE_SET='
        elif ($entry.builder | IN($owners[]) | not) then "builder \($entry.builder) owns no name of the table"
        elif ($entry.commit | '"$HEX40"' | not) then "commit is not forty lowercase hex"
        elif ($entry.members | type != "array" or length == 0) then "members is not a non-empty array"
-       else (first($entry.members | to_entries[] | select(.value | type != "object"
-           or (all(.name, .digest, .layout; nonempty) | not))
-         | "members[\(.key)] is not an object with non-empty name, digest and layout strings")
+       else (first($entry.members | to_entries[] | (.value | member_fault) as $fault | select($fault != "")
+           | "members[\(.key)] \($fault)")
          // (if ($entry.record | type != "object" or (all(.digest, .layout; nonempty) | not))
              then "record is not an object with non-empty digest and layout strings" else "" end)) end)}'
 readonly TIME='type == "string" and (try fromdateiso8601 catch null | type == "number")'
@@ -263,7 +297,7 @@ readonly ARTIFACTS_SHAPE="(.artifacts | type == \"array\" and all(.[]; (.id | $I
 
 declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=()
 declare -a BUILDERS=()
-MODE=pass WORDS='[]'
+MODE=pass WORDS='[]' STAGE_PREFIX="" HARBOR_AUTHORITY=""
 
 function die() {
   printf '%s\n' "$*" >&2
@@ -277,7 +311,8 @@ function usage() {
     '       deliver.sh import --table FILE --work DIRECTORY --harbor-authfile FILE [--restore]' \
     '       deliver.sh mirror --table FILE --work DIRECTORY --mirror-authfile FILE' \
     "The delivery table holds one line per key, builder at least once: ${TABLE_KEYS[*]}" \
-    'An optional profile NAME dual line selects the dual image profile for a table name.'
+    'An optional profile NAME dual line selects the dual image profile for a table name.' \
+    'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.'
 }
 
 # One word of the pass: on standard error as it is decided, and in the step's file.
@@ -337,15 +372,20 @@ function arguments() {
 }
 
 function read_table() {
-  local path="$1" line key candidate n=0 name repository mirror="" project=""
-  local -a names
-  local -A seen=()
+  local path="$1" line key candidate n=0 name repository mirror="" project="" ev
+  local -a names evs
+  local -A seen=() seen_events=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     n=$((n + 1)) key=""
     if [[ "$line" =~ $PROFILE_ROW ]]; then
       name="${BASH_REMATCH[1]}"
       [[ ! -v "DUAL[$name]" ]] || die "the delivery table $path names a profile for $name twice: nothing read"
       DUAL["$name"]=1
+      continue
+    fi
+    if [[ "$line" =~ $STAGE_ROW ]]; then
+      [[ -z "$STAGE_PREFIX" ]] || die "the delivery table $path names stage twice: nothing read"
+      STAGE_PREFIX="${BASH_REMATCH[1]}"
       continue
     fi
     for candidate in "${TABLE_KEYS[@]}"; do
@@ -358,7 +398,7 @@ function read_table() {
     [[ "$key" == builder || ! -v "seen[$key]" ]] || die "the delivery table $path names $key twice: nothing read"
     seen["$key"]=1
     case "$key" in
-      harbor) SCHEME="${BASH_REMATCH[1]}" HARBOR="${BASH_REMATCH[2]}/${BASH_REMATCH[4]}" project="${BASH_REMATCH[4]}" ;;
+      harbor) SCHEME="${BASH_REMATCH[1]}" HARBOR_AUTHORITY="${BASH_REMATCH[2]}" HARBOR="${BASH_REMATCH[2]}/${BASH_REMATCH[4]}" project="${BASH_REMATCH[4]}" ;;
       mirror) mirror="${BASH_REMATCH[1]}" ORG="${BASH_REMATCH[3]}" MIRROR_READER="${BASH_REMATCH[4]}" ;;
       max-archive-bytes) MAX_BYTES="${BASH_REMATCH[1]}" ;;
       stale-after) STALE_AFTER="${BASH_REMATCH[1]}" ;;
@@ -370,6 +410,12 @@ function read_table() {
         seen["$repository"]=1 && BUILDERS+=("$repository")
         CHECKS["$repository"]="${BASH_REMATCH[3]}"
         WORKFLOWS["$repository"]="${BASH_REMATCH[2]} ${BASH_REMATCH[3]%none}" EVENTS["$repository"]="${BASH_REMATCH[4]}"
+        seen_events=()
+        IFS=, read -r -a evs <<< "${BASH_REMATCH[4]}"
+        for ev in "${evs[@]}"; do
+          [[ ! -v "seen_events[$ev]" ]] || die "the delivery table $path names event $ev twice: nothing read"
+          seen_events["$ev"]=1
+        done
         IFS=, read -r -a names <<< "${BASH_REMATCH[8]}"
         for name in "${names[@]}"; do
           [[ ! -v "OWNER[$name]" ]] || die "the delivery table $path names $name twice: nothing read"
@@ -781,7 +827,8 @@ evidence of its archives: refused"
       "$STEP_DIR/artifacts.json"
   done
   verdict="$(jq -c --arg builder "$builder" --arg commit "$commit" --arg workflow "${LIST[0]}" \
-    --slurpfile runs <(printf '%s\n' "${runs[@]}") --argjson members "$members" --argjson max "$MAX_BYTES" "$CHOOSE" \
+    --slurpfile runs <(printf '%s\n' "${runs[@]}") --argjson members "$members" --argjson max "$MAX_BYTES" \
+    --argjson staged "$([[ -n "$STAGE_PREFIX" ]] && echo true || echo false)" "$CHOOSE" \
     "$STEP_DIR/artifacts.json")"
   OUTCOME="$(jq -r '.outcome // "unchecked"' <<< "$verdict")"
   if [[ "$OUTCOME" != unchecked ]]; then
@@ -831,8 +878,8 @@ function source_link() { # config manifest
 
 # Traverse only the admitted two leaves. In a registry, read immutable metadata before
 # permitting the native copy to move layers. The descriptor set also seals the copied layout.
-function dual_closure() { # root document, root descriptor, layout, [registry reference]
-  local root="$1" descriptor="$2" layout="$3" registry="${4:-}" item digest manifest config architecture
+function dual_closure() { # root document, root descriptor, layout, [registry reference], [check-links]
+  local root="$1" descriptor="$2" layout="$3" registry="${4:-}" check_links="${5:-}" item digest manifest config architecture
   local -a children=() documents=() configs=() objects=("$descriptor")
   FAULT="" CLOSURE=""
   if (($(stat -c %s -- "$root") > 4194304)); then
@@ -852,7 +899,7 @@ function dual_closure() { # root document, root descriptor, layout, [registry re
        or ([.manifests[].digest] | unique | length) != 2 then "the index does not name two runnable platforms"
     else "" end' "$root" 2> /dev/null)" || FAULT="the root is not an OCI index"
   [[ -z "$FAULT" ]] || return 0
-  if [[ -z "$registry" ]]; then
+  if [[ -z "$registry" || "$check_links" == check-links ]]; then
     LINK="$(source_link /dev/null "$root")"
     [[ -z "$LINK" ]] || return 0
   fi
@@ -906,7 +953,7 @@ function dual_closure() { # root document, root descriptor, layout, [registry re
       | "its platform is \(.os)/\(.architecture)\(if has("variant") then "/\(.variant)" else "" end)")')" ||
       FAULT="the config is not one JSON object"
     [[ -z "$FAULT" ]] || return 0
-    if [[ -z "$registry" ]]; then
+    if [[ -z "$registry" || "$check_links" == check-links ]]; then
       LINK="$(source_link "$config" "${documents[$item]}")"
       [[ -z "$LINK" ]] || return 0
     fi
@@ -1093,21 +1140,29 @@ function pulled_record() { # layout digest
 function bind() { # builder commit binding supersedes (JSON), null for a pending commit
   local builder="$1" commit="$2" binding="$3" dir member target name artifact id bytes digest served receipt=null profile shape
   local record="" layout="" images='[]' extra='[]' document first="" pulled="" slots="" run path
-  local declared_dual=false receipt_file=""
+  local declared_dual=false receipt_file="" transport stage_base="" staged_ref="" is_dual
   local -a members
   REFUSAL="" WHY=""
   dir="$STEP_DIR/$builder/$commit"
   run="$(jq .run.id <<< "$binding")"
+  transport="$(jq -r '.transport // "archive"' <<< "$binding")"
   rm -rf -- "$dir"
-  mkdir -p -- "$dir/download" "$dir/images"
+  mkdir -p -- "$dir/download"
+  if [[ "$transport" != staged ]]; then
+    mkdir -p -- "$dir/images"
+  fi
   if jq -e 'any(.members[]; .dual == true)' <<< "$binding" > /dev/null; then declared_dual=true; fi
-  if [[ "$4" == null && "$declared_dual" == false ]]; then
+  if [[ "$4" == null && "$declared_dual" == false && "$transport" != staged ]]; then
     receipt="$(jq -c '.receipt | if .digest then {artifact: .id, digest} else null end' <<< "$binding")"
   elif read -r id < <(jq -r '.receipt.id // empty' <<< "$binding"); then
     path="/repos/$builder/actions/artifacts/$id/zip"
     download "$builder" "$commit" "$path" "$dir/download/images-receipt.json" 1048576
-    if [[ "$STATUS" == 410 && "$declared_dual" == true ]]; then
-      REFUSAL="$builder@$commit run $run: the same-attempt dual producer receipt expired: refused"
+    if [[ "$STATUS" == 410 && ("$declared_dual" == true || "$transport" == staged) ]]; then
+      if [[ "$transport" == staged ]]; then
+        REFUSAL="$builder@$commit run $run: the same-attempt staged producer receipt expired: refused"
+      else
+        REFUSAL="$builder@$commit run $run: the same-attempt dual producer receipt expired: refused"
+      fi
     fi
     if [[ "$STATUS" != 410 && -z "$REFUSAL" ]]; then
       served="$(sha256 "$dir/download/images-receipt.json")" digest="$(jq -r '.receipt.digest // "none"' <<< "$binding")"
@@ -1129,63 +1184,124 @@ and GitHub records $digest: refused"
     fi
   fi
   mapfile -t members < <(jq -c '.members[]' <<< "$binding")
-  for member in "${members[@]}"; do
-    read -r target name < <(jq -r '"\(.target) \(.name)"' <<< "$member")
-    read -r id artifact bytes digest < <(jq -r '.artifact | "\(.id) \(.name) \(.size_in_bytes) \(.digest // "none")"' <<< "$member")
-    if ((bytes > MAX_BYTES)); then
-      REFUSAL="$builder@$commit $artifact: $bytes bytes, over the $MAX_BYTES a delivery may carry: refused"
-    else
-      path="/repos/$builder/actions/artifacts/$id/zip"
-      download "$builder" "$commit" "$path" "$dir/download/$artifact" "$MAX_BYTES"
-      case "$STATUS" in
-        410) REFUSAL="$builder@$commit run $run: artifact $artifact has expired: a full re-run of run $run of \
-${LIST[0]}, where GitHub still allows one, builds it again" ;;
-        *)
-          if [[ -z "$REFUSAL" ]]; then
-            served="$(sha256 "$dir/download/$artifact")"
-            [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id $artifact: its bytes hash to $served \
-and GitHub records $digest: refused"
-          fi
-          ;;
-      esac
-    fi
-    if [[ -z "$REFUSAL" ]]; then
-      profile="$OCI_MANIFEST" shape="one linux/amd64 image"
-      if jq -e '.dual == true' <<< "$member" > /dev/null; then
-        profile="$OCI_INDEX" shape="one linux/amd64 and linux/arm64 index"
-      fi
-      verify_archive "$dir/download/$artifact" "$(mktemp -d -p "$dir/download")" "$dir/images/$target" "$profile"
-      [[ -z "$FAULT" ]] || REFUSAL="$builder@$commit $artifact: not $shape with every blob in the \
-archive ($FAULT): refused"
-      [[ -z "$LINK" ]] || REFUSAL="$builder@$commit $artifact: its configuration links it to $LINK, a repository of \
-$ORG: refused"
-      if [[ -z "$REFUSAL" && "$profile" == "$OCI_INDEX" ]]; then
-        if ! document_fault "$receipt_file" ||
-          ! jq -e --arg commit "$commit" --arg ref refs/heads/main --arg target "$target" --arg repository "$HARBOR/$name" \
-            --arg root "$ROOT" --arg archive_sha "${digest#sha256:}" --argjson children "$CHILDREN" \
-            -f "${DESCRIPTOR%/*}/dual-receipt.jq" "$receipt_file" > /dev/null 2>&1; then
-          REFUSAL="$builder@$commit $artifact: its same-attempt producer receipt does not bind the exact dual archive and both children: refused"
-        fi
-      fi
-      rm -rf -- "$dir/download" && mkdir -- "$dir/download"
-    fi
-    if [[ -n "$REFUSAL" ]]; then
-      WHY="${WHY:-$REFUSAL}"
+  if [[ "$transport" == staged ]]; then
+    stage_base="${HARBOR_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
+    if [[ -z "$receipt_file" ]] || ! document_fault "$receipt_file" ||
+      ! jq -e --arg commit "$commit" --arg harbor "$HARBOR" --arg stage_base "$stage_base" \
+        --argjson members "$(jq -c '.members' <<< "$binding")" '
+        def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+        . as $root | ($members | map(.target) | sort) as $targets |
+        .schema == 1 and .source_commit == $commit and .git_ref == "refs/heads/main" and
+        (.images | type == "object" and keys == $targets) and
+        (.export | type == "object" and (has("archives") | not) and
+          (.staged | type == "object" and keys == $targets) and
+          (if any($root.images[]; .source == "built") then
+             (.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+"))
+           else
+             (.buildkit == null or (.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+")))
+           end)) and
+        all($members[]; . as $m |
+          (.dual == true) as $dual |
+          $root.images[$m.target] as $img |
+          $root.export.staged[$m.target] as $st |
+          ($img | .repository == ($harbor + "/" + $m.name) and .container_client == "remote" and
+            (.source == "built" or .source == "reused") and .published == false and
+            has("digest") and .digest == null and has("reference") and .reference == null and
+            (.recipe_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z")) and
+            (if $dual then (has("platform") | not) and .platforms == ["linux/amd64", "linux/arm64"]
+             else (has("platforms") | not) and .platform == "linux/amd64" end)) and
+          ($st | .ref == ($stage_base + "/" + $m.target + ":build-v2-" + $img.recipe_sha256) and
+            (.digest | digest) and
+            (if $dual then
+               (keys == ["children", "digest", "ref"]) and
+               (.children | type == "object" and keys == ["linux/amd64", "linux/arm64"] and
+                 all(.[]; digest) and ([.[]] | unique | length) == 2)
+             else
+               (keys == ["digest", "ref"])
+             end)))
+      ' "$receipt_file" > /dev/null 2>&1; then
+      REFUSAL="$builder@$commit run $run: its staged producer receipt is invalid or does not match the declared targets: refused"
+      WHY="$REFUSAL"
       rm -rf -- "$dir"
       return 0
     fi
-    served="$(jq -r --arg name "$name" --arg commit "$commit" '.repositories[$name].harbor[$commit] // ""' "$WORK/survey.json")"
-    if [[ -n "$served" && "$served" != "$ROOT" ]]; then
-      word held "$builder@$commit" "$HARBOR/$name:$commit is $served in Harbor and run $run built $ROOT, and no \
+    for member in "${members[@]}"; do
+      read -r target name is_dual < <(jq -r '"\(.target) \(.name) \(.dual == true)"' <<< "$member")
+      ROOT="$(jq -r --arg t "$target" '.export.staged[$t].digest' "$receipt_file")"
+      CHILDREN="$(jq -c --arg t "$target" '.export.staged[$t].children // null' "$receipt_file")"
+      served="$(jq -r --arg name "$name" --arg commit "$commit" '.repositories[$name].harbor[$commit] // ""' "$WORK/survey.json")"
+      if [[ -n "$served" && "$served" != "$ROOT" ]]; then
+        word held "$builder@$commit" "$HARBOR/$name:$commit is $served in Harbor and run $run built $ROOT, and no \
 delivery record at both registries names $served: held, nothing written; an operator decides which digest stands and \
 deletes the tag where it does not"
-      rm -rf -- "$dir"
-      return 0
-    fi
-    images="$(jq -c --argjson member "$member" --argjson run "$run" --arg digest "$ROOT" \
-      --arg layout "$dir/images/$target" '. + [$member | {target, name, run: $run,
-        artifact: (.artifact | {id, name, digest, bytes: .size_in_bytes}), digest: $digest, layout: $layout}]' <<< "$images")"
-  done
+        rm -rf -- "$dir"
+        return 0
+      fi
+      staged_ref="$stage_base/$target@$ROOT"
+      images="$(jq -c --arg target "$target" --arg name "$name" --argjson run "$run" --arg digest "$ROOT" \
+        --arg staged "$staged_ref" --argjson dual "$is_dual" --argjson children "$CHILDREN" '
+        . + [{target: $target, name: $name, run: $run, digest: $digest, staged: $staged, dual: $dual}
+          + (if $children == null then {} else {children: $children} end)]' <<< "$images")"
+    done
+  else
+    for member in "${members[@]}"; do
+      read -r target name < <(jq -r '"\(.target) \(.name)"' <<< "$member")
+      read -r id artifact bytes digest < <(jq -r '.artifact | "\(.id) \(.name) \(.size_in_bytes) \(.digest // "none")"' <<< "$member")
+      if ((bytes > MAX_BYTES)); then
+        REFUSAL="$builder@$commit $artifact: $bytes bytes, over the $MAX_BYTES a delivery may carry: refused"
+      else
+        path="/repos/$builder/actions/artifacts/$id/zip"
+        download "$builder" "$commit" "$path" "$dir/download/$artifact" "$MAX_BYTES"
+        case "$STATUS" in
+          410) REFUSAL="$builder@$commit run $run: artifact $artifact has expired: a full re-run of run $run of \
+${LIST[0]}, where GitHub still allows one, builds it again" ;;
+          *)
+            if [[ -z "$REFUSAL" ]]; then
+              served="$(sha256 "$dir/download/$artifact")"
+              [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id $artifact: its bytes hash to $served \
+and GitHub records $digest: refused"
+            fi
+            ;;
+        esac
+      fi
+      if [[ -z "$REFUSAL" ]]; then
+        profile="$OCI_MANIFEST" shape="one linux/amd64 image"
+        if jq -e '.dual == true' <<< "$member" > /dev/null; then
+          profile="$OCI_INDEX" shape="one linux/amd64 and linux/arm64 index"
+        fi
+        verify_archive "$dir/download/$artifact" "$(mktemp -d -p "$dir/download")" "$dir/images/$target" "$profile"
+        [[ -z "$FAULT" ]] || REFUSAL="$builder@$commit $artifact: not $shape with every blob in the \
+archive ($FAULT): refused"
+        [[ -z "$LINK" ]] || REFUSAL="$builder@$commit $artifact: its configuration links it to $LINK, a repository of \
+$ORG: refused"
+        if [[ -z "$REFUSAL" && "$profile" == "$OCI_INDEX" ]]; then
+          if ! document_fault "$receipt_file" ||
+            ! jq -e --arg commit "$commit" --arg ref refs/heads/main --arg target "$target" --arg repository "$HARBOR/$name" \
+              --arg root "$ROOT" --arg archive_sha "${digest#sha256:}" --argjson children "$CHILDREN" \
+              -f "${DESCRIPTOR%/*}/dual-receipt.jq" "$receipt_file" > /dev/null 2>&1; then
+            REFUSAL="$builder@$commit $artifact: its same-attempt producer receipt does not bind the exact dual archive and both children: refused"
+          fi
+        fi
+        rm -rf -- "$dir/download" && mkdir -- "$dir/download"
+      fi
+      if [[ -n "$REFUSAL" ]]; then
+        WHY="${WHY:-$REFUSAL}"
+        rm -rf -- "$dir"
+        return 0
+      fi
+      served="$(jq -r --arg name "$name" --arg commit "$commit" '.repositories[$name].harbor[$commit] // ""' "$WORK/survey.json")"
+      if [[ -n "$served" && "$served" != "$ROOT" ]]; then
+        word held "$builder@$commit" "$HARBOR/$name:$commit is $served in Harbor and run $run built $ROOT, and no \
+delivery record at both registries names $served: held, nothing written; an operator decides which digest stands and \
+deletes the tag where it does not"
+        rm -rf -- "$dir"
+        return 0
+      fi
+      images="$(jq -c --argjson member "$member" --argjson run "$run" --arg digest "$ROOT" \
+        --arg layout "$dir/images/$target" '. + [$member | {target, name, run: $run,
+          artifact: (.artifact | {id, name, digest, bytes: .size_in_bytes}), digest: $digest, layout: $layout}]' <<< "$images")"
+    done
+  fi
   rmdir -- "$dir/download"
   document="$(jq -cjSn --arg builder "$builder" --arg commit "$commit" --slurpfile binding <(printf '%s' "$binding") \
     --argjson images "$images" --argjson supersedes "$4" --argjson receipt "$receipt" --arg build "${LIST[0]}" \
@@ -1195,8 +1311,8 @@ deletes the tag where it does not"
       qualification: {statement: $statement,
         build: {workflow: $build, run: $binding.run.id, event: $binding.run.event},
         checks: ($binding.checks | if . then {workflow: $checks, run: .id, event: .event} else null end)},
-      images: [$images[] | {target, run, artifact, digest, harbor: "\($harbor)/\(.name):\($commit)",
-        mirror: "\($mirror)/\(.name):\($commit)"}],
+      images: [$images[] | ({target, run, digest, harbor: "\($harbor)/\(.name):\($commit)",
+        mirror: "\($mirror)/\(.name):\($commit)"} + (if has("staged") then {staged} else {artifact} end))],
       supersedes: $supersedes,
       publisher: {cluster: $cluster, fetch_image: $fetch, copy_image: $copy},
       receipt: $receipt}')"
@@ -1235,7 +1351,12 @@ ${slots#*$'\n'}: held, nothing written; an operator decides whether the record s
   fi
   SETS="$(jq -c --arg builder "$builder" --arg commit "$commit" --argjson run "$run" \
     --argjson images "$images" --arg digest "$record" --arg layout "$layout" '. + [{set: "\($builder)@\($commit)",
-      builder: $builder, commit: $commit, run: $run, members: [$images[] | {target, name, digest, layout}],
+      builder: $builder, commit: $commit, run: $run,
+      members: [$images[] | if has("staged") then
+        ({target, name, digest, staged, dual} + (if has("children") then {children} else {} end))
+      else
+        {target, name, digest, layout}
+      end],
       record: {digest: $digest, layout: $layout}}]' <<< "$SETS")"
 }
 
@@ -1603,15 +1724,126 @@ function import_conflict() { # reference expected
 names $SERVED: held, nothing written; an operator decides which digest stands and deletes the tag where it does not"
 }
 
+function verify_staged_member() { # member builder commit
+  local member="$1" builder="$2" commit="$3" target name digest staged dual children expected_dual=false
+  local reference expected_staged manifest="$STEP_DIR/staged-manifest" config="$STEP_DIR/staged-config"
+  local fault="" expected_cfg_digest expected_cfg_size actual_cfg_size scratch descriptor observed_children
+  local FAULT="" LINK="" CLOSURE=""
+  local -a READ=(--authfile "${ARG["--harbor-authfile"]}")
+  target="$(jq -r '.target // ""' <<< "$member")"
+  name="$(jq -r .name <<< "$member")"
+  digest="$(jq -r .digest <<< "$member")"
+  staged="$(jq -r .staged <<< "$member")"
+  dual="$(jq -r 'if .dual == true then "true" elif .dual == false then "false" else "invalid" end' <<< "$member")"
+  children="$(jq -c '.children // null' <<< "$member")"
+  reference="$HARBOR/$name:$commit"
+  destination_check pass "$name" "$commit" "$builder" "$commit" || return 1
+  if [[ -z "$STAGE_PREFIX" ]]; then
+    import_refused "$reference" "the delivery table declares no stage prefix"
+    return 1
+  fi
+  if [[ ! "$target" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,47}$ || ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    import_refused "$reference" "staged member target or digest is invalid"
+    return 1
+  fi
+  expected_staged="${HARBOR_AUTHORITY}/${STAGE_PREFIX}/${builder,,}/$target@$digest"
+  if [[ "$staged" != "$expected_staged" ]]; then
+    import_refused "$reference" "staged reference $staged does not match expected $expected_staged"
+    return 1
+  fi
+  if [[ -v "DUAL[$name]" ]]; then expected_dual=true; fi
+  if [[ "$dual" != "$expected_dual" ]]; then
+    import_refused "$reference" "staged dual flag disagrees with trusted image profile"
+    return 1
+  fi
+  if [[ "$expected_dual" == true ]] && ! jq -ne --argjson c "$children" '
+    def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+    $c | type == "object" and keys == ["linux/amd64", "linux/arm64"]
+      and all(.[]; digest) and ([.[]] | unique | length) == 2
+  ' > /dev/null 2>&1; then
+    import_refused "$reference" "staged dual member lacks valid receipt children"
+    return 1
+  fi
+  if ! copy_tool inspect --raw "${READ[@]}" "docker://$staged" > "$manifest"; then
+    import_refused "$reference" "could not inspect staged manifest $staged ($LAST)"
+    return 1
+  fi
+  if [[ "$(sha256 "$manifest")" != "$digest" ]]; then
+    rm -f -- "$manifest"
+    import_refused "$reference" "staged manifest does not hash to $digest"
+    return 1
+  fi
+  fault="$(document_fault "$manifest" "its manifest" "$EXACT")" || fault="its manifest is not one JSON object"
+  if [[ -z "$fault" && "$expected_dual" == true ]]; then
+    if ! is_index "$manifest"; then
+      fault="the root is not an OCI index"
+    else
+      scratch="$STEP_DIR/staged-dual"
+      rm -rf -- "$scratch"
+      mkdir -p -- "$scratch/blobs/sha256"
+      descriptor="$(jq -cn --arg mediaType "$OCI_INDEX" --arg digest "$digest" \
+        --argjson size "$(stat -c %s -- "$manifest")" \
+        '{mediaType: $mediaType, digest: $digest, size: $size}')"
+      dual_closure "$manifest" "$descriptor" "$scratch" "docker://${staged%@*}" check-links
+      rm -rf -- "$scratch"
+      fault="$FAULT"
+      if [[ -z "$fault" && -n "$LINK" ]]; then
+        fault="its configuration links it to $LINK, a repository of $ORG"
+      elif [[ -z "$fault" ]]; then
+        observed_children="$(jq -c '.manifests | map({key: ("linux/" + .platform.architecture), value: .digest}) | from_entries' "$manifest")"
+        if ! jq -ne --argjson a "$observed_children" --argjson b "$children" '$a == $b' > /dev/null; then
+          fault="staged dual index children do not match receipt children"
+        fi
+      fi
+    fi
+  elif [[ -z "$fault" ]]; then
+    if (($(stat -c %s -- "$manifest") > 4194304)); then
+      fault="the manifest is not a bounded OCI image manifest"
+    fi
+    [[ -n "$fault" ]] || fault="$(image_manifest_fault "$manifest" false)" || fault="the manifest is not an OCI image manifest"
+    [[ -n "$fault" ]] || fault="$(manifest_bounds "$manifest" image)" || fault="the manifest is not an OCI image manifest"
+    if [[ -z "$fault" ]]; then
+      if ! copy_tool inspect --raw --config "${READ[@]}" "docker://$staged" > "$config"; then
+        fault="could not inspect staged config ($LAST)"
+      else
+        read -r expected_cfg_digest expected_cfg_size < <(jq -r '"\(.config.digest) \(.config.size)"' "$manifest")
+        actual_cfg_size="$(stat -c %s -- "$config")"
+        if [[ "$actual_cfg_size" != "$expected_cfg_size" || "$(sha256 "$config")" != "$expected_cfg_digest" ]]; then
+          fault="staged config blob does not match its manifest descriptor"
+        else
+          fault="$(document_fault "$config" "its config" "$CONFIG")" || fault="its config is not one JSON object"
+          if [[ -z "$fault" ]]; then
+            LINK="$(source_link "$config" "$manifest")"
+            [[ -z "$LINK" ]] || fault="its configuration links it to $LINK, a repository of $ORG"
+          fi
+        fi
+      fi
+    fi
+  fi
+  rm -f -- "$manifest" "$config"
+  if [[ -n "$fault" ]]; then
+    import_refused "$reference" "$fault"
+    return 1
+  fi
+}
+
 # A successful copy and an immutable refusal both need the tag read back.
-function import_destination() { # name tag digest layout builder commit
-  local name="$1" tag="$2" expected="$3" layout="$4" reference="$HARBOR/$1:$2" status=0 written=""
-  destination_check pass "$name" "$tag" "$5" "$6" && layout_check "$layout" "$expected" "$reference" || return 1
+function import_destination() { # name tag digest source builder commit [kind: archive|staged]
+  local name="$1" tag="$2" expected="$3" src="$4" builder="$5" commit="$6" kind="${7:-archive}"
+  local reference="$HARBOR/$1:$2" status=0 written=""
+  local -a src_args=()
+  destination_check pass "$name" "$tag" "$builder" "$commit" || return 1
+  if [[ "$kind" == staged ]]; then
+    src_args=(--src-authfile "${ARG["--harbor-authfile"]}" "docker://$src")
+  else
+    layout_check "$src" "$expected" "$reference" || return 1
+    src_args=("oci:$src")
+  fi
   harbor_digest "$reference"
   if ((READ_STATUS == 2)); then
     rm -f -- "$STEP_DIR/digest"
     copy_tool copy --all --preserve-digests --dest-authfile "${ARG["--harbor-authfile"]}" \
-      --digestfile "$STEP_DIR/digest" "oci:$layout" "docker://$reference" > /dev/null || status=$?
+      --digestfile "$STEP_DIR/digest" "${src_args[@]}" "docker://$reference" > /dev/null || status=$?
     if ((status == 0)); then
       [[ ! -f "$STEP_DIR/digest" ]] || IFS= read -r written < "$STEP_DIR/digest" || :
       if [[ "$written" != "$expected" ]]; then
@@ -1751,7 +1983,7 @@ function restore_record_eligible() { # restore entry
 }
 
 function import() {
-  local entry builder commit name tag digest layout bound member complete
+  local entry builder commit name tag digest layout staged bound member complete
   local -a members bindings=() records=()
   local -A FENCED=() pulled_members=()
   if [[ "$MODE" == pass ]]; then
@@ -1791,12 +2023,30 @@ function import() {
       done
       [[ "$complete" == true ]] || continue
       for member in "${members[@]}"; do
+        staged="$(jq -r '.staged // ""' <<< "$member")"
+        if [[ -n "$staged" ]]; then
+          verify_staged_member "$member" "$builder" "$commit" || {
+            complete=false
+            break
+          }
+        fi
+      done
+      [[ "$complete" == true ]] || continue
+      for member in "${members[@]}"; do
         name="$(jq -r .name <<< "$member")" digest="$(jq -r .digest <<< "$member")"
-        layout="$(jq -r .layout <<< "$member")"
-        import_destination "$name" "$commit" "$digest" "$layout" "$builder" "$commit" || {
-          complete=false
-          break
-        }
+        staged="$(jq -r '.staged // ""' <<< "$member")"
+        if [[ -n "$staged" ]]; then
+          import_destination "$name" "$commit" "$digest" "$staged" "$builder" "$commit" staged || {
+            complete=false
+            break
+          }
+        else
+          layout="$(jq -r .layout <<< "$member")"
+          import_destination "$name" "$commit" "$digest" "$layout" "$builder" "$commit" archive || {
+            complete=false
+            break
+          }
+        fi
       done
       [[ "$complete" == true ]] || continue
       digest="$(jq -r .record.digest <<< "$bound")" layout="$(jq -r .record.layout <<< "$bound")"

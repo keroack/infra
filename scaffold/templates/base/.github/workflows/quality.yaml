@@ -6,6 +6,7 @@ name: Quality
 # job's timeout-minutes, so each step it runs carries its own.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:

@@ -122,16 +122,32 @@ declare -a cli_env=()
 cache_project="${KEROACK_LAYER_CACHE_PROJECT:-}"
 cache_authfile="${KEROACK_LAYER_CACHE_AUTHFILE:-}"
 cache_ca="${KEROACK_LAYER_CACHE_CA:-}"
+stage_project="${KEROACK_IMAGE_STAGE_PROJECT:-}"
+staged_mode=false
 if [[ "$estate_job" == true ]]; then
   [[ -n "$cache_project" && -n "$cache_authfile" && -n "$cache_ca" ]] ||
     die 'The estate job requires its projected layer-cache project, authfile and CA.'
+elif [[ -n "$stage_project" ]]; then
+  staged_mode=true
 fi
-if [[ -n "$cache_project" || -n "$cache_authfile" || -n "$cache_ca" ]]; then
-  [[ -n "$cache_project" && -n "$cache_authfile" ]] ||
-    die 'KEROACK_LAYER_CACHE_PROJECT and KEROACK_LAYER_CACHE_AUTHFILE must be set together.'
-  [[ "$CLIENT" == remote && "${ACT:-}" != true && "$GIT_REF" == refs/heads/main &&
-    ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch) ]] ||
-    die 'Explicit layer caching requires remote non-act main push or workflow_dispatch.'
+if [[ "$staged_mode" == true || -n "$cache_project" || -n "$cache_authfile" || -n "$cache_ca" ]]; then
+  if [[ "$staged_mode" == true ]]; then
+    [[ "$CLIENT" == remote && "${ACT:-}" != true && "$GIT_REF" == refs/heads/main &&
+      ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "${GITHUB_EVENT_NAME:-}" == workflow_run) ]] ||
+      die 'Staged image transport requires remote non-act main push, workflow_dispatch, or workflow_run.'
+    [[ -n "$cache_authfile" && -n "$cache_ca" ]] ||
+      die 'KEROACK_IMAGE_STAGE_PROJECT requires KEROACK_LAYER_CACHE_AUTHFILE and KEROACK_LAYER_CACHE_CA.'
+    # shellcheck source=tools/internal/images/layer-cache.sh
+    source "$GITHUB_ACTION_PATH/../../../tools/internal/images/layer-cache.sh"
+    image_cache_validate_prefix "$stage_project" ||
+      die 'Invalid KEROACK_IMAGE_STAGE_PROJECT repository prefix.'
+  else
+    [[ -n "$cache_project" && -n "$cache_authfile" ]] ||
+      die 'KEROACK_LAYER_CACHE_PROJECT and KEROACK_LAYER_CACHE_AUTHFILE must be set together.'
+    [[ "$CLIENT" == remote && "${ACT:-}" != true && "$GIT_REF" == refs/heads/main &&
+      ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "${GITHUB_EVENT_NAME:-}" == workflow_run) ]] ||
+      die 'Explicit layer caching requires remote non-act main push, workflow_dispatch, or workflow_run.'
+  fi
   repo_lower="${GITHUB_REPOSITORY:-}"
   repo_lower="${repo_lower,,}"
   owner="${repo_lower%%/*}"
@@ -145,7 +161,8 @@ if [[ -n "$cache_project" || -n "$cache_authfile" || -n "$cache_ca" ]]; then
   auth_dir="$(mktemp -d "$RUNNER_TEMP/.keroack-layer-cache.XXXXXX")"
   chmod 700 -- "$auth_dir"
   (umask 077 && install -m 0600 -- "$cache_authfile" "$auth_dir/config.json")
-  arguments+=(--layer-cache "$cache_project/$repo_lower")
+  [[ -z "$cache_project" ]] || arguments+=(--layer-cache "$cache_project/$repo_lower")
+  [[ "$staged_mode" != true ]] || arguments+=(--stage-prefix "$stage_project/$repo_lower")
   cli_env=(-u DOCKER_AUTH_CONFIG -u KEROACK_LAYER_CACHE_AUTHFILE
     "DOCKER_CONFIG=$auth_dir" "KEROACK_LAYER_CACHE_CA=$cache_ca")
 fi
@@ -204,13 +221,19 @@ if [[ "$CLIENT" == remote ]]; then
   mkdir -m 0700 -- "$directory"
   receipt="$directory/images-receipt.json"
   for target in "${selected_targets[@]}"; do
-    archives+=("$directory/$target.oci.tar")
+    if [[ "$staged_mode" != true ]]; then
+      archives+=("$directory/$target.oci.tar")
+    fi
     if [[ "$explicit_targets" == true ]]; then
       arguments+=(--target "$target")
     fi
   done
-  arguments+=(--buildkit-host "${BUILDKIT_HOST:-}" --export-directory "$directory"
-    --buildx-binary "$buildx")
+  if [[ "$staged_mode" == true ]]; then
+    arguments+=(--buildkit-host "${BUILDKIT_HOST:-}" --buildx-binary "$buildx")
+  else
+    arguments+=(--buildkit-host "${BUILDKIT_HOST:-}" --export-directory "$directory"
+      --buildx-binary "$buildx")
+  fi
 else
   if [[ "$explicit_targets" == true ]]; then
     [[ "$TARGETS" != *[$'\r\n']* ]] || die 'targets cannot contain CR or LF.'
@@ -239,71 +262,112 @@ jq -se 'length == 1 and (.[0] | type == "object" and .schema == 1 and (.images |
 record="receipt=$receipt"
 if [[ "$CLIENT" == remote ]]; then
   targets_json="$(jq "${jq_binary[@]}" -cn '$ARGS.positional' --args -- "${selected_targets[@]}")"
-  jq "${jq_binary[@]}" -e --argjson targets "$targets_json" '
-    (.images | keys) == $targets and (.export.archives | keys) == $targets
-  ' "$receipt" > /dev/null || die 'The receipt must name every selected archive.'
-  declare -a archive_pairs=()
-  for target in "${selected_targets[@]}"; do
-    archive="$directory/$target.oci.tar"
-    archive_hash="$(jq "${jq_binary[@]}" -er --arg target "$target" '
-      .export.archives[$target].sha256 | select(type == "string" and test("\\A[0-9a-f]{64}\\z"))
-    ' "$receipt")" || die "The receipt must name the declared archive and its checksum for $target."
-    [[ -f "$archive" && ! -L "$archive" ]] || die "The declared archive is missing or not regular: $target"
-    sha256sum --check --status <(printf '%s  -\n' "$archive_hash") < "$archive" ||
-      die "The declared archive checksum does not match for $target."
-    if [[ "$estate_job" == true ]]; then
-      cache_tag="$(printf '%s' "$target:$GIT_REF" | sha256sum)"
-      cache_ref="$cache_project/$repo_lower/$target:cache-v2-${cache_tag%% *}"
-      jq -e --arg cache "$cache_ref" '
-        def digest: strings | select(test("\\Asha256:[0-9a-f]{64}\\z"));
-        (has("owning_source") | not) and
-        (.images.job.layer_cache | .import_ref == $cache and .export_ref == $cache and has("import_digest") and
-          ((.import_completed == false and .import_digest == null) or
-           (.import_completed == true and any(.import_digest; digest))))
-      ' "$receipt" > /dev/null || die 'The estate receipt does not bind the job layer cache.'
-    fi
-    dual="$(jq -r --arg target "$target" '.images[$target] | has("platforms")' <<< "$committed")"
-    if [[ "$dual" == true ]]; then
-      manifest="$(jq -er --arg target "$target" '.export.archives[$target].digest
-        | strings | select(test("\\Asha256:[0-9a-f]{64}\\z"))' "$receipt")" ||
-        die "The dual receipt must seal an exact OCI index for $target."
-      tar -xOf - index.json < "$archive" | jq -se --arg digest "$manifest" '
-        length == 1 and (.[0].manifests | length == 1 and
-          .[0].digest == $digest and .[0].mediaType == "application/vnd.oci.image.index.v1+json")' > /dev/null ||
-        die "The archive must hold the OCI index named by its receipt for $target."
-      manifest_hash="${manifest#sha256:}"
-      index_file="$(mktemp "$directory/.keroack-oci-index.XXXXXX")"
-      tar -xOf - -- "blobs/sha256/$manifest_hash" < "$archive" | head -c 4194305 > "$index_file" ||
-        die "The archive must contain the sealed OCI index blob for $target."
-      if [[ "$(stat -c %s -- "$index_file")" -gt 4194304 ]] ||
-        ! sha256sum --check --status <(printf '%s  -\n' "$manifest_hash") < "$index_file"; then
-        die "The archive must contain the OCI index blob matching the receipt digest for $target."
-      fi
-      child_digests="$(jq -cse '
-        select(length == 1) | .[0] | select(.schemaVersion == 2 and .mediaType == "application/vnd.oci.image.index.v1+json")
-        | .manifests | select(length == 2)
-        | map({key: (.platform.os + "/" + .platform.architecture), value: .digest}) | from_entries
-      ' "$index_file")" || die "The dual archive must declare both runnable children for $target."
+  if [[ "$staged_mode" == true ]]; then
+    stage_prefix="$stage_project/$repo_lower"
+    jq "${jq_binary[@]}" -e --argjson targets "$targets_json" '
+      (.images | keys) == $targets and (.export.staged | keys) == $targets and
+      (.export | has("archives") | not) and
+      (if any(.images[]; .source == "built") then
+         (.export.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+"))
+       else
+         (.export.buildkit == null or (.export.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+")))
+       end)
+    ' "$receipt" > /dev/null || die 'The receipt must name every selected staged image.'
+    for target in "${selected_targets[@]}"; do
+      dual="$(jq -r --arg target "$target" '.images[$target] | has("platforms")' <<< "$committed")"
       repository="$(jq -er --arg target "$target" '.images[$target].repository' <<< "$committed")"
-      jq -e --arg target "$target" --arg repository "$repository" --arg commit "$COMMIT_OID" --arg ref "$GIT_REF" \
-        --arg root "$manifest" --arg archive_sha "$archive_hash" --argjson children "$child_digests" \
-        -f "$GITHUB_ACTION_PATH/../../../tools/cmd/images/dual-receipt.jq" "$receipt" > /dev/null ||
-        die "The producer receipt must bind the exact dual archive and both children for $target."
-      rm -f -- "$index_file"
-      index_file=""
-    fi
-    archive_pairs+=("$target" "$archive")
-  done
-  archives_json="$(jq "${jq_binary[@]}" -cn '
-    [$ARGS.positional as $a | range(0; $a | length; 2) | {key: $a[.], value: $a[. + 1]}] | from_entries
-  ' --args -- "${archive_pairs[@]}")"
-  [[ "$archives_json" != *[$'\r\n']* ]] || die 'Archive output map cannot contain CR or LF.'
-  if ((${#selected_targets[@]} == 1)); then
-    record+=$'\n'"archive=${archives[0]}"
-  else
+      jq "${jq_binary[@]}" -e --arg target "$target" --arg repository "$repository" \
+        --arg commit "$COMMIT_OID" --arg ref "$GIT_REF" --arg stage_prefix "$stage_prefix" \
+        --argjson dual "$dual" '
+        def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+        .schema == 1 and .source_commit == $commit and .git_ref == $ref and
+        (.images[$target] | .repository == $repository and .container_client == "remote" and
+          (.source == "built" or .source == "reused") and .published == false and
+          has("digest") and .digest == null and has("reference") and .reference == null and
+          (.recipe_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z")) and
+          (if $dual then (has("platform") | not) and .platforms == ["linux/amd64", "linux/arm64"]
+           else (has("platforms") | not) and .platform == "linux/amd64" end)) and
+        (.export.staged[$target] as $s |
+          $s.ref == ($stage_prefix + "/" + $target + ":build-v2-" + .images[$target].recipe_sha256) and
+          ($s.digest | digest) and
+          (if $dual then
+             ($s | keys == ["children", "digest", "ref"]) and
+             ($s.children | type == "object" and keys == ["linux/amd64", "linux/arm64"] and
+               all(.[]; digest) and ([.[]] | unique | length) == 2)
+           else
+             ($s | keys == ["digest", "ref"])
+           end))
+      ' "$receipt" > /dev/null || die "The staged receipt is invalid for $target."
+    done
     record+=$'\n'"archive="
+    record+=$'\n'"archives={}"
+  else
+    jq "${jq_binary[@]}" -e --argjson targets "$targets_json" '
+      (.images | keys) == $targets and (.export.archives | keys) == $targets
+    ' "$receipt" > /dev/null || die 'The receipt must name every selected archive.'
+    declare -a archive_pairs=()
+    for target in "${selected_targets[@]}"; do
+      archive="$directory/$target.oci.tar"
+      archive_hash="$(jq "${jq_binary[@]}" -er --arg target "$target" '
+        .export.archives[$target].sha256 | select(type == "string" and test("\\A[0-9a-f]{64}\\z"))
+      ' "$receipt")" || die "The receipt must name the declared archive and its checksum for $target."
+      [[ -f "$archive" && ! -L "$archive" ]] || die "The declared archive is missing or not regular: $target"
+      sha256sum --check --status <(printf '%s  -\n' "$archive_hash") < "$archive" ||
+        die "The declared archive checksum does not match for $target."
+      if [[ "$estate_job" == true ]]; then
+        cache_tag="$(printf '%s' "$target:$GIT_REF" | sha256sum)"
+        cache_ref="$cache_project/$repo_lower/$target:cache-v2-${cache_tag%% *}"
+        jq -e --arg cache "$cache_ref" '
+          def digest: strings | select(test("\\Asha256:[0-9a-f]{64}\\z"));
+          (has("owning_source") | not) and
+          (.images.job.layer_cache | .import_ref == $cache and .export_ref == $cache and has("import_digest") and
+            ((.import_completed == false and .import_digest == null) or
+             (.import_completed == true and any(.import_digest; digest))))
+        ' "$receipt" > /dev/null || die 'The estate receipt does not bind the job layer cache.'
+      fi
+      dual="$(jq -r --arg target "$target" '.images[$target] | has("platforms")' <<< "$committed")"
+      if [[ "$dual" == true ]]; then
+        manifest="$(jq -er --arg target "$target" '.export.archives[$target].digest
+          | strings | select(test("\\Asha256:[0-9a-f]{64}\\z"))' "$receipt")" ||
+          die "The dual receipt must seal an exact OCI index for $target."
+        tar -xOf - index.json < "$archive" | jq -se --arg digest "$manifest" '
+          length == 1 and (.[0].manifests | length == 1 and
+            .[0].digest == $digest and .[0].mediaType == "application/vnd.oci.image.index.v1+json")' > /dev/null ||
+          die "The archive must hold the OCI index named by its receipt for $target."
+        manifest_hash="${manifest#sha256:}"
+        index_file="$(mktemp "$directory/.keroack-oci-index.XXXXXX")"
+        tar -xOf - -- "blobs/sha256/$manifest_hash" < "$archive" | head -c 4194305 > "$index_file" ||
+          die "The archive must contain the sealed OCI index blob for $target."
+        if [[ "$(stat -c %s -- "$index_file")" -gt 4194304 ]] ||
+          ! sha256sum --check --status <(printf '%s  -\n' "$manifest_hash") < "$index_file"; then
+          die "The archive must contain the OCI index blob matching the receipt digest for $target."
+        fi
+        child_digests="$(jq -cse '
+          select(length == 1) | .[0] | select(.schemaVersion == 2 and .mediaType == "application/vnd.oci.image.index.v1+json")
+          | .manifests | select(length == 2)
+          | map({key: (.platform.os + "/" + .platform.architecture), value: .digest}) | from_entries
+        ' "$index_file")" || die "The dual archive must declare both runnable children for $target."
+        repository="$(jq -er --arg target "$target" '.images[$target].repository' <<< "$committed")"
+        jq -e --arg target "$target" --arg repository "$repository" --arg commit "$COMMIT_OID" --arg ref "$GIT_REF" \
+          --arg root "$manifest" --arg archive_sha "$archive_hash" --argjson children "$child_digests" \
+          -f "$GITHUB_ACTION_PATH/../../../tools/cmd/images/dual-receipt.jq" "$receipt" > /dev/null ||
+          die "The producer receipt must bind the exact dual archive and both children for $target."
+        rm -f -- "$index_file"
+        index_file=""
+      fi
+      archive_pairs+=("$target" "$archive")
+    done
+    archives_json="$(jq "${jq_binary[@]}" -cn '
+      [$ARGS.positional as $a | range(0; $a | length; 2) | {key: $a[.], value: $a[. + 1]}] | from_entries
+    ' --args -- "${archive_pairs[@]}")"
+    [[ "$archives_json" != *[$'\r\n']* ]] || die 'Archive output map cannot contain CR or LF.'
+    if ((${#selected_targets[@]} == 1)); then
+      record+=$'\n'"archive=${archives[0]}"
+    else
+      record+=$'\n'"archive="
+    fi
+    record+=$'\n'"archives=$archives_json"
   fi
-  record+=$'\n'"archives=$archives_json"
 fi
 [[ -z "$auth_dir" ]] || rm -rf -- "$auth_dir" || die 'Could not remove the private Docker configuration.'
 auth_dir=""

@@ -203,8 +203,9 @@ A Dockerfile base held back records its reason in an adjacent comment beside
 the argument.
 
 Policy uses the descriptor’s effective platform selection and sets
-`SOURCE_DATE_EPOCH` to the last commit that changed the build inputs (or the
-explicit owning-source time below). It rewrites layer timestamps and disables
+`SOURCE_DATE_EPOCH` to `0` (matching the normalized context mtimes so commit
+timestamps do not invalidate BuildKit heredoc caches), or to the explicit
+owning-source time below. It rewrites layer timestamps and disables
 attestations. Dockerfiles
 must also avoid mutable downloads and nondeterministic commands so builds remain reproducible;
 each missing target runs one Bake solve and must report a valid `containerimage.digest`.
@@ -311,14 +312,18 @@ moves verified archives into `--export-directory`, an existing empty directory t
 named by its canonical path. Private staging uses that filesystem so exposure uses atomic renames.
 Choose an `--output` path distinct from every selected archive.
 On refusal or interruption, uncompleted staged or exposed archives
-and temporary receipts are removed. The backend takes local image policy alone and loads, pulls,
-and pushes no images; explicit `--layer-cache` registry traffic remains independent of local
-image policy.
+and temporary receipts are removed. Alternatively, `--stage-prefix REPOSITORY_PREFIX` (mutually
+exclusive with `--export-directory`, requiring `--git-ref refs/heads/main` and disjoint from
+declared image repositories and `--layer-cache`) stages OCI manifests directly to Harbor at
+`<prefix>/<target>:build-v2-<recipe_sha256>`, probing for content-addressed reuse before solving
+and recording `.export.staged[TARGET]` (`{ref, digest[, children]}`) in the receipt. The backend
+takes local image policy alone and loads, pulls, and publishes no release images; explicit
+`--layer-cache` and `--stage-prefix` registry traffic remains independent of local image policy.
 
 `--verify-reproducibility` repeats each remote `build` solve over the same exported context and
 build arguments, including `SOURCE_DATE_EPOCH`, with Bake's `--no-cache` and no layer-cache import
-or export. Both archives pass the target's OCI verification and must agree on their digest before
-the first archive and its receipt are handed off.
+or export. Archive mode verifies both archives; staged mode skips reuse and compares the pushed
+digest against a `type=image,push=false,oci-mediatypes=true,rewrite-timestamp=true` rebuild.
 
 ```bash
 bash "$infra/tools/cmd/images/build.sh" build \
@@ -401,9 +406,9 @@ must be absent or equal to the supplied pair; conflicting values fail before
 any image probe or build. The pair survives receipt retention.
 
 Without the pair, the plan/receipt shape and selected-path-history behavior
-remain unchanged: the recipe uses the abbreviated OID and timestamp of the last
-commit touching each target's build paths, preserving unrelated-commit recipe
-stability. Ambient `PROJECT_GIT_OID`/`SOURCE_DATE_EPOCH` and Bake arguments never
+remain unchanged: the recipe uses the abbreviated OID of the last commit
+touching each target's build paths and `SOURCE_DATE_EPOCH` `0`, preserving
+unrelated-commit recipe stability and deterministic BuildKit heredoc caching. Ambient `PROJECT_GIT_OID`/`SOURCE_DATE_EPOCH` and Bake arguments never
 select owning authority. Image tags and registry cache refs remain transport
 scoped. The GitHub Action keeps its ordinary checked-out-source interface;
 exported-source callers use the portable CLI explicitly.
@@ -424,9 +429,10 @@ On the estate's runners it exports every selected image declared in `.keroack/im
 declared images by default, or the optional space-separated `targets` input) through the
 [remote backend](#remote-backend), from the BuildKit daemon the runner provides; under act it builds
 local images with Docker, in the checkout's own namespace. It receives no image-publisher credential
-and publishes nothing: admitted remote `main` `push` or `workflow_dispatch` jobs may receive a
-cache-only credential (`KEROACK_LAYER_CACHE_PROJECT`, `KEROACK_LAYER_CACHE_AUTHFILE`,
-`KEROACK_LAYER_CACHE_CA`), which the Action stages into an attempt-private `0700`/`0600`
+and publishes nothing: admitted remote `main` `push`, `workflow_dispatch`, or `workflow_run` jobs
+may receive a cache-only credential (`KEROACK_LAYER_CACHE_PROJECT`, `KEROACK_LAYER_CACHE_AUTHFILE`,
+`KEROACK_LAYER_CACHE_CA`, and optionally `KEROACK_IMAGE_STAGE_PROJECT` for Harbor LAN staging),
+which the Action stages into an attempt-private `0700`/`0600`
 `DOCKER_CONFIG` directory removed on every exit; the estate's publisher delivers the images, and the
 service's product platform deploys them ([service promotion](service-promotion.md)). Access to a
 private shared repository must be enabled for the caller repositories in GitHub. No workflow can
@@ -442,13 +448,15 @@ compose, probe, and publish helpers live under `tools/internal/images/`; they ar
 consumer APIs. The batch protocol owns `build-v2-RECIPE_SHA256` and
 `cache-v2-SHA256(TARGET:REF)` identities.
 
-The images stub runs on push to `main` and on dispatch, on the runner set the repository
-variable `KEROACK_IMAGE_RUNNERS` names, in the runner image pinned by digest, whose Buildx is
+The images stub runs after `Quality` completes on `main` (`workflow_run`, guarding conclusion,
+branch, repository, and `head_sha == github.sha`) and on `workflow_dispatch`, on the runner set the
+repository variable `KEROACK_IMAGE_RUNNERS` names, in the runner image pinned by digest, whose Buildx is
 the action's pin. It calls the action at the commit the gitlink records: the template names it
 `__INFRA_COMMIT__`, which `project refresh` renders from the gitlink, and its checkout
 initializes no submodule (the action initializes only whole submodules selected by `build_paths`).
-It uploads each exported image's OCI archive and the run's receipt as raw run artifacts
-kept for a day, receives no image-publisher credential, and publishes nothing. Its job tests `vars.ACT`, which
+It uploads each exported image's OCI archive (omitted when Harbor LAN staging is active) and the
+run's receipt as raw run artifacts kept for a day, receives no image-publisher credential, and
+publishes nothing. Its job tests `vars.ACT`, which
 local CI sets, and is skipped there. The nerdctl backend stays a
 portable-CLI path for prepared runners: the CLI takes the client, daemon address,
 namespace, snapshotter, builder, state root and standalone frontend explicitly, and
@@ -574,8 +582,12 @@ scheme sets the copy tool's TLS mode at both registries:
 
 `fetch` reads GitHub under the read token alone and writes no registry; it binds runs by GitHub’s
 listing. A builder row of the table names a builder repository, its build workflow,
-its checks workflow or `none`, the events it admits, `push`, `workflow_dispatch` or both, and the
-names it alone may write. A run is bound when GitHub lists it on `main` as a success of the row's
+its checks workflow or `none`, the events it admits (1 to 3 distinct values from `push`,
+`workflow_dispatch`, and `workflow_run`), and the
+names it alone may write. An optional `stage PREFIX` row enables Harbor LAN staging under Harbor's
+authority: a build run's latest attempt may supply either all unexpired `<target>.oci.tar` archives
+or zero `.oci.tar` artifacts with one live sealed `images-receipt.json` (<= 1 MiB) whose
+`.export.staged` entries `import` verifies atomically before copying directly inside Harbor. A run is bound when GitHub lists it on `main` as a success of the row's
 workflow, by an admitted event, in the builder's own repository; a successful run that fails one of
 these is refused by name. A commit is qualified when every workflow the row names has a bound run
 for it, and its build run's latest attempt holds one unexpired `<target>.oci.tar` for every target
