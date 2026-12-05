@@ -6,7 +6,7 @@ variables {
     endpoint                  = "https://192.0.2.10:6443"
     discovery_endpoint        = "https://192.0.2.2:3000"
     talos_version             = "v1.14.6"
-    kubernetes_version        = "1.37.2"
+    kubernetes_version        = "1.37.3"
     pod_cidrs                 = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
     service_cidrs             = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
     schedulable_control_plane = true
@@ -40,7 +40,7 @@ run "named_nodes" {
       data.talos_machine_configuration.node["worker-one"].machine_type == "worker" &&
       alltrue([for c in data.talos_machine_configuration.node :
         c.cluster_name == "synthetic" && c.cluster_endpoint == "https://192.0.2.10:6443" &&
-        c.talos_version == "v1.14.6" && c.kubernetes_version == "1.37.2" &&
+        c.talos_version == "v1.14.6" && c.kubernetes_version == "1.37.3" &&
         c.machine_secrets.cluster.id == talos_machine_secrets.cluster.machine_secrets.cluster.id
       ])
     )
@@ -273,7 +273,7 @@ run "reject_controlplane_disk_volumes" {
       endpoint                  = "https://192.0.2.10:6443"
       discovery_endpoint        = "https://192.0.2.2:3000"
       talos_version             = "v1.14.6"
-      kubernetes_version        = "1.37.2"
+      kubernetes_version        = "1.37.3"
       pod_cidrs                 = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs             = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       schedulable_control_plane = false
@@ -636,7 +636,7 @@ run "new_machine_version_keeps_existing_cas" {
       endpoint                  = "https://192.0.2.10:6443"
       discovery_endpoint        = "https://192.0.2.2:3000"
       talos_version             = "v1.14.7"
-      kubernetes_version        = "1.37.2"
+      kubernetes_version        = "1.37.3"
       pod_cidrs                 = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs             = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       schedulable_control_plane = true
@@ -658,7 +658,7 @@ run "requires_both_cidr_families" {
       endpoint                  = "https://192.0.2.10:6443"
       discovery_endpoint        = "https://192.0.2.2:3000"
       talos_version             = "v1.14.6"
-      kubernetes_version        = "1.37.2"
+      kubernetes_version        = "1.37.3"
       pod_cidrs                 = { ipv4 = "10.40.0.0/16", ipv6 = "10.41.0.0/16" }
       service_cidrs             = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       schedulable_control_plane = true
@@ -928,7 +928,7 @@ run "api_server_tuning_applies_only_to_control_plane" {
       endpoint                  = "https://192.0.2.10:6443"
       discovery_endpoint        = "https://192.0.2.2:3000"
       talos_version             = "v1.14.6"
-      kubernetes_version        = "1.37.2"
+      kubernetes_version        = "1.37.3"
       pod_cidrs                 = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs             = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       schedulable_control_plane = true
@@ -981,7 +981,7 @@ run "api_server_partial_tuning_omits_empty_sections" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { gomemlimit = "1GiB" }
@@ -1008,7 +1008,7 @@ run "api_server_memory_request_renders_a_request_and_never_a_limit" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server = {
@@ -1053,7 +1053,7 @@ run "api_server_memory_request_alone_emits_the_document" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { memory_request = "1536Mi" }
@@ -1080,7 +1080,7 @@ run "reject_go_spelling_api_server_memory_request" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { memory_request = "1536MiB" }
@@ -1097,7 +1097,7 @@ run "reject_overflow_api_server_memory_request" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { memory_request = "1025Gi" }
@@ -1114,7 +1114,7 @@ run "reject_bare_byte_count_api_server_memory_request" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { memory_request = "1536" }
@@ -1131,7 +1131,7 @@ run "reject_zero_api_server_memory_request" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { memory_request = "0Mi" }
@@ -1148,7 +1148,7 @@ run "reject_overflow_mi_api_server_memory_request" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { memory_request = "1048577Mi" }
@@ -1165,7 +1165,7 @@ run "reject_invalid_api_server_gomemlimit" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { gomemlimit = "1200MB" }
@@ -1182,7 +1182,7 @@ run "reject_out_of_range_api_server_gogc" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { gogc = 5 }
@@ -1199,7 +1199,7 @@ run "reject_non_integer_api_server_gogc" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { gogc = 50.5 }
@@ -1216,7 +1216,7 @@ run "reject_zero_api_server_inflight" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { max_requests_inflight = 0 }
@@ -1233,7 +1233,7 @@ run "reject_zero_api_server_mutating_inflight" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { max_mutating_requests_inflight = 0 }
@@ -1250,7 +1250,7 @@ run "reject_overflow_api_server_gomemlimit" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { gomemlimit = "8589934592GiB" }
@@ -1267,7 +1267,7 @@ run "reject_overflow_api_server_inflight" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { max_requests_inflight = 9223372036854775808 }
@@ -1284,7 +1284,7 @@ run "reject_overflow_api_server_mutating_inflight" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { max_mutating_requests_inflight = 100001 }
@@ -1376,7 +1376,7 @@ run "low_memory_control_plane_and_node_tuning" {
       endpoint                  = "https://192.0.2.10:6443"
       discovery_endpoint        = "https://192.0.2.2:3000"
       talos_version             = "v1.14.6"
-      kubernetes_version        = "1.37.2"
+      kubernetes_version        = "1.37.3"
       pod_cidrs                 = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs             = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       schedulable_control_plane = true
@@ -1538,7 +1538,7 @@ run "partial_low_memory_tuning_omits_empty_sections" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { event_ttl = "30m" }
@@ -1602,7 +1602,7 @@ run "empty_low_memory_tuning_objects_emit_no_patches" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = {}
@@ -1632,7 +1632,7 @@ run "leader_election_and_restart_backoff_tuning" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       controller_manager = {
@@ -1696,7 +1696,7 @@ run "reject_partial_leader_election" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       controller_manager = { leader_elect_lease_duration = "35s" }
@@ -1713,7 +1713,7 @@ run "reject_lease_not_above_renew_deadline" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       scheduler = {
@@ -1734,7 +1734,7 @@ run "reject_renew_deadline_within_jittered_retry" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       controller_manager = {
@@ -1755,7 +1755,7 @@ run "reject_leader_election_without_seconds" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       scheduler = {
@@ -1776,7 +1776,7 @@ run "reject_crash_loop_backoff_max_above_300s" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet            = { crash_loop_backoff_max = "301s" }
@@ -1793,7 +1793,7 @@ run "reject_crash_loop_backoff_max_without_seconds" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet            = { crash_loop_backoff_max = "45" }
@@ -1810,7 +1810,7 @@ run "etcd_periodic_retention_without_explicit_mode_and_max_quota" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd = {
@@ -1845,7 +1845,7 @@ run "reject_zero_api_server_event_ttl" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { event_ttl = "0m" }
@@ -1862,7 +1862,7 @@ run "reject_invalid_api_server_event_ttl" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { event_ttl = "not-a-duration" }
@@ -1879,7 +1879,7 @@ run "reject_overflow_api_server_event_ttl" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       api_server         = { event_ttl = "10000h" }
@@ -1896,7 +1896,7 @@ run "reject_overflow_controller_manager_gomemlimit" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       controller_manager = { gomemlimit = "8589934592GiB" }
@@ -1913,7 +1913,7 @@ run "reject_out_of_range_controller_manager_gogc" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       controller_manager = { gogc = 5 }
@@ -1930,7 +1930,7 @@ run "reject_invalid_scheduler_gomemlimit" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       scheduler          = { gomemlimit = "96MB" }
@@ -1947,7 +1947,7 @@ run "reject_out_of_range_scheduler_gogc" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       scheduler          = { gogc = 501 }
@@ -1964,7 +1964,7 @@ run "reject_invalid_etcd_compaction_mode" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd = {
@@ -1984,7 +1984,7 @@ run "reject_etcd_compaction_mode_without_retention" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd = {
@@ -2003,7 +2003,7 @@ run "reject_etcd_revision_mode_with_duration_retention" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd = {
@@ -2023,7 +2023,7 @@ run "reject_etcd_periodic_mode_with_revision_retention" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd = {
@@ -2043,7 +2043,7 @@ run "reject_etcd_quota_below_minimum" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd               = { quota_backend_bytes = 134217727 }
@@ -2060,7 +2060,7 @@ run "reject_etcd_quota_above_maximum" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd               = { quota_backend_bytes = 8589934593 }
@@ -2077,7 +2077,7 @@ run "reject_non_integer_etcd_quota" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       etcd               = { quota_backend_bytes = 536870912.5 }
@@ -2094,7 +2094,7 @@ run "reject_zero_oom_sample_interval" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       oom                = { sample_interval = "0ms" }
@@ -2111,7 +2111,7 @@ run "reject_invalid_oom_sample_interval" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       oom                = { sample_interval = "1h" }
@@ -2128,7 +2128,7 @@ run "reject_blank_oom_trigger_expression" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       oom                = { trigger_expression = "   " }
@@ -2145,7 +2145,7 @@ run "reject_multiline_oom_cgroup_ranking_expression" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       oom                = { cgroup_ranking_expression = "double(memory_current.orValue(0u))\n+ 1.0" }
@@ -2162,7 +2162,7 @@ run "reject_invalid_kubelet_memory_suffix" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet            = { system_reserved_memory = "192MiB" }
@@ -2179,7 +2179,7 @@ run "reject_overflow_kubelet_memory" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet            = { kube_reserved_memory = "2048Gi" }
@@ -2196,7 +2196,7 @@ run "reject_kubelet_image_gc_high_without_low" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet            = { image_gc_high_percent = 70 }
@@ -2213,7 +2213,7 @@ run "reject_kubelet_image_gc_low_not_less_than_high" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet = {
@@ -2233,7 +2233,7 @@ run "reject_kubelet_image_gc_low_zero" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet = {
@@ -2253,7 +2253,7 @@ run "reject_kubelet_image_gc_high_above_100" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet = {
@@ -2273,7 +2273,7 @@ run "reject_non_integer_kubelet_image_gc" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet = {
@@ -2452,7 +2452,7 @@ run "node_kubelet_overrides_merge_without_dropping_cluster_settings" {
       endpoint                  = "https://192.0.2.10:6443"
       discovery_endpoint        = "https://192.0.2.2:3000"
       talos_version             = "v1.14.6"
-      kubernetes_version        = "1.37.2"
+      kubernetes_version        = "1.37.3"
       pod_cidrs                 = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs             = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       schedulable_control_plane = true
@@ -2543,7 +2543,7 @@ run "node_kubelet_without_cluster_kubelet" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
     }
@@ -2586,7 +2586,7 @@ run "unchanged_rendering_without_cp_disk_or_node_kubelet" {
       endpoint           = "https://192.0.2.10:6443"
       discovery_endpoint = "https://192.0.2.2:3000"
       talos_version      = "v1.14.6"
-      kubernetes_version = "1.37.2"
+      kubernetes_version = "1.37.3"
       pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
       service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
       kubelet = {

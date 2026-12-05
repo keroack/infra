@@ -6,7 +6,7 @@ variables {
     endpoint           = "https://192.0.2.10:6443"
     discovery_endpoint = "https://203.0.113.2:3000"
     talos_version      = "v1.14.6"
-    kubernetes_version = "1.37.2"
+    kubernetes_version = "1.37.3"
     pod_cidrs          = { ipv4 = "10.40.0.0/16", ipv6 = "fd40::/64" }
     service_cidrs      = { ipv4 = "10.50.0.0/16", ipv6 = "fd50::/112" }
   }

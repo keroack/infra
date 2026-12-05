@@ -415,9 +415,9 @@ func TestRealCatalogLinuxX64MeasuredInstallBounds(t *testing.T) {
 		{"jdk", "25.0.4.1+1", 599_961_600, smallTools},
 		{"jq", "1.8.2", 2_338_816, smallTools},
 		{"kind", "0.33.0", 10_608_640, smallTools},
-		{"kubectl", "1.37.2", 61_964_288, smallTools},
+		{"kubectl", "1.37.3", 61_964_288, smallTools},
 		{"node", "26.12.1", 308_649_984, smallTools},
-		{"opentofu", "1.13.9", 184_573_952, smallTools},
+		{"opentofu", "1.13.11", 184_573_952, smallTools},
 		// The recovered trace was accepted after the installed-tree comparison failed.
 		{"python", "3.14.9", 149_594_112, pythonTrace},
 		{"ripgrep", "15.2.0", 10_444_800, smallTools},

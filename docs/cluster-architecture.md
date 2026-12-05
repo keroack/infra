@@ -252,7 +252,7 @@ networks, projects, profiles, storage and node roles.
   multiple managed bridges on disjoint ports), and optional physical VFIO
   `gpu_devices` (`gputype = "physical"`, canonical lowercase PCI BDF) and
   companion `pci_devices` (canonical lowercase PCI BDF) with non-colliding
-  non-reserved device names and per-remote PCI BDF uniqueness. Incus 7.6 NAT proxies
+  non-reserved device names and per-remote PCI BDF uniqueness. Incus 7.7 NAT proxies
   (`nat = "true"`) require a dedicated project with `features.networks=false`
   on a managed bridge where the guest configures the matching static address.
   An admitted data consumer gets a separate
