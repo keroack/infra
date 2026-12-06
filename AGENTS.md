@@ -239,10 +239,6 @@ topic before changing its surface: it owns the detailed contract.
   templates.
 - `tests/`: `tests/{contract,lifecycle,provision,scaffold,workflows}/` own the
   domain suites.
-- `tofu/`: `tofu/modules/<module>/` holds the OpenTofu modules consumers call through the pin,
-  each with its interface's descriptions and its `tests/`, which
-  `TF_DATA_DIR=$PWD/.cache/tofu/<module> tofu -chdir=tofu/modules/<module> init -backend=false`
-  then `tofu test` run against mock providers (`docs/cluster-architecture.md`).
 
 `.agents/` owns neutral rules and skills; provider directories are thin discovery adapters with
 provider-compatible projections. Read `README.md` → Agent configuration before adapter changes.

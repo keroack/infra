@@ -2341,10 +2341,10 @@ def test_cluster_guidance_states_the_foundation_s_ownership_and_initial_site_exc
         "consumes `keroack/cluster` as a Git submodule pinned at a release tag",
         "builds every kubeadm cluster as Incus VMs",
         "OpenTofu owns each host's infrastructure and each cluster's networks, forwards, VMs and"
-        " volumes, through Infra's modules `tofu/modules/incus-host` and"
-        " `tofu/modules/incus-cluster`",
+        " volumes, through `keroack/cluster`'s modules under `deploy/modules/` (`incus-host` and"
+        " `incus-cluster`)",
         "The operator runs `tofu` on the inputs `keroack/cluster` renders",
-        "a module's revision is the consumer's Infra gitlink",
+        "the foundation owns both the modules and the stacks",
         "Cluster API is not used on owned sites",
         "kubeadm upgrades in place on owned sites",
         "Self-managed Talos control plane and workers in the serving cloud region",
@@ -2403,8 +2403,12 @@ def test_cluster_guidance_states_the_foundation_s_ownership_and_initial_site_exc
             "verify-deployment",
             "propose-images-pr",
             "the CLI drives it",
+            "tofu/modules/",
+            "Infra's modules",
+            "a module's revision is the consumer's Infra gitlink",
         ):
             assert retired not in normalized, (name, retired)
+    assert not (REPOSITORY_ROOT / "tofu").exists()
 
 
 def test_flutter_browser_guidance_distinguishes_backend_from_device_selection() -> None:
