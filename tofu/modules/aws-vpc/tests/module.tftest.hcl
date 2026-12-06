@@ -11,7 +11,7 @@ mock_provider "aws" {
 }
 
 variables {
-  target = { scope = "fixture", region = "ca-central-1", ipv4_cidr = "10.0.0.0/16", require_ca_qc = true }
+  target = { scope = "fixture", region = "ca-central-1", ipv4_cidr = "10.0.0.0/16" }
   subnets = {
     ca-central-1a = { ipv4_cidr = "10.0.1.0/24", ipv6_index = 1 }
     ca-central-1b = { ipv4_cidr = "10.0.2.0/24", ipv6_index = 2 }
@@ -109,17 +109,6 @@ run "isolated_dual_stack_network" {
     ])
     error_message = "Permit only the scoped transport egress and the independently selected serving Tunnel ports."
   }
-}
-
-run "refuses_unapproved_jurisdiction" {
-  command = plan
-  variables {
-    target = { scope = "fixture", region = "us-east-1", ipv4_cidr = "10.0.0.0/16", require_ca_qc = true }
-    subnets = {
-      us-east-1a = { ipv4_cidr = "10.0.1.0/24", ipv6_index = 1 }
-    }
-  }
-  expect_failures = [var.target]
 }
 
 run "refuses_duplicate_v6_indices" {

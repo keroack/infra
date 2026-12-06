@@ -90,7 +90,7 @@ run "spot_pool_consumes_shared_worker_config" {
       }
     }
     pool = {
-      name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", require_ca_qc = true
+      name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker"
     }
     image = {
       id           = "ami-00000000000000003"
@@ -138,7 +138,7 @@ run "spot_pool_refuses_fixed_node_config" {
       }
     }
     pool = {
-      name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", require_ca_qc = true
+      name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker"
     }
     image = {
       id           = "ami-00000000000000003"
@@ -179,7 +179,7 @@ run "spot_pool_refuses_mismatched_kubenode_labels" {
       }
     }
     pool = {
-      name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", require_ca_qc = true
+      name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker"
     }
     image = {
       id           = "ami-00000000000000003"

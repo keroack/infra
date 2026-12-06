@@ -22,7 +22,7 @@ module "network" {
 }
 
 locals {
-  pool  = { scope = "fixture", region = "ca-central-1", role = "worker", require_ca_qc = true }
+  pool  = { scope = "fixture", region = "ca-central-1", role = "worker" }
   image = { owner_id = "123456789012", region = "ca-central-1", platform = "aws", version = "v1.14.6", profile = "stateless-spot" }
   scheduling = {
     cluster_id = "fixture-dev"

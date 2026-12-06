@@ -1,10 +1,9 @@
 variable "target" {
-  description = "An isolated VPC scope, its explicit AWS region and IPv4 network, and whether its placement requires CA-QC."
+  description = "An isolated VPC scope, its explicit AWS region and IPv4 network."
   type = object({
-    scope         = string
-    region        = string
-    ipv4_cidr     = string
-    require_ca_qc = optional(bool, false)
+    scope     = string
+    region    = string
+    ipv4_cidr = string
   })
   nullable = false
 
@@ -12,10 +11,9 @@ variable "target" {
     condition = try(
       can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.target.scope)) &&
       can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.target.region)) &&
-      can(cidrnetmask(var.target.ipv4_cidr)) &&
-      (!var.target.require_ca_qc || var.target.region == "ca-central-1"), false
+      can(cidrnetmask(var.target.ipv4_cidr)), false
     )
-    error_message = "Pass a named AWS VPC scope, an explicit region and an IPv4 CIDR. CA-QC requires ca-central-1."
+    error_message = "Pass a named AWS VPC scope, an explicit region and an IPv4 CIDR."
   }
 }
 

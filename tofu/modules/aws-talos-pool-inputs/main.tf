@@ -25,15 +25,14 @@ variable "network" {
 variable "pool" {
   description = "Admitted pool placement, role and optional network and storage roles."
   type = object({
-    name          = string
-    scope         = string
-    region        = string
-    architecture  = string
-    role          = string
-    require_ca_qc = optional(bool, false)
-    gateway       = optional(bool, false)
-    serving       = optional(bool, false)
-    longhorn      = optional(bool, false)
+    name         = string
+    scope        = string
+    region       = string
+    architecture = string
+    role         = string
+    gateway      = optional(bool, false)
+    serving      = optional(bool, false)
+    longhorn     = optional(bool, false)
   })
   nullable = false
 
@@ -120,7 +119,6 @@ output "selection" {
     root_device_name = data.aws_ami.talos.root_device_name
     valid_placement = try(
       var.pool.scope == var.network.scope && var.pool.region == var.network.region &&
-      (!var.pool.require_ca_qc || var.pool.region == "ca-central-1") &&
       can(regex("^vpc-[0-9a-f]{17}$", var.network.vpc_id)) &&
       length(var.network.subnets) > 0 &&
       alltrue([for zone, subnet in var.network.subnets :

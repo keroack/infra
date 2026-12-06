@@ -5,7 +5,7 @@ variable "network" {
 }
 
 variable "pool" {
-  description = "Named fixed pool with scope, region, architecture, role and optional require_ca_qc, gateway, serving and longhorn flags."
+  description = "Named fixed pool with scope, region, architecture, role and optional gateway, serving and longhorn flags."
   type        = any
   nullable    = false
 
@@ -133,7 +133,7 @@ resource "aws_instance" "node" {
     }
     precondition {
       condition     = module.boot.selection.valid_placement && contains(keys(module.boot.selection.subnet_ids), each.value.zone)
-      error_message = "The node must use a guarded subnet within its admitted scope, AWS region and jurisdiction."
+      error_message = "The node must use a guarded subnet within its admitted scope and AWS region."
     }
     precondition {
       condition     = module.boot.selection.valid_ami && module.boot.selection.valid_instance_types
@@ -155,7 +155,7 @@ resource "aws_ebs_volume" "data" {
   lifecycle {
     precondition {
       condition     = module.boot.selection.valid_placement && contains(keys(module.boot.selection.subnet_ids), each.value.zone)
-      error_message = "The dedicated disk must use a zone within the node's admitted scope, AWS region and jurisdiction."
+      error_message = "The dedicated disk must use a zone within the node's admitted scope and AWS region."
     }
   }
 }

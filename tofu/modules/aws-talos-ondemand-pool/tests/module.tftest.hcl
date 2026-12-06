@@ -10,7 +10,7 @@ mock_provider "aws" {
 }
 
 variables {
-  pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "amd64", role = "worker", require_ca_qc = true, longhorn = true }
+  pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "amd64", role = "worker", longhorn = true }
   network = {
     scope = "fixture", region = "ca-central-1", vpc_id = "vpc-00000000000000001"
     subnets = {
@@ -153,7 +153,7 @@ run "refuses_instance_architecture_mismatch" {
 run "refuses_unadmitted_scope" {
   command = plan
   variables {
-    pool = { name = "fixed", scope = "elsewhere", region = "ca-central-1", architecture = "amd64", role = "worker", require_ca_qc = true, longhorn = true }
+    pool = { name = "fixed", scope = "elsewhere", region = "ca-central-1", architecture = "amd64", role = "worker", longhorn = true }
   }
   expect_failures = [aws_instance.node, aws_ebs_volume.data]
 }
@@ -161,7 +161,7 @@ run "refuses_unadmitted_scope" {
 run "refuses_stateful_control_plane" {
   command = plan
   variables {
-    pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "amd64", role = "controlplane", require_ca_qc = true, longhorn = true }
+    pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "amd64", role = "controlplane", longhorn = true }
   }
   expect_failures = [var.pool]
 }
@@ -237,7 +237,7 @@ run "refuses_bare_node_zone_suffix" {
 run "refuses_same_address_architecture_drift" {
   command = plan
   variables {
-    pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", require_ca_qc = true, longhorn = true }
+    pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", longhorn = true }
     image = {
       id           = "ami-00000000000000004"
       owner_id     = "123456789012"
@@ -264,7 +264,7 @@ run "refuses_same_address_architecture_drift" {
 run "replaces_explicit_birth_state_and_preserves_disks" {
   command = plan
   variables {
-    pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", require_ca_qc = true, longhorn = true }
+    pool = { name = "fixed", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", longhorn = true }
     image = {
       id           = "ami-00000000000000004"
       owner_id     = "123456789012"

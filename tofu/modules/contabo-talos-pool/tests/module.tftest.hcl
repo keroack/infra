@@ -24,7 +24,7 @@ override_resource {
 variables {
   pool = { name = "workers", scope = "fixture", region = "US-east", architecture = "amd64", role = "worker" }
   target = {
-    account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator", non_pii = true
+    account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator"
   }
   nodes                  = { worker-one = {} }
   machine_configurations = { worker-one = "version: v1alpha1\nmachine: {type: worker}\n" }
@@ -67,7 +67,7 @@ run "holds_without_qualification_receipts" {
 run "private_maintenance_qualified_without_nocloud_user_data" {
   command = plan
   variables {
-    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator", non_pii = true, delivery_mode = "private-maintenance" }
+    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator", delivery_mode = "private-maintenance" }
     qualification = {
       custom_images_addon = { receipt = "fixture-custom-images", account_id = "fixture-account" }
       first_boot_guard    = { receipt = "fixture-first-boot-private-maintenance-a", subject_sha256 = "6a1dd194b95c41cef3f5139b261ab8eeac16dd5aca56e346d3b1620cb86f2d2e" }
@@ -190,14 +190,6 @@ run "refuses_arm64" {
   expect_failures = [var.pool]
 }
 
-run "refuses_ca_qc" {
-  command = plan
-  variables {
-    pool = { name = "workers", scope = "fixture", region = "US-east", architecture = "amd64", role = "worker", require_ca_qc = true }
-  }
-  expect_failures = [var.pool]
-}
-
 run "refuses_unavailable_dedicated_disk" {
   command = plan
   variables {
@@ -209,7 +201,7 @@ run "refuses_unavailable_dedicated_disk" {
 run "refuses_product_tier_account_scope" {
   command = plan
   variables {
-    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "product-tier-ci", non_pii = true }
+    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "product-tier-ci" }
   }
   expect_failures = [var.target]
 }
@@ -232,7 +224,7 @@ run "refuses_unsealed_object_url" {
 run "refuses_changed_delivery_qualification" {
   command = plan
   variables {
-    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator", non_pii = true, delivery_mode = "private-maintenance" }
+    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator", delivery_mode = "private-maintenance" }
   }
   plan_options {
     replace = [terraform_data.qualification]
@@ -251,7 +243,7 @@ run "refuses_changed_region_under_old_receipts" {
 run "refuses_changed_product_under_old_receipts" {
   command = plan
   variables {
-    target = { account_id = "fixture-account", product_id = "different-product", account_scope = "estate-operator", non_pii = true }
+    target = { account_id = "fixture-account", product_id = "different-product", account_scope = "estate-operator" }
   }
   expect_failures = [terraform_data.qualification]
 }
@@ -259,7 +251,7 @@ run "refuses_changed_product_under_old_receipts" {
 run "refuses_changed_account_under_old_receipts" {
   command = plan
   variables {
-    target = { account_id = "different-account", product_id = "fixture-product", account_scope = "estate-operator", non_pii = true }
+    target = { account_id = "different-account", product_id = "fixture-product", account_scope = "estate-operator" }
   }
   expect_failures = [terraform_data.qualification]
 }
@@ -335,7 +327,7 @@ run "refuses_receipt_id_drift_for_the_same_subject" {
 run "refuses_delivery_transition_without_new_node_identity" {
   command = plan
   variables {
-    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator", non_pii = true, delivery_mode = "private-maintenance" }
+    target = { account_id = "fixture-account", product_id = "fixture-product", account_scope = "estate-operator", delivery_mode = "private-maintenance" }
     qualification = {
       custom_images_addon = { receipt = "fixture-custom-images", account_id = "fixture-account" }
       first_boot_guard    = { receipt = "fixture-first-boot-private-maintenance-a", subject_sha256 = "6a1dd194b95c41cef3f5139b261ab8eeac16dd5aca56e346d3b1620cb86f2d2e" }

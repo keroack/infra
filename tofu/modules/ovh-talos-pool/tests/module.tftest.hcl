@@ -30,7 +30,7 @@ override_resource {
 
 variables {
   pool = {
-    name = "workers", scope = "fixture", region = "BHS5", architecture = "amd64", role = "worker", longhorn = true, require_ca_qc = true, serving = true
+    name = "workers", scope = "fixture", region = "BHS5", architecture = "amd64", role = "worker", longhorn = true, serving = true
   }
   target = {
     flavor_id         = "fixture-flavor"
@@ -177,10 +177,10 @@ run "explicit_glance_birth_replacement_moves_nova" {
   }
 }
 
-run "refuses_ca_qc_outside_bhs5" {
+run "refuses_region_outside_bhs5" {
   command = plan
   variables {
-    pool = { name = "workers", scope = "fixture", region = "GRA11", architecture = "amd64", role = "worker", longhorn = true, require_ca_qc = true, serving = true }
+    pool = { name = "workers", scope = "fixture", region = "GRA11", architecture = "amd64", role = "worker", longhorn = true, serving = true }
   }
   expect_failures = [var.pool]
 }
@@ -188,7 +188,7 @@ run "refuses_ca_qc_outside_bhs5" {
 run "refuses_unqualified_bhs5_arm" {
   command = plan
   variables {
-    pool = { name = "workers", scope = "fixture", region = "BHS5", architecture = "arm64", role = "worker", longhorn = true, require_ca_qc = true, serving = true }
+    pool = { name = "workers", scope = "fixture", region = "BHS5", architecture = "arm64", role = "worker", longhorn = true, serving = true }
   }
   expect_failures = [var.pool]
 }

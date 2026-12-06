@@ -21,7 +21,7 @@ mock_provider "aws" {
 }
 
 variables {
-  pool = { name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker", require_ca_qc = true }
+  pool = { name = "burst-arm", scope = "fixture", region = "ca-central-1", architecture = "arm64", role = "worker" }
   network = {
     scope = "fixture", region = "ca-central-1", vpc_id = "vpc-00000000000000001"
     subnets = {

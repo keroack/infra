@@ -306,7 +306,7 @@ boundary before enabling real pools.
 
 Both compute modules take `pool` with `name`, `scope`, `region`,
 `architecture` (`amd64` or `arm64`) and `role` (`controlplane` or `worker`).
-The optional `require_ca_qc` requires `ca-central-1`. Pass the exact regional
+Pass the exact regional
 AMI `id` and `owner_id` with its AWS platform, architecture, Talos release,
 schematic and profile. The native lookup checks the AMI identity and
 architecture against the selected EC2 types. All nodes use IMDSv2 with hop
@@ -381,7 +381,7 @@ named whole block volume in the node's admitted placement.
   and attach each dedicated same-location volume without automount. An
   approved architecture change explicitly replaces each affected
   `terraform_data.birth[hostname]` instance and retains its disk.
-- `tofu/modules/contabo-talos-pool` admits AMD64 non-PII workers through
+- `tofu/modules/contabo-talos-pool` admits AMD64 workers through
   the estate-operator account. Keep its account-wide OAuth credentials
   outside product CI and sibling-tier automation. Register verified
   NoCloud QCOW2 artifacts by SHA-256 through matching content-addressed

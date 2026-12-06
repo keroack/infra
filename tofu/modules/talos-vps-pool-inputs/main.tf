@@ -1,15 +1,14 @@
 variable "pool" {
   description = "Fixed pool identity, placement, Talos role and admitted optional capabilities."
   type = object({
-    name          = string
-    scope         = string
-    region        = string
-    architecture  = string
-    role          = string
-    longhorn      = optional(bool, false)
-    gateway       = optional(bool, false)
-    serving       = optional(bool, false)
-    require_ca_qc = optional(bool, false)
+    name         = string
+    scope        = string
+    region       = string
+    architecture = string
+    role         = string
+    longhorn     = optional(bool, false)
+    gateway      = optional(bool, false)
+    serving      = optional(bool, false)
   })
   nullable = false
 

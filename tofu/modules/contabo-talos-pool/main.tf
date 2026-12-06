@@ -7,30 +7,29 @@ variable "pool" {
     condition = try(
       contains(["EU", "US-central", "US-east", "US-west", "SIN"], var.pool.region) &&
       var.pool.architecture == "amd64" && var.pool.role == "worker" &&
-      alltrue([for flag in ["require_ca_qc", "longhorn", "gateway"] : !try(tobool(var.pool[flag]) == true, false)]), false
+      alltrue([for flag in ["longhorn", "gateway"] : !try(tobool(var.pool[flag]) == true, false)]), false
     )
-    error_message = "Contabo supports admitted AMD64 workers with no CA-QC requirement, dedicated disk or gateway."
+    error_message = "Contabo supports admitted AMD64 workers without a dedicated disk or gateway."
   }
 }
 
 variable "target" {
-  description = "Admitted Contabo account identity, product, estate-operator scope, non-PII declaration and configuration path."
+  description = "Admitted Contabo account identity, product, estate-operator scope and configuration path."
   type = object({
     account_id    = string
     account_scope = string
     product_id    = string
-    non_pii       = bool
     delivery_mode = optional(string, "nocloud")
   })
   nullable = false
 
   validation {
     condition = try(
-      var.target.account_scope == "estate-operator" && var.target.non_pii &&
+      var.target.account_scope == "estate-operator" &&
       can(regex("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$", var.target.account_id)) && can(regex("^[^[:space:]]+$", var.target.product_id)) &&
       contains(["nocloud", "private-maintenance"], var.target.delivery_mode), false
     )
-    error_message = "Pass an admitted account and product ID, estate-operator scope, non-PII workloads and a supported delivery mode."
+    error_message = "Pass an admitted account and product ID, estate-operator scope and a supported delivery mode."
   }
 }
 
@@ -103,7 +102,8 @@ locals {
     scope  = var.pool.scope
     pool   = var.pool.name
     region = var.pool.region
-    target = var.target
+    # Existing receipts hashed this constant with the target. Keep their subject stable.
+    target = merge(var.target, { non_pii = true })
   }
   subject = {
     placement = local.placement

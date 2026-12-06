@@ -5,7 +5,7 @@ variable "network" {
 }
 
 variable "pool" {
-  description = "Named Spot worker pool with scope, region, architecture and optional require_ca_qc and serving flags."
+  description = "Named Spot worker pool with scope, region, architecture and an optional serving flag."
   type        = any
   nullable    = false
 
@@ -165,7 +165,7 @@ resource "aws_launch_template" "pool" {
   lifecycle {
     precondition {
       condition     = module.boot.selection.valid_placement
-      error_message = "The Spot pool must use guarded subnets within its admitted scope, AWS region and jurisdiction."
+      error_message = "The Spot pool must use guarded subnets within its admitted scope and AWS region."
     }
     precondition {
       condition     = module.boot.selection.valid_ami && module.boot.selection.valid_instance_types

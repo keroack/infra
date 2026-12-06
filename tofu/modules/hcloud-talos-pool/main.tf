@@ -6,9 +6,9 @@ variable "pool" {
   validation {
     condition = try(
       contains(["ash", "hil", "fsn1", "nbg1", "hel1"], var.pool.region) &&
-      !try(tobool(var.pool.require_ca_qc) == true, false) && !try(tobool(var.pool.gateway) == true, false), false
+      !try(tobool(var.pool.gateway) == true, false), false
     )
-    error_message = "Select an admitted Hetzner location for a pool without a CA-QC requirement or gateway listener."
+    error_message = "Select an admitted Hetzner location for a pool without a gateway listener."
   }
 }
 

@@ -138,16 +138,6 @@ run "routine_image_choice_preserves_applied_server_boot" {
   }
 }
 
-run "refuses_ca_qc" {
-  command = plan
-  variables {
-    pool = {
-      name = "workers", scope = "fixture", region = "fsn1", architecture = "arm64", role = "worker", longhorn = true, serving = true, require_ca_qc = true
-    }
-  }
-  expect_failures = [var.pool]
-}
-
 run "refuses_other_snapshot_with_same_labels" {
   command = plan
   override_data {
