@@ -366,6 +366,16 @@ Kubernetes deployment capabilities. Current upstream artifact gaps restrict:
   built for the old one refuses installs under until its image follows. The
   ARM64 executable is pinned by its digest alone: its version output has not
   been observed.
+- Backblaze B2 CLI (`b2`) to Linux x64, Linux ARM64, and Windows x64, available
+  explicitly with `--capability b2` or a part's `tools` table. Each uses the
+  release's standalone executable at its exact pin, verified by digest and
+  receipt and published on `PATH`. Non-`linux-x64` executables are pinned by
+  their published digests alone.
+- Contabo CLI (`cntb`) to Linux x64, Linux ARM64, macOS x64, macOS ARM64, and
+  Windows x64, available explicitly with `--capability cntb` or a part's `tools`
+  table. Each uses its verified official archive and file-identity receipt,
+  publishes its managed root on `PATH`, and shares the download cache.
+  Non-`linux-x64` archives are pinned by their published digests alone.
 
 Some capabilities, such as rsync and sqlite3, are the Linux distribution's own
 packages and exist on Linux alone: apt installs a missing one with host

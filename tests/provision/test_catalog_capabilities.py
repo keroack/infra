@@ -149,11 +149,203 @@ def test_docker_compose_catalog_pins_the_official_linux_executables() -> None:
         assert "docker-compose" not in (REPOSITORY_ROOT / selections).read_text(encoding="utf-8")
 
 
+def test_b2_catalog_pins_the_official_executables() -> None:
+    """Backblaze B2 CLI is an explicit opt-in capability: standalone executables on every
+    official upstream platform (Linux x64/ARM64, Windows x64), which nothing selects by default."""
+    catalog = load_catalog()
+    platforms = ["linux-arm64", "linux-x64", "windows-x64"]
+    assert {"id": "b2", "supplier": "b2", "direct_platforms": platforms} in catalog["capabilities"]
+    assert {"id": "b2", "override": True, "exception": "none"} in catalog["root_units"]
+    b2 = package(catalog, "b2")
+    assert (b2["strategy"], b2["version_policy"], b2["pin"]) == (
+        "direct-executable",
+        "exact",
+        "5.0.4",
+    )
+    assert b2["platforms"] == platforms
+    assert b2["version_arguments"] == dict.fromkeys(platforms, "exact-pin")
+    assert b2["capabilities"] == ["b2"]
+    assert b2["root_unit"] == b2["install_unit"] == "b2"
+    assert b2["probe"] == {
+        "kind": "command-version",
+        "executable": "b2",
+        "expected": [{"name": "version", "value": "5.0.4"}],
+    }
+    assert b2["upstream"] == [
+        {
+            "feed": {
+                "kind": "github-releases",
+                "repository": "Backblaze/B2_Command_Line_Tool",
+                "tag": "v{version}",
+            }
+        }
+    ]
+    assert [artifact(catalog, item) for item in b2["artifacts"]] == [
+        {
+            "id": f"b2-{platform}",
+            "version": "5.0.4",
+            "kind": "executable",
+            "platform": platform,
+            "architecture": arch,
+            "url": f"https://github.com/Backblaze/B2_Command_Line_Tool/releases/download/v5.0.4/{asset}",
+            "sha256": sha256,
+            "size": size,
+            "archive": None,
+            "archive_root_name": None,
+            "archive_root_mode": None,
+            "archive_subroot": None,
+            "installed_executable": executable,
+        }
+        for platform, arch, asset, executable, size, sha256 in (
+            (
+                "linux-arm64",
+                "arm64",
+                "b2-linux-aarch64",
+                "b2",
+                17_335_792,
+                "de148d75aa6090be1a2fa3d16397bf95650513036ebddd221e984f94f888ae61",
+            ),
+            (
+                "linux-x64",
+                "x64",
+                "b2-linux",
+                "b2",
+                18_118_632,
+                "e464d3e94e4a86a23178d67f9fb42dc70ab3c3b9b16a5081a628281b2d631cdf",
+            ),
+            (
+                "windows-x64",
+                "x64",
+                "b2-windows.exe",
+                "b2.exe",
+                18_473_112,
+                "d14f994e6fd665379d86c72b3496b26c8e095464712591afc88980217a4913fb",
+            ),
+        )
+    ]
+    assert [item["id"] for item in catalog["packages"] if "b2" in item["dependencies"]] == []
+    assert not re.search(
+        r'"b2"', (REPOSITORY_ROOT / "scaffold/templates/registry.toml").read_text(encoding="utf-8")
+    )
+    warming = json.loads(
+        (REPOSITORY_ROOT / "tools/cmd/images/job/warming/inputs.json").read_text(encoding="utf-8")
+    )
+    assert "b2" not in warming["capabilities"]
+
+
+def test_cntb_catalog_pins_the_official_archives() -> None:
+    """Contabo CLI is an explicit opt-in capability: official archives on every upstream
+    platform (Linux/macOS x64/ARM64, Windows x64), probed by file identity."""
+    catalog = load_catalog()
+    platforms = ["linux-arm64", "linux-x64", "macos-arm64", "macos-x64", "windows-x64"]
+    assert {"id": "cntb", "supplier": "cntb", "direct_platforms": platforms} in catalog[
+        "capabilities"
+    ]
+    assert {"id": "cntb", "override": True, "exception": "none"} in catalog["root_units"]
+    cntb = package(catalog, "cntb")
+    assert (cntb["strategy"], cntb["version_policy"], cntb["pin"]) == (
+        "direct-archive",
+        "exact",
+        "1.7",
+    )
+    assert cntb["platforms"] == platforms
+    assert cntb["version_arguments"] == dict.fromkeys(platforms, "exact-pin")
+    assert cntb["capabilities"] == ["cntb"]
+    assert cntb["root_unit"] == cntb["install_unit"] == "cntb"
+    assert cntb["probe"] == {
+        "kind": "file-identity",
+        "executable": "cntb",
+        "expected": [{"name": "version", "value": "1.7"}],
+    }
+    assert cntb["upstream"] == [
+        {"feed": {"kind": "github-releases", "repository": "contabo/cntb", "tag": "v{version}"}}
+    ]
+    assert [artifact(catalog, item) for item in cntb["artifacts"]] == [
+        {
+            "id": f"cntb-{platform}",
+            "version": "1.7",
+            "kind": "archive",
+            "platform": platform,
+            "architecture": arch,
+            "url": f"https://github.com/contabo/cntb/releases/download/v1.7/{asset}",
+            "sha256": sha256,
+            "size": size,
+            "archive": archive_kind,
+            "archive_root_name": "cntb-release",
+            "archive_root_mode": "synthetic",
+            "archive_subroot": None,
+            "installed_executable": executable,
+        }
+        for platform, arch, asset, archive_kind, executable, size, sha256 in (
+            (
+                "linux-arm64",
+                "arm64",
+                "cntb_v1.7_linux_arm64.tar.gz",
+                "tar-gz",
+                "cntb",
+                5_066_844,
+                "2987525454a345ccb984ec3a6c5a0691eadd42021af32a11bf8706bbe23326db",
+            ),
+            (
+                "linux-x64",
+                "x64",
+                "cntb_v1.7_linux_amd64.tar.gz",
+                "tar-gz",
+                "cntb",
+                5_626_152,
+                "9ac98e6c384dcc47074d2e8c46316a49d1440f1baaaa1a7dd27e8147ecf312a8",
+            ),
+            (
+                "macos-arm64",
+                "arm64",
+                "cntb_v1.7_darwin_arm64.tar.gz",
+                "tar-gz",
+                "cntb",
+                5_264_154,
+                "f6d45636b9a55a5ed62c4bc6c8526721f777acb90a96213c49f59c74010c76b6",
+            ),
+            (
+                "macos-x64",
+                "x64",
+                "cntb_v1.7_darwin_amd64.tar.gz",
+                "tar-gz",
+                "cntb",
+                5_704_168,
+                "6200ebb4bd36239259fcf15c76f48f81d6fdaca34c6d9aa9d6e38af7b5f4f43d",
+            ),
+            (
+                "windows-x64",
+                "x64",
+                "cntb_v1.7_windows_amd64.zip",
+                "zip",
+                "cntb.exe",
+                5_782_527,
+                "de34caeec1a632588c8ef16615923f7875580225fb7c60357196a19fa57ad612",
+            ),
+        )
+    ]
+    assert [item["id"] for item in catalog["packages"] if "cntb" in item["dependencies"]] == []
+    assert not re.search(
+        r'"cntb"',
+        (REPOSITORY_ROOT / "scaffold/templates/registry.toml").read_text(encoding="utf-8"),
+    )
+    warming = json.loads(
+        (REPOSITORY_ROOT / "tools/cmd/images/job/warming/inputs.json").read_text(encoding="utf-8")
+    )
+    assert "cntb" not in warming["capabilities"]
+
+
 @pytest.mark.heavy
 @requires_linux_x64
 @pytest.mark.parametrize(
     ("capability", "supplier"),
-    [("helm", "helm"), ("tofu", "opentofu"), ("docker-compose", "docker-compose")],
+    [
+        ("b2", "b2"),
+        ("cntb", "cntb"),
+        ("helm", "helm"),
+        ("tofu", "opentofu"),
+        ("docker-compose", "docker-compose"),
+    ],
 )
 def test_a_consumer_tool_resolves_to_its_exact_managed_package(
     tmp_path: Path, capability: str, supplier: str
@@ -177,18 +369,31 @@ def test_a_consumer_tool_resolves_to_its_exact_managed_package(
 
 @pytest.mark.heavy
 @requires_linux_x64
-@pytest.mark.parametrize("version", ["5.6.0", "5.7", "latest"])
-def test_docker_compose_refuses_a_version_other_than_its_pin(tmp_path: Path, version: str) -> None:
+@pytest.mark.parametrize(
+    ("pkg", "pin", "version"),
+    [
+        ("docker-compose", "5.7.0", "5.6.0"),
+        ("docker-compose", "5.7.0", "5.7"),
+        ("docker-compose", "5.7.0", "latest"),
+        ("b2", "5.0.4", "5.0.3"),
+        ("b2", "5.0.4", "latest"),
+        ("cntb", "1.7", "1.6"),
+        ("cntb", "1.7", "latest"),
+    ],
+)
+def test_opt_in_tools_refuse_a_version_other_than_their_pin(
+    tmp_path: Path, pkg: str, pin: str, version: str
+) -> None:
     environment = provision_environment(tmp_path)
     refused = run(
-        [ENGINE, "install", "docker-compose", version, "--elevation", "never"],
+        [ENGINE, "install", pkg, version, "--elevation", "never"],
         cwd=REPOSITORY_ROOT,
         env=environment,
         check=False,
     )
     assert refused.returncode != 0
-    assert "docker-compose accepts only the catalog version: 5.7.0" in refused.stderr
-    assert not (Path(environment["XDG_DATA_HOME"]) / "keroack/packages/docker-compose").exists()
+    assert f"{pkg} accepts only the catalog version: {pin}" in refused.stderr
+    assert not (Path(environment["XDG_DATA_HOME"]) / "keroack/packages" / pkg).exists()
 
 
 @pytest.mark.heavy
@@ -232,6 +437,8 @@ BEYOND_LINUX = ["macos-x64", "macos-arm64", "windows-x64", "windows-arm64"]
 @pytest.mark.parametrize(
     ("capability", "supplier", "refused"),
     [
+        ("b2", "b2", ["macos-x64", "macos-arm64", "windows-arm64"]),
+        ("cntb", "cntb", ["windows-arm64"]),
         ("helm", "helm", ["linux-arm64", *BEYOND_LINUX]),
         ("tofu", "opentofu", ["linux-arm64", *BEYOND_LINUX]),
         ("docker-compose", "docker-compose", BEYOND_LINUX),
@@ -374,6 +581,66 @@ def test_helm_cached_archive_installs_with_file_identity_and_publishes_path(tmp_
     receipt.write_text("version:4.2.0\n", encoding="utf-8")
     refused = run(
         [*command, "verify", "--capability", "helm"],
+        cwd=REPOSITORY_ROOT,
+        env=environment,
+        check=False,
+    )
+    assert refused.returncode != 0
+
+
+@pytest.mark.heavy
+@requires_linux_x64
+def test_cntb_cached_archive_installs_with_file_identity_and_publishes_path(tmp_path: Path) -> None:
+    catalog = load_catalog()
+    cntb_artifact = artifact(catalog, "cntb-linux-x64")
+    environment = provision_environment(tmp_path)
+    payload = b"synthetic cntb executable; must never be invoked\n"
+    archive_bytes = io.BytesIO()
+    with tarfile.open(fileobj=archive_bytes, mode="w:gz") as archive:
+        for name, contents, mode in (
+            ("cntb", payload, 0o755),
+            ("LICENSE", b"synthetic license\n", 0o644),
+            ("README.md", b"synthetic readme\n", 0o644),
+        ):
+            member = tarfile.TarInfo(name)
+            member.size = len(contents)
+            member.mode = mode
+            archive.addfile(member, io.BytesIO(contents))
+    digest = hashlib.sha256(archive_bytes.getvalue()).hexdigest()
+    cntb_artifact["sha256"] = digest
+    cntb_artifact["url"] = "https://cntb.invalid/cntb-linux-amd64.tar.gz"
+    synthetic = tmp_path / "synthetic infra"
+    (synthetic / "provision").mkdir(parents=True)
+    (synthetic / "provision" / "catalog.json").write_text(
+        json.dumps(catalog) + "\n", encoding="ascii"
+    )
+    cache = Path(environment["KEROACK_DOWNLOAD_CACHE"]) / f"cntb-linux-x64-{digest}"
+    cache.parent.mkdir()
+    cache.write_bytes(archive_bytes.getvalue())
+    command: list[str | Path] = [ENGINE, "--infra", synthetic]
+
+    run(
+        [*command, "install", "--capability", "cntb", "--elevation", "never"],
+        cwd=REPOSITORY_ROOT,
+        env=environment,
+    )
+
+    pin = package(catalog, "cntb")["pin"]
+    root = Path(environment["XDG_DATA_HOME"]) / "keroack/packages/cntb" / pin
+    executable = root / "cntb"
+    assert executable.read_bytes() == payload
+    assert executable.stat().st_mode & 0o111 == 0o111
+    receipt = root / ".keroack-receipts/cntb"
+    assert f"version:{pin}\n" in receipt.read_text(encoding="utf-8")
+    assert f"artifact:cntb-linux-x64:{digest}\n" in receipt.read_text(encoding="utf-8")
+    assert Path(environment["GITHUB_PATH"]).read_text(encoding="utf-8").splitlines() == [str(root)]
+    run([*command, "verify", "--capability", "cntb"], cwd=REPOSITORY_ROOT, env=environment)
+    activated = run([*command, "env", "--format", "json"], cwd=REPOSITORY_ROOT, env=environment)
+    assert json.loads(activated.stdout)["paths"] == [str(root)]
+
+    executable.chmod(0o644)
+    refused = run(
+        [*command, "verify", "--capability", "cntb"],
         cwd=REPOSITORY_ROOT,
         env=environment,
         check=False,

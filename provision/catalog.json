@@ -54,6 +54,11 @@
       "exception": "none"
     },
     {
+      "id": "b2",
+      "override": true,
+      "exception": "none"
+    },
+    {
       "id": "buf",
       "override": true,
       "exception": "none"
@@ -65,6 +70,11 @@
     },
     {
       "id": "chrome",
+      "override": true,
+      "exception": "none"
+    },
+    {
+      "id": "cntb",
       "override": true,
       "exception": "none"
     },
@@ -500,6 +510,51 @@
       "installed_executable": null
     },
     {
+      "id": "b2-linux-arm64",
+      "version": "5.0.4",
+      "kind": "executable",
+      "platform": "linux-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/Backblaze/B2_Command_Line_Tool/releases/download/v5.0.4/b2-linux-aarch64",
+      "sha256": "de148d75aa6090be1a2fa3d16397bf95650513036ebddd221e984f94f888ae61",
+      "size": 17335792,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "b2"
+    },
+    {
+      "id": "b2-linux-x64",
+      "version": "5.0.4",
+      "kind": "executable",
+      "platform": "linux-x64",
+      "architecture": "x64",
+      "url": "https://github.com/Backblaze/B2_Command_Line_Tool/releases/download/v5.0.4/b2-linux",
+      "sha256": "e464d3e94e4a86a23178d67f9fb42dc70ab3c3b9b16a5081a628281b2d631cdf",
+      "size": 18118632,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "b2"
+    },
+    {
+      "id": "b2-windows-x64",
+      "version": "5.0.4",
+      "kind": "executable",
+      "platform": "windows-x64",
+      "architecture": "x64",
+      "url": "https://github.com/Backblaze/B2_Command_Line_Tool/releases/download/v5.0.4/b2-windows.exe",
+      "sha256": "d14f994e6fd665379d86c72b3496b26c8e095464712591afc88980217a4913fb",
+      "size": 18473112,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "b2.exe"
+    },
+    {
       "id": "buf-linux-arm64",
       "version": "1.75.0",
       "kind": "executable",
@@ -693,6 +748,81 @@
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "chrome.exe"
+    },
+    {
+      "id": "cntb-linux-arm64",
+      "version": "1.7",
+      "kind": "archive",
+      "platform": "linux-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/contabo/cntb/releases/download/v1.7/cntb_v1.7_linux_arm64.tar.gz",
+      "sha256": "2987525454a345ccb984ec3a6c5a0691eadd42021af32a11bf8706bbe23326db",
+      "size": 5066844,
+      "archive": "tar-gz",
+      "archive_root_name": "cntb-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "cntb"
+    },
+    {
+      "id": "cntb-linux-x64",
+      "version": "1.7",
+      "kind": "archive",
+      "platform": "linux-x64",
+      "architecture": "x64",
+      "url": "https://github.com/contabo/cntb/releases/download/v1.7/cntb_v1.7_linux_amd64.tar.gz",
+      "sha256": "9ac98e6c384dcc47074d2e8c46316a49d1440f1baaaa1a7dd27e8147ecf312a8",
+      "size": 5626152,
+      "archive": "tar-gz",
+      "archive_root_name": "cntb-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "cntb"
+    },
+    {
+      "id": "cntb-macos-arm64",
+      "version": "1.7",
+      "kind": "archive",
+      "platform": "macos-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/contabo/cntb/releases/download/v1.7/cntb_v1.7_darwin_arm64.tar.gz",
+      "sha256": "f6d45636b9a55a5ed62c4bc6c8526721f777acb90a96213c49f59c74010c76b6",
+      "size": 5264154,
+      "archive": "tar-gz",
+      "archive_root_name": "cntb-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "cntb"
+    },
+    {
+      "id": "cntb-macos-x64",
+      "version": "1.7",
+      "kind": "archive",
+      "platform": "macos-x64",
+      "architecture": "x64",
+      "url": "https://github.com/contabo/cntb/releases/download/v1.7/cntb_v1.7_darwin_amd64.tar.gz",
+      "sha256": "6200ebb4bd36239259fcf15c76f48f81d6fdaca34c6d9aa9d6e38af7b5f4f43d",
+      "size": 5704168,
+      "archive": "tar-gz",
+      "archive_root_name": "cntb-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "cntb"
+    },
+    {
+      "id": "cntb-windows-x64",
+      "version": "1.7",
+      "kind": "archive",
+      "platform": "windows-x64",
+      "architecture": "x64",
+      "url": "https://github.com/contabo/cntb/releases/download/v1.7/cntb_v1.7_windows_amd64.zip",
+      "sha256": "de34caeec1a632588c8ef16615923f7875580225fb7c60357196a19fa57ad612",
+      "size": 5782527,
+      "archive": "zip",
+      "archive_root_name": "cntb-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "cntb.exe"
     },
     {
       "id": "dart-linux-arm64",
@@ -2738,6 +2868,11 @@
       ]
     },
     {
+      "id": "b2",
+      "supplier": "b2",
+      "direct_platforms": ["linux-arm64", "linux-x64", "windows-x64"]
+    },
+    {
       "id": "bash",
       "supplier": "git",
       "direct_platforms": [
@@ -2778,6 +2913,17 @@
       "id": "cloud-init",
       "supplier": "cloud-init",
       "direct_platforms": ["linux-arm64", "linux-x64"]
+    },
+    {
+      "id": "cntb",
+      "supplier": "cntb",
+      "direct_platforms": [
+        "linux-arm64",
+        "linux-x64",
+        "macos-arm64",
+        "macos-x64",
+        "windows-x64"
+      ]
     },
     {
       "id": "cpp",
@@ -3495,6 +3641,92 @@
       ]
     },
     {
+      "id": "b2",
+      "install_unit": "b2",
+      "strategy": "direct-executable",
+      "version_policy": "exact",
+      "version_arguments": {
+        "linux-arm64": "exact-pin",
+        "linux-x64": "exact-pin",
+        "windows-x64": "exact-pin"
+      },
+      "pin": "5.0.4",
+      "pins": {},
+      "baselines": {},
+      "capabilities": ["b2"],
+      "dependencies": [],
+      "platforms": ["linux-arm64", "linux-x64", "windows-x64"],
+      "root_unit": "b2",
+      "companion_roots": {},
+      "artifacts": ["b2-linux-arm64", "b2-linux-x64", "b2-windows-x64"],
+      "probe": {
+        "kind": "command-version",
+        "executable": "b2",
+        "expected": [
+          {
+            "name": "version",
+            "value": "5.0.4"
+          }
+        ]
+      },
+      "agreements": [],
+      "requirements": {
+        "linux-arm64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "linux-x64": {
+          "disk_bytes": 23068672,
+          "privilege": "none"
+        },
+        "windows-x64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        }
+      },
+      "platform_bindings": {
+        "linux-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "linux-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "windows-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        }
+      },
+      "upstream": [
+        {
+          "feed": {
+            "kind": "github-releases",
+            "repository": "Backblaze/B2_Command_Line_Tool",
+            "tag": "v{version}"
+          }
+        }
+      ]
+    },
+    {
       "id": "buf",
       "install_unit": "buf",
       "strategy": "direct-executable",
@@ -4148,6 +4380,134 @@
           "disk_destinations": ["linux-apt"]
         }
       }
+    },
+    {
+      "id": "cntb",
+      "install_unit": "cntb",
+      "strategy": "direct-archive",
+      "version_policy": "exact",
+      "version_arguments": {
+        "linux-arm64": "exact-pin",
+        "linux-x64": "exact-pin",
+        "macos-arm64": "exact-pin",
+        "macos-x64": "exact-pin",
+        "windows-x64": "exact-pin"
+      },
+      "pin": "1.7",
+      "pins": {},
+      "baselines": {},
+      "capabilities": ["cntb"],
+      "dependencies": [],
+      "platforms": [
+        "linux-arm64",
+        "linux-x64",
+        "macos-arm64",
+        "macos-x64",
+        "windows-x64"
+      ],
+      "root_unit": "cntb",
+      "companion_roots": {},
+      "artifacts": [
+        "cntb-linux-arm64",
+        "cntb-linux-x64",
+        "cntb-macos-arm64",
+        "cntb-macos-x64",
+        "cntb-windows-x64"
+      ],
+      "probe": {
+        "kind": "file-identity",
+        "executable": "cntb",
+        "expected": [
+          {
+            "name": "version",
+            "value": "1.7"
+          }
+        ]
+      },
+      "agreements": [],
+      "requirements": {
+        "linux-arm64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "linux-x64": {
+          "disk_bytes": 48234496,
+          "privilege": "none"
+        },
+        "macos-arm64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "macos-x64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "windows-x64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        }
+      },
+      "platform_bindings": {
+        "linux-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "linux-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "macos-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "macos-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "windows-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        }
+      },
+      "upstream": [
+        {
+          "feed": {
+            "kind": "github-releases",
+            "repository": "contabo/cntb",
+            "tag": "v{version}"
+          }
+        }
+      ]
     },
     {
       "id": "dart",

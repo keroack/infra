@@ -58,11 +58,13 @@ names, job ids and required-check names keep their established spellings.
 | act            | nektos/act binary                                              |
 | android        | Android SDK components                                         |
 | android-cli    | Android CLI binary, which installs the SDK's components        |
+| b2             | Backblaze B2 CLI standalone binary                             |
 | buf            | buf binary                                                     |
 | bwrap          | distribution bubblewrap, installed through the package manager |
 | certutil       | distribution NSS tools, installed through the package manager  |
 | chrome         | Chrome for web tests                                           |
 | cloud-init     | distribution cloud-init for node schema checks                 |
+| cntb           | Contabo CLI binary                                             |
 | dart           | Dart SDK                                                       |
 | direnv         | direnv binary                                                  |
 | docker         | Docker Engine or Desktop                                       |
@@ -104,11 +106,13 @@ equal its package:
 | act            | `act`                                             |
 | android        | `android`                                         |
 | android-cli    | `android-cli`                                     |
+| b2             | `b2` on Linux and Windows x64                     |
 | bash           | `git` on POSIX                                    |
 | buf            | `buf`                                             |
 | bwrap          | `bwrap` on Linux                                  |
 | certutil       | `certutil` on Linux                               |
 | chrome         | `chrome`                                          |
+| cntb           | `cntb` on Linux, macOS, and Windows x64           |
 | cpp            | `flutter-native`; positional operation on Linux   |
 | dart           | `dart`                                            |
 | direnv         | `direnv`                                          |
@@ -157,9 +161,11 @@ but the suppliers of the capabilities the machine configuration's `provision.hos
 | act            | act install root             |
 | android        | Android SDK root             |
 | android-cli    | Android CLI root             |
+| b2             | Backblaze B2 CLI root        |
 | buf            | buf root                     |
 | cargo          | cargo home, owned by `rust`  |
 | chrome         | Chrome root                  |
+| cntb           | Contabo CLI root             |
 | dart           | Dart SDK root                |
 | direnv         | direnv root                  |
 | docker-compose | Compose root                 |
@@ -192,11 +198,13 @@ Artifact IDs are `{package-or-component}-{platform}`. Current IDs:
 `android-cli-windows-x64`, `android-command-line-linux-x64`, `android-command-line-macos-arm64`,
 `android-command-line-macos-x64`, `android-command-line-windows-x64`,
 `android-platform-tools-linux-x64`, `android-platform-tools-macos-arm64`,
-`android-platform-tools-macos-x64`, `android-platform-tools-windows-x64`, `buf-linux-arm64`,
+`android-platform-tools-macos-x64`, `android-platform-tools-windows-x64`, `b2-linux-arm64`,
+`b2-linux-x64`, `b2-windows-x64`, `buf-linux-arm64`,
 `buf-linux-x64`, `buf-macos-arm64`, `buf-macos-x64`, `buf-windows-arm64`, `buf-windows-x64`,
 `buildx-linux-arm64`, `buildx-linux-x64`,
 `chrome-linux-arm64`, `chrome-linux-x64`, `chrome-macos-arm64`, `chrome-macos-x64`,
-`chrome-windows-x64`, `dart-linux-arm64`, `dart-linux-x64`, `dart-macos-arm64`, `dart-macos-x64`,
+`chrome-windows-x64`, `cntb-linux-arm64`, `cntb-linux-x64`, `cntb-macos-arm64`, `cntb-macos-x64`,
+`cntb-windows-x64`, `dart-linux-arm64`, `dart-linux-x64`, `dart-macos-arm64`, `dart-macos-x64`,
 `dart-windows-arm64`, `dart-windows-x64`, `direnv-linux-arm64`, `direnv-linux-x64`, `direnv-macos-arm64`,
 `direnv-macos-x64`, `direnv-windows-arm64`, `direnv-windows-x64`, `docker-compose-linux-arm64`,
 `docker-compose-linux-x64`, `docker-desktop-macos-arm64`, `docker-desktop-macos-x64`,

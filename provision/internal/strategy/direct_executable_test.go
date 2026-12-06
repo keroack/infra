@@ -117,94 +117,108 @@ func TestDirectExecutableRejectsUnverifiedStateWithoutExecutionOrMutation(t *tes
 // wrong or truncated response leaves a clean install without an executable, a receipt or a
 // published path, and an earlier verified installation in the root it would replace as it was; a
 // retry that receives the pinned bytes installs and publishes them.
-func TestDockerComposeInstallsAndPublishesOnlyItsPinnedBytes(t *testing.T) {
+func TestOptInDirectExecutablesInstallAndPublishOnlyPinnedBytes(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("Compose is cataloged on Linux alone")
+		t.Skip("linux-x64 direct-executable catalog check")
 	}
 	const platform = "linux-x64"
-	pinned, earlierBytes := []byte("synthetic docker-compose 5.7.0, never run"), []byte("synthetic earlier docker-compose")
-	for _, earlier := range []bool{false, true} {
-		for _, response := range []string{"wrong", "truncated"} {
-			t.Run(fmt.Sprintf("%s, earlier %v", response, earlier), func(t *testing.T) {
-				var answer atomic.Value
-				answer.Store("pinned")
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					switch answer.Load() {
-					case "earlier":
-						_, _ = w.Write(earlierBytes)
-					case "wrong":
-						_, _ = w.Write(bytes.Repeat([]byte("x"), len(pinned)))
-					case "truncated":
-						w.Header().Set("Content-Length", strconv.Itoa(len(pinned)))
-						_, _ = w.Write(pinned[:len(pinned)/2])
-					default:
-						_, _ = w.Write(pinned)
-					}
-				}))
-				defer server.Close()
-				cat, err := catalog.Load("../../catalog.json")
-				if err != nil {
-					t.Fatal(err)
+	for _, tool := range []struct {
+		id, pin, earlierPin string
+	}{
+		{"docker-compose", "5.7.0", "5.6.0"},
+		{"b2", "5.0.4", "5.0.3"},
+	} {
+		t.Run(tool.id, func(t *testing.T) {
+			pinned := []byte("synthetic " + tool.id + " " + tool.pin + ", never run")
+			earlierBytes := []byte("synthetic earlier " + tool.id)
+			for _, earlier := range []bool{false, true} {
+				for _, response := range []string{"wrong", "truncated"} {
+					t.Run(fmt.Sprintf("%s, earlier %v", response, earlier), func(t *testing.T) {
+						var answer atomic.Value
+						answer.Store("pinned")
+						server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+							switch answer.Load() {
+							case "earlier":
+								_, _ = w.Write(earlierBytes)
+							case "wrong":
+								_, _ = w.Write(bytes.Repeat([]byte("x"), len(pinned)))
+							case "truncated":
+								w.Header().Set("Content-Length", strconv.Itoa(len(pinned)))
+								_, _ = w.Write(pinned[:len(pinned)/2])
+							default:
+								_, _ = w.Write(pinned)
+							}
+						}))
+						defer server.Close()
+						cat, err := catalog.Load("../../catalog.json")
+						if err != nil {
+							t.Fatal(err)
+						}
+						pkg, ok := cat.Packages[tool.id]
+						if !ok {
+							t.Fatalf("catalog lacks package %q", tool.id)
+						}
+						artifact := cat.Artifacts[tool.id+"-"+platform]
+						artifact.URL = server.URL
+						p := newTestProduction(cat, testLayout(t))
+						p.HTTP = server.Client()
+						pathFile := filepath.Join(p.Layout.Home, "github-path")
+						t.Setenv("GITHUB_ENV", filepath.Join(p.Layout.Home, "github-env"))
+						t.Setenv("GITHUB_PATH", pathFile)
+						p.Publisher.Target = PublisherGitHub
+						diagnostics := &bytes.Buffer{}
+						e := engine.Engine{Catalog: cat, Platform: platform, Runtime: p, Stderr: diagnostics}
+						request := engine.Request{Action: engine.ActionInstall, SelectionKind: engine.SelectionCapabilities, Capabilities: []string{tool.id}}
+						install := func(payload []byte, pin string) (engine.Summary, error) {
+							artifact.SHA256, pkg.Pin = sha256Hex(payload), &pin
+							cat.Artifacts[artifact.ID], cat.Packages[pkg.ID] = artifact, pkg
+							return e.Execute(request)
+						}
+						if earlier {
+							request.Roots = map[string]string{tool.id: filepath.Join(p.Layout.Home, tool.id)}
+							answer.Store("earlier")
+							if result, err := install(earlierBytes, tool.earlierPin); err != nil || result.Failures != 0 {
+								t.Fatalf("earlier install: %#v %v %s", result, err, e.Stderr)
+							}
+						}
+						root, err := p.Layout.packageRoot(cat, pkg, platform, request.Roots)
+						if err != nil {
+							t.Fatal(err)
+						}
+						before, published := map[string]string{}, readOptional(t, pathFile)
+						if earlier {
+							before = directTree(t, root)
+						}
+						answer.Store(response)
+						want := map[string]string{"wrong": "checksum mismatch", "truncated": "unexpected EOF"}[response]
+						if result, err := install(pinned, tool.pin); err == nil && result.Failures == 0 || !strings.Contains(diagnostics.String(), want) {
+							t.Fatalf("%s response: %#v %v %s", response, result, err, diagnostics)
+						}
+						if earlier && !reflect.DeepEqual(directTree(t, root), before) {
+							t.Fatalf("the earlier installation changed: %v", directTree(t, root))
+						}
+						for _, name := range []string{tool.id, "receipt"} {
+							if _, err := os.Lstat(filepath.Join(root, name)); !earlier && !errors.Is(err, os.ErrNotExist) {
+								t.Fatalf("a refused response left an entry at %s: %v", name, err)
+							}
+						}
+						if readOptional(t, pathFile) != published {
+							t.Fatalf("a refused response published %q", readOptional(t, pathFile))
+						}
+						answer.Store("pinned")
+						if result, err := install(pinned, tool.pin); err != nil || result.Failures != 0 {
+							t.Fatalf("retry: %#v %v %s", result, err, e.Stderr)
+						}
+						body, _ := os.ReadFile(filepath.Join(root, tool.id))
+						// The retry's own record: what it appended, not a line an earlier install left.
+						appended, recorded := strings.CutPrefix(readOptional(t, pathFile), published)
+						if string(body) != string(pinned) || p.Probe(pkg, platform, request.Roots).State != engine.ProbeReady || !recorded || appended != root+"\n" {
+							t.Fatalf("retry installed %q, published %q after %q", body, appended, published)
+						}
+					})
 				}
-				pkg, artifact := cat.Packages["docker-compose"], cat.Artifacts["docker-compose-"+platform]
-				artifact.URL = server.URL
-				p := newTestProduction(cat, testLayout(t))
-				p.HTTP = server.Client()
-				pathFile := filepath.Join(p.Layout.Home, "github-path")
-				t.Setenv("GITHUB_ENV", filepath.Join(p.Layout.Home, "github-env"))
-				t.Setenv("GITHUB_PATH", pathFile)
-				p.Publisher.Target = PublisherGitHub
-				diagnostics := &bytes.Buffer{}
-				e := engine.Engine{Catalog: cat, Platform: platform, Runtime: p, Stderr: diagnostics}
-				request := engine.Request{Action: engine.ActionInstall, SelectionKind: engine.SelectionCapabilities, Capabilities: []string{"docker-compose"}}
-				install := func(payload []byte, pin string) (engine.Summary, error) {
-					artifact.SHA256, pkg.Pin = sha256Hex(payload), &pin
-					cat.Artifacts[artifact.ID], cat.Packages[pkg.ID] = artifact, pkg
-					return e.Execute(request)
-				}
-				if earlier {
-					request.Roots = map[string]string{"docker-compose": filepath.Join(p.Layout.Home, "compose")}
-					answer.Store("earlier")
-					if result, err := install(earlierBytes, "5.6.0"); err != nil || result.Failures != 0 {
-						t.Fatalf("earlier install: %#v %v %s", result, err, e.Stderr)
-					}
-				}
-				root, err := p.Layout.packageRoot(cat, pkg, platform, request.Roots)
-				if err != nil {
-					t.Fatal(err)
-				}
-				before, published := map[string]string{}, readOptional(t, pathFile)
-				if earlier {
-					before = directTree(t, root)
-				}
-				answer.Store(response)
-				want := map[string]string{"wrong": "checksum mismatch", "truncated": "unexpected EOF"}[response]
-				if result, err := install(pinned, "5.7.0"); err == nil && result.Failures == 0 || !strings.Contains(diagnostics.String(), want) {
-					t.Fatalf("%s response: %#v %v %s", response, result, err, diagnostics)
-				}
-				if earlier && !reflect.DeepEqual(directTree(t, root), before) {
-					t.Fatalf("the earlier installation changed: %v", directTree(t, root))
-				}
-				for _, name := range []string{"docker-compose", "receipt"} {
-					if _, err := os.Lstat(filepath.Join(root, name)); !earlier && !errors.Is(err, os.ErrNotExist) {
-						t.Fatalf("a refused response left an entry at %s: %v", name, err)
-					}
-				}
-				if readOptional(t, pathFile) != published {
-					t.Fatalf("a refused response published %q", readOptional(t, pathFile))
-				}
-				answer.Store("pinned")
-				if result, err := install(pinned, "5.7.0"); err != nil || result.Failures != 0 {
-					t.Fatalf("retry: %#v %v %s", result, err, e.Stderr)
-				}
-				body, _ := os.ReadFile(filepath.Join(root, "docker-compose"))
-				// The retry's own record: what it appended, not a line an earlier install left.
-				appended, recorded := strings.CutPrefix(readOptional(t, pathFile), published)
-				if string(body) != string(pinned) || p.Probe(pkg, platform, request.Roots).State != engine.ProbeReady || !recorded || appended != root+"\n" {
-					t.Fatalf("retry installed %q, published %q after %q", body, appended, published)
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
