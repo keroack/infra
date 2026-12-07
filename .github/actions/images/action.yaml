@@ -63,9 +63,16 @@ runs:
       if: steps.prepare.outputs.present == 'true' && steps.prepare.outputs.client == 'docker'
       shell: bash
       env:
-        CAPABILITIES: bash docker git jq
         ELEVATION: ${{ inputs.elevation }}
-      run: bash "$GITHUB_ACTION_PATH/../provision-tools/install.sh"
+      run: |
+        set -euo pipefail
+        [[ "$ELEVATION" == never || "$ELEVATION" == allow ]] || {
+          echo 'Elevation must be never or allow.' >&2
+          exit 2
+        }
+        infra="$(cd -- "$GITHUB_ACTION_PATH/../../.." && pwd -P)"
+        bash "$infra/provision/packages.sh" install --package-execution ci --runner-command-files \
+          --capability bash --capability docker --capability git --capability jq --elevation "$ELEVATION"
     - name: Resolve the pinned Buildx client
       id: toolchain
       if: steps.prepare.outputs.present == 'true' && steps.prepare.outputs.client == 'docker'

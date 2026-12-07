@@ -1,13 +1,23 @@
 {
   "group": {
     "checks": {
-      "targets": ["ci"]
+      "targets": ["provision-ci", "tools-ci", "pytest-ci"]
     }
   },
   "target": {
-    "ci": {
+    "provision-ci": {
       "context": ".",
-      "dockerfile": "ci/Dockerfile",
+      "dockerfile": "ci/provision.Dockerfile",
+      "target": "ci"
+    },
+    "tools-ci": {
+      "context": ".",
+      "dockerfile": "ci/tools.Dockerfile",
+      "target": "ci"
+    },
+    "pytest-ci": {
+      "context": ".",
+      "dockerfile": "ci/pytest.Dockerfile",
       "target": "ci"
     }
   }

@@ -570,9 +570,9 @@ func TestRemoteActionsFollowLocalCompositeActions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(".github/workflows/ci.yaml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v5\n      - uses: ./third_party/infra/.github/actions/lane\n      - uses: docker://alpine\n")
-	write("third_party/infra/.github/actions/lane/action.yaml", "runs:\n  steps:\n    - uses: actions/cache@"+strings.Repeat("a", 40)+" # v4\n    - name: x\n      uses: owner/repo/sub@v1\n")
-	got := remoteActions(root, []string{filepath.Join(root, ".github/workflows/ci.yaml")})
+	write(".github/workflows/quality.yaml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v5\n      - uses: ./third_party/infra/.github/actions/bake\n      - uses: docker://alpine\n")
+	write("third_party/infra/.github/actions/bake/action.yaml", "runs:\n  steps:\n    - uses: actions/cache@"+strings.Repeat("a", 40)+" # v4\n    - name: x\n      uses: owner/repo/sub@v1\n")
+	got := remoteActions(root, []string{filepath.Join(root, ".github/workflows/quality.yaml")})
 	want := []string{"actions/cache@" + strings.Repeat("a", 40), "actions/checkout@v5", "owner/repo@v1"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("%v", got)

@@ -296,9 +296,12 @@ def main() -> int:
         print(f"\nSummary: {synced_count} skill(s) processed.")
         if not args.dry_run:
             print("Next steps:")
-            print("1. Update tests/contract/test_repository_contract.py (SKILLS mapping).")
+            print(
+                "1. Update provision/internal/contract/repository_contract_agents_test.go"
+                " (repoConSkills)."
+            )
             print("2. If scaffolded, name it in scaffold/templates/registry.toml's link sets.")
-            print("3. Run: uv run --locked pytest tests/contract/test_repository_contract.py")
+            print("3. Run: go test -count=1 ./provision/internal/contract")
 
     finally:
         if cleanup_temp and temp_dir and os.path.exists(temp_dir):

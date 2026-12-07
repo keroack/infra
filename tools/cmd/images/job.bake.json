@@ -1,9 +1,0 @@
-{
-  "target": {
-    "job": {
-      "context": ".",
-      "dockerfile": "tools/cmd/images/job/Dockerfile",
-      "target": "job"
-    }
-  }
-}

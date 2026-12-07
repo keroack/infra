@@ -237,7 +237,7 @@ Artifact IDs are `{package-or-component}-{platform}`. Current IDs:
 `yq-linux-x64`, `yq-macos-arm64`, `yq-macos-x64`, `yq-windows-arm64`, `yq-windows-x64`.
 
 The container images beside the runner image: the Dockerfile frontend every Infra Dockerfile names
-and the Service pipeline's fixture registry, `dockerfile-frontend-image-linux-x64` and
+and the image integration suite's fixture registry, `dockerfile-frontend-image-linux-x64` and
 `registry-image-linux-x64`.
 
 The bootstrap manifest is `provision/catalog.json`.
@@ -372,9 +372,10 @@ ordinary catalogue inventories and schema-5 loading remain unchanged. See the
 
 ## Composite actions
 
-The maintained Actions are `plan`, `lane`, `provision-tools`, and `images`. Public action inputs and outputs use
-kebab-case: `repository-root`, `commit-oid`, `git-ref`, and `local-repository`;
-their CLI counterparts use the same spellings. Receipt JSON remains snake_case.
+The maintained Actions are `bake` and `images`. Public action inputs and outputs use
+kebab-case: `targets`, `selected`, `skipped`, `repository-root`, `commit-oid`, `git-ref`,
+and `local-repository`; their CLI counterparts use the same spellings. Receipt JSON remains
+snake_case.
 
 The images stub builds with the remote client, on the estate's runners alone; the image
 CLI's client selection uses `container-client`, `containerd-address`,
@@ -382,13 +383,14 @@ CLI's client selection uses `container-client`, `containerd-address`,
 `buildkit-host` and `export-directory`. These select
 supported adapters and prerequisites, not a repository-wide CLI allowlist.
 
-`provision-tools` owns the space-separated `capabilities` (or `all`) and `elevation`
-inputs and native installation; `lane` and `images` forward their own `elevation`
-input to the installer. Capabilities are required. The batch action publishes a complete `receipt` path.
+`bake` owns the optional `targets` input and `selected`/`skipped` outputs for path-scoped
+BuildKit Bake checks declared in `.keroack/ci.json`. `images` accepts `elevation` (`never`
+by default, used when provisioning `bash docker git jq` under act), `targets`, and
+`verify-reproducibility`, and publishes a complete `receipt` path.
 
-There are no reusable workflows: a consumer's quality stub calls the pinned submodule's
-actions, its images stub runs Infra's `images` action at the gitlink's commit, fetched from
-GitHub, on the estate's runners, and the gitlink is the only Infra pin. Lane ids follow the lane grammar
+There are no reusable workflows: a consumer's quality stub calls Infra's `bake` action and
+its images stub calls Infra's `images` action at the gitlink's commit, fetched from
+GitHub, and the gitlink is the only Infra pin. Lane ids follow the lane grammar
 under Verification vocabulary. The marker's
 `hooks.post-sync` command runs after locked dependency installation and before
 hooks and Light tests.
@@ -431,7 +433,7 @@ names; a caller's `KEROACK_TRIGGER` names the run's trigger, and act's state in 
 `provisioner/<digest>` copy, and the cache
 placement the trampoline reads is the engine's state's `cache-placement.env`. The direnv library is
 `tools/cmd/project/use-keroack.sh`, defining `use_keroack`. The verification workflow is
-the quality stub, whose jobs run the `plan` and `lane` actions. `project.toml`
+the quality stub, whose jobs run the `bake` action. `project.toml`
 adds `project.verbatim` as an array of exact file paths, `components.<name>` tables with
 `path`, a directory or one marker file in it, `hooks` with `pre-sync` and
 `post-sync`, and `[[artifacts]]` with `name`, `url`, `sha256` and `size`; the pytest test-mode

@@ -18,7 +18,7 @@ func TestLaneIDsFollowTheLaneGrammar(t *testing.T) {
 		"flutter-components": {"quality-flutter", "quality", "build-linux", "build-macos", "build-web", "build-windows", "quality-server", "test-server-heavy"},
 		"flutter-web":        {"quality-flutter", "test-flutter-light-web-shard-1", "quality", "build-web"},
 		"go-module":          {"quality-go", "quality", "test-go-host"},
-		"infra":              {"quality-python", "quality", "quality-engine", "test-python-contract", "test-engine-contract", "test-engine-heavy", "test-engine-host"},
+		"infra":              {"quality-go", "quality", "quality-pytest-modes", "test-go-contract", "test-go-heavy", "test-pytest-modes-heavy", "test-go-host"},
 		"polyglot-components": {"quality", "quality-automation", "quality-core", "quality-fixtures", "quality-gui", "test-gui-light-web-shard-1",
 			"build-gui-web", "quality-tui", "test-core-heavy", "test-gui-heavy", "test-gui-heavy-web-shard-1"},
 		"python-components": {"quality-python", "quality", "quality-client", "quality-contracts", "quality-tooling", "test-python-contract", "test-client-contract", "test-contracts-contract", "test-python-heavy", "test-contracts-heavy", "test-python-host", "test-client-host", "test-contracts-host", "test-tooling-host", "test-python-billable", "test-client-billable"},

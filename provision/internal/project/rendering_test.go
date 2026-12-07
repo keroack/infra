@@ -185,7 +185,7 @@ func TestTheInfraCommitRendersOnlyFromACommit(t *testing.T) {
 				t.Errorf("the pin renders in %v, want %v", rendered, expected)
 			}
 			_, err = managedCatalog(root, worktreeSource{infraRoot}, registry, marker, false)
-			want := "template source scaffold/templates/base/.github/workflows/quality.yaml names __INFRA_COMMIT__, which only a consumer's recorded Infra gitlink resolves"
+			want := "template source scaffold/templates/toolchain/bake/.github/workflows/quality.yaml names __INFRA_COMMIT__, which only a consumer's recorded Infra gitlink resolves"
 			if err == nil || err.Error() != want {
 				t.Errorf("a worktree rendered the pin: %v", err)
 			}
@@ -226,14 +226,9 @@ func TestQualityWorkflowRendersBothRemoteUsesAndAcquisitionPinAcrossPins(t *test
 		return ""
 	}
 	first, second := renderQuality(pinA), renderQuality(pinB)
-	for _, want := range []string{
-		"INFRA_COMMIT: " + pinB,
-		"uses: keroack/infra/.github/actions/plan@" + pinB,
-		"uses: keroack/infra/.github/actions/lane@" + pinB,
-	} {
-		if !strings.Contains(second, want) {
-			t.Errorf("second pin quality.yaml missing %q", want)
-		}
+	wantUses := "uses: keroack/infra/.github/actions/bake@" + pinB
+	if got := strings.Count(second, wantUses); got != 2 {
+		t.Errorf("second pin quality.yaml expected 2 occurrences of %q, got %d", wantUses, got)
 	}
 	for _, stale := range []string{pinA, infraCommitToken} {
 		if strings.Contains(second, stale) {

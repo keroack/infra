@@ -133,7 +133,7 @@ func TestOwnBakeRefreshRendersLocalBakeActionWithoutPinToken(t *testing.T) {
 	}
 }
 
-func TestLegacyQualityWorkflowOmitsDeliveryReadToken(t *testing.T) {
+func TestNonBakeConsumerRendersUnifiedBakeQualityWorkflow(t *testing.T) {
 	registry := loadRegistry(t)
 	root, _ := filepath.Abs(filepath.Join("testdata", "python-library"))
 	marker, err := registry.ReadMarker(root)
@@ -151,20 +151,28 @@ func TestLegacyQualityWorkflowOmitsDeliveryReadToken(t *testing.T) {
 			quality = string(file.data)
 		}
 	}
-	if !strings.Contains(quality, "/.github/actions/plan@"+pin) {
-		t.Fatalf("non-Bake consumer lost legacy plan job")
-	}
 	for _, want := range []string{
 		"on:\n  push:\n    branches: [main]\n  pull_request:\n",
 		"concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n",
+		"checks-arc:",
+		"checks-hosted:",
+		"name: Project checks",
+		"uses: keroack/infra/.github/actions/bake@" + pin,
 	} {
 		if !strings.Contains(quality, want) {
-			t.Errorf("legacy quality.yaml missing %q\n%s", want, quality)
+			t.Errorf("unified quality.yaml missing %q\n%s", want, quality)
 		}
 	}
-	for _, forbid := range []string{"GITHUB_DELIVERY_READ_TOKEN", "secrets.", "x-access-token"} {
+	for _, forbid := range []string{
+		"GITHUB_DELIVERY_READ_TOKEN",
+		"secrets.",
+		"x-access-token",
+		"/.github/actions/plan@",
+		"/.github/actions/lane@",
+		"host-lane:",
+	} {
 		if strings.Contains(quality, forbid) {
-			t.Errorf("legacy quality.yaml must not contain %q now that infra is public", forbid)
+			t.Errorf("unified quality.yaml must not contain %q", forbid)
 		}
 	}
 }
@@ -186,6 +194,8 @@ func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
 		"github.event.workflow_run.head_sha == github.sha",
 		"if: steps.images.outputs.archive != ''",
 		"if: steps.images.outputs.receipt != ''",
+		"fetch-depth: 0",
+		"filter: blob:none",
 		"uses: keroack/infra/.github/actions/images@__INFRA_COMMIT__",
 	} {
 		if !strings.Contains(text, want) {
@@ -208,6 +218,8 @@ func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
 		"if: fromJSON(steps.images.outputs.archives || '{}')['api'] != null",
 		"if: fromJSON(steps.images.outputs.archives || '{}')['web'] != null",
 		"if: steps.images.outputs.receipt != ''",
+		"fetch-depth: 0",
+		"filter: blob:none",
 	} {
 		if !strings.Contains(multiText, want) {
 			t.Errorf("multi-image build-image.yaml missing %q\n%s", want, multiText)

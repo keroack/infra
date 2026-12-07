@@ -34,7 +34,8 @@ Run the locked development setup from Bash:
 
 ```sh
 bash setup.sh development
-uv run --locked pytest
+go test -count=1 -skip '^Test(Contract|Heavy|Host|E2E|Billable|Quarantine)' ./...
+uv run --directory tools/pytest --locked pytest
 uv run --locked pre-commit run --all-files
 ```
 
@@ -521,11 +522,11 @@ each variable `.secret.example` names, from the environment or `.secret` and eig
 more, reads `<NAME>`, as does what a replay sends in its place; a replay answers with the run's own
 value where it has one, and a cassette that would still hold a value is refused.
 
-Whole-project scaffolds and renders, PowerShell's setup contract
-(`tests/scaffold/test_scaffolding.py`, `test_scaffold_renderer.py`, `test_setup_powershell.py`),
-package builds, fresh-environment pytest validation, rendered-workflow lint execution and Dart
-PTY compilation are heavy. Infra's broad check runs
-`uv run --locked pytest -m "not billable" -n auto --dist=loadgroup --max-worker-restart=0`.
+Whole-project scaffolds and renders (`provision/internal/project/scaffolding_test.go`,
+`scaffold_renderer_test.go`, `provision/cmd/keroack-provision/setup_powershell_test.go`),
+package builds, fresh-environment pytest validation (`tools/pytest/tests/test_pytest_modes.py`),
+rendered-workflow lint execution and Dart PTY compilation are heavy. Infra's Go test suites run
+via `go test`, and the pytest plugin suite via `uv run --directory tools/pytest --locked pytest`.
 
 ## Scaffold a project
 

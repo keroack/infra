@@ -228,11 +228,10 @@ function run_doctor() {
     echo "offline: missing the declared artifacts"
     status=1
   fi
-  # Local CI runs the plan and its lanes, every job through the pinned Infra's plan and lane
-  # actions: an offline run of it needs the actions those reach, not every workflow job's.
+  # Local CI runs the quality workflow through Infra's Bake action: an offline run needs the
+  # actions that action reaches, not every workflow job's.
   bash -- "$INFRA_ROOT/provision/packages.sh" act doctor --root "$ROOT" \
-    --workflow "$INFRA_ROOT/.github/actions/plan/action.yaml" \
-    --workflow "$INFRA_ROOT/.github/actions/lane/action.yaml" || status=1
+    --workflow "$INFRA_ROOT/.github/actions/bake/action.yaml" || status=1
   ((status == 0)) || echo "Run 'bash setup.sh warm' online to fetch what is missing."
   bash -- "$INFRA_ROOT/provision/packages.sh" config apply --check || status=1
   modules="$(du -sh -- "$GOMODCACHE" 2> /dev/null)" || modules=0

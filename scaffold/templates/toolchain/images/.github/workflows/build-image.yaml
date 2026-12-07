@@ -47,6 +47,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - name: Build the declared images
         id: images
         uses: keroack/infra/.github/actions/images@__INFRA_COMMIT__

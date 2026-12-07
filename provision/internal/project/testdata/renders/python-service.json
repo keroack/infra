@@ -8,7 +8,7 @@
     ".envrc": "base",
     ".gitattributes": "base",
     ".github/workflows/build-image.yaml": "toolchain/images",
-    ".github/workflows/quality.yaml": "base",
+    ".github/workflows/quality.yaml": "toolchain/bake",
     ".grok/config.toml": "base",
     ".pre-commit-config.yaml": "rendered",
     ".prettierrc.json": "base",

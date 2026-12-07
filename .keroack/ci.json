@@ -2,8 +2,62 @@
   "schema": 1,
   "bake_file": "docker-bake.json",
   "checks": {
-    "ci": {
-      "paths": ["."]
+    "provision-ci": {
+      "paths": [
+        "ci/provision.Dockerfile",
+        "ci/provision.Dockerfile.dockerignore",
+        "go.mod",
+        "go.sum",
+        "internal",
+        "provision",
+        "scaffold",
+        "docs",
+        ".github",
+        ".keroack",
+        ".agents",
+        ".claude",
+        ".codex",
+        ".grok",
+        ".qwen",
+        ".vscode",
+        ".gitleaks.toml",
+        ".pre-commit-config.yaml",
+        ".yamllint.yaml",
+        "AGENTS.md",
+        "README.md",
+        "analysis_options.yaml",
+        "docker-bake.json",
+        "install.sh",
+        "pyproject.toml",
+        "setup.sh",
+        "tools/cmd",
+        "tools/internal",
+        "tools/ci",
+        "tools/pytest"
+      ]
+    },
+    "tools-ci": {
+      "paths": [
+        "ci/tools.Dockerfile",
+        "ci/tools.Dockerfile.dockerignore",
+        "go.mod",
+        "go.sum",
+        "internal",
+        "tools",
+        ".github/actions",
+        ".github/workflows/quality.yaml",
+        "docs/local-act-validation.md",
+        "provision",
+        ".pre-commit-config.yaml",
+        "scaffold"
+      ]
+    },
+    "pytest-ci": {
+      "paths": [
+        "ci/pytest.Dockerfile",
+        "ci/pytest.Dockerfile.dockerignore",
+        "tools/pytest"
+      ]
     }
   }
 }

@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/keroack/infra/provision/internal/act"
 	"github.com/keroack/infra/provision/internal/config"
 	"github.com/keroack/infra/provision/internal/project"
 	"github.com/keroack/infra/provision/internal/strategy"
@@ -33,7 +32,6 @@ Usage: keroack-provision project plan --root DIR [--execution hosted|act|host|es
        keroack-provision project pre-commit|agents|map --root DIR
        keroack-provision project check-versions --root DIR [--base REF] [--tag TAG]   (validate declared version.txt SemVer 2.0.0 format, monotonic bumps, and release-tag parity)
        keroack-provision project refresh --root DIR [--check]
-       keroack-provision project job-image [--check]   (Infra's estate job recipe from its frozen inputs)
        keroack-provision project create --root DIR --starter STARTER [--name NAME] [--platforms CSV|all]
        keroack-provision project classify --root DIR -- PATH...
        keroack-provision project affected --root DIR --base REF   (the parts a change reaches, and its tests by the impact map; KEROACK_IMPACT_MAP names one)
@@ -61,9 +59,6 @@ func runProject(args []string, stdout, stderr io.Writer, platformID, root string
 	if operation == "schema" && len(args) == 1 {
 		_, err := stdout.Write(project.PlanSchema())
 		return 0, err
-	}
-	if operation == "job-image" && (len(args) == 1 || len(args) == 2 && args[1] == "--check") {
-		return 0, act.EstateImage(root, len(args) == 2)
 	}
 	host, _, _ := strings.Cut(platformID, "-")
 	values := map[string]string{"--execution": "host", "--host": host,

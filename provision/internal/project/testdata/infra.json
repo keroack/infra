@@ -37,7 +37,12 @@
       "lane": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane"
     }
   },
-  "requires": ["pyproject.toml", "uv.lock", ".pre-commit-config.yaml"],
+  "requires": [
+    "pyproject.toml",
+    "uv.lock",
+    ".pre-commit-config.yaml",
+    "go.mod"
+  ],
   "platforms": [],
   "development": {
     "capabilities": [
@@ -81,16 +86,16 @@
   ],
   "lanes": [
     {
-      "id": "quality-python",
-      "name": "Python",
+      "id": "quality-go",
+      "name": "Go",
       "runner": "ubuntu-24.04",
-      "timeout": 40,
-      "capabilities": ["python", "uv"],
+      "timeout": 30,
+      "capabilities": ["go", "golangci-lint", "jq", "python", "uv"],
       "path": ".",
       "env": {
         "DART_TEST_CONFIG": "",
-        "KEROACK_REPORT": ".cache/lanes/quality-python.json",
-        "KEROACK_TEST_MODES": "light contract",
+        "KEROACK_REPORT": ".cache/lanes/quality-go.json",
+        "KEROACK_TEST_MODES": "light contract heavy host",
         "KEROACK_TEST_SCOPE": "root",
         "LC_ALL": "C.UTF-8",
         "PYTHONHASHSEED": "0",
@@ -100,16 +105,21 @@
       "sync": ["uv sync --locked"],
       "triggers": ["candidate", "landing", "weekly", "release"],
       "blocking": true,
-      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-python --env KEROACK_LANE=quality-python",
-      "commands": ["uv sync --locked"],
-      "tests": [
-        "uv run --offline --no-sync pytest -p no:cacheprovider {selected} || [ $? -eq 5 ]"
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-go --env KEROACK_LANE=quality-go",
+      "commands": [
+        "uv sync --locked",
+        "go vet ./...",
+        "golangci-lint run --allow-serial-runners --default=none --enable=exhaustive --max-issues-per-linter=0 --max-same-issues=0 ./..."
       ],
-      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'uv run --offline --no-sync pytest -p no:cacheprovider --collect-only -qq \u003e\u00262 || [ $? -eq 5 ]') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a test of a mode it does not declare' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "tests": [
+        "go test -count=1 -short -skip '^Test(Contract|Heavy|Host|E2E|Billable|Quarantine)' ./... -json | tee -a \"$KEROACK_REPORT.raw\" | jq -rj 'select(.Output).Output'"
+      ],
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'go test -json=false -list '\\''^TestE2E'\\'' ./... | { grep '\\''^Test'\\'' | grep -v '\\''^TestQuarantineBillable'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a e2e test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'go test -json=false -list '\\''^TestBillable'\\'' ./... | { grep '\\''^Test'\\'' | grep -v '\\''^TestQuarantineBillable'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a billable test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'go test -json=false -list '\\''^TestQuarantine'\\'' ./... | { grep '\\''^Test'\\'' | grep -v '\\''^TestQuarantineBillable'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'root holds a quarantine test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
+      "report": "[inputs | fromjson? | objects] as $events\n| ([$events[] | select(.Action == \"build-fail\").ImportPath, (.FailedBuild // empty)] | unique) as $failed\n| [$events[] | select(.Test and .OutputType == \"error\") | \"\\(.Package)::\\(.Test)\"] as $asserted\n| ([$events[] | select(.Action == \"start\") | .Package] | unique) as $started\n| {tests: [$events[] | select(.Test and (.Action | IN(\"pass\", \"fail\", \"skip\")))\n    | {id: \"\\(.Package)::\\(.Test)\", outcome: {pass: \"passed\", fail: \"failed\", skip: \"skipped\"}[.Action]}\n    | if .outcome == \"failed\" then .phase = \"call\" | .kind = (if IN(.id; $asserted[]) then \"assertion\" else \"error\" end) else . end],\n  flaky: [],\n  complete: (($started | length) \u003e 0\n    and ($started - [$events[] | select(.Test == null and (.Action | IN(\"pass\", \"fail\", \"skip\"))) | .Package] | length) == 0),\n  build: (if $failed == [] then \"passed\" else \"failed\" end)}\n| [$events[] | select(.BuildCause == \"unresolved\").ImportPath] as $unresolved\n| if .build == \"failed\" then .build_cause = (if all($failed[]; IN($unresolved[])) then \"unresolved\" else \"other\" end) else . end\n",
       "confine": {
         "offline": true,
         "read_only": true,
-        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
+        "writable": ["$(go env GOCACHE)", "$(go env GOMODCACHE)"],
         "temporary": ["TMPDIR"]
       },
       "job": "lane",
@@ -153,57 +163,53 @@
       "scope": "root"
     },
     {
-      "id": "quality-engine",
-      "name": "Go (engine)",
+      "id": "quality-pytest-modes",
+      "name": "Python tests (pytest-modes)",
       "runner": "ubuntu-24.04",
       "timeout": 30,
-      "capabilities": ["go", "golangci-lint", "jq"],
-      "component": "engine",
-      "path": ".",
+      "capabilities": ["python", "uv"],
+      "component": "pytest-modes",
+      "path": "tools/pytest",
       "env": {
         "DART_TEST_CONFIG": "",
-        "KEROACK_REPORT": ".cache/lanes/quality-engine.json",
-        "KEROACK_TEST_MODES": "light contract heavy host",
-        "KEROACK_TEST_SCOPE": "engine",
+        "KEROACK_REPORT": "../../.cache/lanes/quality-pytest-modes.json",
+        "KEROACK_TEST_MODES": "light heavy",
+        "KEROACK_TEST_SCOPE": "pytest-modes",
         "LC_ALL": "C.UTF-8",
         "PYTHONHASHSEED": "0",
         "TZ": "UTC"
       },
       "mode": "light",
-      "sync": [],
+      "sync": ["uv sync --locked"],
       "triggers": ["candidate", "landing", "weekly", "release"],
       "blocking": true,
-      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-engine --env KEROACK_LANE=quality-engine",
-      "commands": [
-        "go vet ./...",
-        "golangci-lint run --allow-serial-runners --default=none --enable=exhaustive --max-issues-per-linter=0 --max-same-issues=0 ./..."
-      ],
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:quality-pytest-modes --env KEROACK_LANE=quality-pytest-modes",
+      "commands": ["uv sync --locked"],
       "tests": [
-        "go test -count=1 -short -skip '^Test(Contract|Heavy|Host|E2E|Billable|Quarantine)' ./... -json | tee -a \"$KEROACK_REPORT.raw\" | jq -rj 'select(.Output).Output'"
+        "uv run --offline --no-sync pytest -p no:cacheprovider {selected} || [ $? -eq 5 ]"
       ],
-      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'go test -json=false -list '\\''^TestE2E'\\'' ./... | { grep '\\''^Test'\\'' | grep -v '\\''^TestQuarantineBillable'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'engine holds a e2e test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'go test -json=false -list '\\''^TestBillable'\\'' ./... | { grep '\\''^Test'\\'' | grep -v '\\''^TestQuarantineBillable'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'engine holds a billable test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nfound=$(bash -euo pipefail -c 'go test -json=false -list '\\''^TestQuarantine'\\'' ./... | { grep '\\''^Test'\\'' | grep -v '\\''^TestQuarantineBillable'\\'' || [ $? = 1 ]; }') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'engine holds a quarantine test and does not declare that mode: add it to its modes' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
-      "report": "[inputs | fromjson? | objects] as $events\n| ([$events[] | select(.Action == \"build-fail\").ImportPath, (.FailedBuild // empty)] | unique) as $failed\n| [$events[] | select(.Test and .OutputType == \"error\") | \"\\(.Package)::\\(.Test)\"] as $asserted\n| ([$events[] | select(.Action == \"start\") | .Package] | unique) as $started\n| {tests: [$events[] | select(.Test and (.Action | IN(\"pass\", \"fail\", \"skip\")))\n    | {id: \"\\(.Package)::\\(.Test)\", outcome: {pass: \"passed\", fail: \"failed\", skip: \"skipped\"}[.Action]}\n    | if .outcome == \"failed\" then .phase = \"call\" | .kind = (if IN(.id; $asserted[]) then \"assertion\" else \"error\" end) else . end],\n  flaky: [],\n  complete: (($started | length) \u003e 0\n    and ($started - [$events[] | select(.Test == null and (.Action | IN(\"pass\", \"fail\", \"skip\"))) | .Package] | length) == 0),\n  build: (if $failed == [] then \"passed\" else \"failed\" end)}\n| [$events[] | select(.BuildCause == \"unresolved\").ImportPath] as $unresolved\n| if .build == \"failed\" then .build_cause = (if all($failed[]; IN($unresolved[])) then \"unresolved\" else \"other\" end) else . end\n",
+      "mode_check": "# Native gap: test runners do not enforce a part's declared modes.\nunset KEROACK_REPORT KEROACK_BILLABLE_TESTS KEROACK_BILLABLE_BUDGET_USD KEROACK_BILLABLE_LEDGER\nunset KEROACK_IMPACT_RECORD KEROACK_IMPACT_COLLECTION_RECORD KEROACK_IMPACT_CONTEXT KEROACK_IMPACT_COMMAND\nfailed=0\nfound=$(bash -euo pipefail -c 'uv run --offline --no-sync pytest -p no:cacheprovider --collect-only -qq \u003e\u00262 || [ $? -eq 5 ]') || { code=$?; printf '%s\\n' \"$found\" \u003e\u00262; exit \"$code\"; }\nif [[ -n \"$found\" ]]; then printf '%s\n%s\n' 'pytest-modes holds a test of a mode it does not declare' \"$found\" \u003e\u00262; failed=1; fi\nexit \"$failed\"\n",
       "confine": {
         "offline": true,
         "read_only": true,
-        "writable": ["$(go env GOCACHE)", "$(go env GOMODCACHE)"],
+        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
         "temporary": ["TMPDIR"]
       },
       "job": "lane",
       "pin": "",
-      "scope": "engine"
+      "scope": "pytest-modes"
     },
     {
-      "id": "test-python-contract",
+      "id": "test-go-contract",
       "name": "Contract tests",
       "runner": "ubuntu-24.04",
       "timeout": 20,
-      "capabilities": ["python", "uv"],
+      "capabilities": ["go", "golangci-lint", "jq", "python", "uv"],
       "path": ".",
       "env": {
         "DART_TEST_CONFIG": "",
-        "KEROACK_REPORT": ".cache/lanes/test-python-contract.json",
-        "KEROACK_TEST_MODES": "light contract",
+        "KEROACK_REPORT": ".cache/lanes/test-go-contract.json",
+        "KEROACK_TEST_MODES": "light contract heavy host",
         "KEROACK_TEST_SCOPE": "root",
         "LC_ALL": "C.UTF-8",
         "PYTHONHASHSEED": "0",
@@ -213,44 +219,8 @@
       "sync": ["uv sync --locked"],
       "triggers": ["candidate", "landing", "weekly", "release"],
       "blocking": true,
-      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-python-contract --env KEROACK_LANE=test-python-contract",
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-go-contract --env KEROACK_LANE=test-go-contract",
       "commands": ["uv sync --locked"],
-      "tests": [
-        "uv run --offline --no-sync pytest -p no:cacheprovider -m '((contract and not billable) or cassette) and not heavy and not host and not e2e and not quarantine' {selected} || [ $? -eq 5 ]"
-      ],
-      "confine": {
-        "offline": true,
-        "read_only": true,
-        "writable": ["${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"],
-        "temporary": ["TMPDIR"]
-      },
-      "job": "lane",
-      "pin": "",
-      "scope": "root"
-    },
-    {
-      "id": "test-engine-contract",
-      "name": "Contract tests (engine)",
-      "runner": "ubuntu-24.04",
-      "timeout": 20,
-      "capabilities": ["go", "golangci-lint", "jq"],
-      "component": "engine",
-      "path": ".",
-      "env": {
-        "DART_TEST_CONFIG": "",
-        "KEROACK_REPORT": ".cache/lanes/test-engine-contract.json",
-        "KEROACK_TEST_MODES": "light contract heavy host",
-        "KEROACK_TEST_SCOPE": "engine",
-        "LC_ALL": "C.UTF-8",
-        "PYTHONHASHSEED": "0",
-        "TZ": "UTC"
-      },
-      "mode": "contract",
-      "sync": [],
-      "triggers": ["candidate", "landing", "weekly", "release"],
-      "blocking": true,
-      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-engine-contract --env KEROACK_LANE=test-engine-contract",
-      "commands": [],
       "tests": [
         "go test -count=1 -run '^TestContract' ./... -json | tee -a \"$KEROACK_REPORT.raw\" | jq -rj 'select(.Output).Output'"
       ],
@@ -263,62 +233,90 @@
       },
       "job": "lane",
       "pin": "",
-      "scope": "engine"
+      "scope": "root"
     },
     {
-      "id": "test-engine-heavy",
-      "name": "Heavy tests (engine)",
+      "id": "test-go-heavy",
+      "name": "Heavy tests",
       "runner": "ubuntu-24.04",
       "timeout": 60,
-      "capabilities": ["go", "golangci-lint", "jq"],
-      "component": "engine",
+      "capabilities": ["go", "golangci-lint", "jq", "python", "uv"],
       "path": ".",
       "env": {
         "DART_TEST_CONFIG": "",
-        "KEROACK_REPORT": ".cache/lanes/test-engine-heavy.json",
+        "KEROACK_REPORT": ".cache/lanes/test-go-heavy.json",
         "KEROACK_TEST_MODES": "light contract heavy host",
-        "KEROACK_TEST_SCOPE": "engine",
+        "KEROACK_TEST_SCOPE": "root",
         "LC_ALL": "C.UTF-8",
         "PYTHONHASHSEED": "0",
         "TZ": "UTC"
       },
       "mode": "heavy",
-      "sync": [],
+      "sync": ["uv sync --locked"],
       "triggers": ["candidate", "landing", "weekly", "release"],
       "blocking": true,
-      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-engine-heavy --env KEROACK_LANE=test-engine-heavy",
-      "commands": [],
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-go-heavy --env KEROACK_LANE=test-go-heavy",
+      "commands": ["uv sync --locked"],
       "tests": [
         "mapfile -d '' -t selected \u003c \u003c(set -- {selected}; if (( $# )); then for file; do printf './%s\\0' \"$(dirname -- \"$file\")\"; done; else printf './...\\0'; fi); wait $!; spelled=\"${selected[*]}\"; (( ${#spelled} + 3 * ${#selected[@]} \u003c= 24576 )) || { mapfile -d '' -t selected \u003c \u003c(set -- ; if (( $# )); then for file; do printf './%s\\0' \"$(dirname -- \"$file\")\"; done; else printf './...\\0'; fi); wait $!; }; group=() ran=0; for argument in \"${selected[@]}\" ''; do if [[ -n $argument ]]; then group+=(\"$argument\"); elif (( ${#group[@]} || ! ran )); then go test -count=1 -run '^TestHeavy' \"${group[@]}\" -json | tee -a \"$KEROACK_REPORT.raw\" | jq -rj 'select(.Output).Output'; group=() ran=1; fi; done"
       ],
       "report": "[inputs | fromjson? | objects] as $events\n| ([$events[] | select(.Action == \"build-fail\").ImportPath, (.FailedBuild // empty)] | unique) as $failed\n| [$events[] | select(.Test and .OutputType == \"error\") | \"\\(.Package)::\\(.Test)\"] as $asserted\n| ([$events[] | select(.Action == \"start\") | .Package] | unique) as $started\n| {tests: [$events[] | select(.Test and (.Action | IN(\"pass\", \"fail\", \"skip\")))\n    | {id: \"\\(.Package)::\\(.Test)\", outcome: {pass: \"passed\", fail: \"failed\", skip: \"skipped\"}[.Action]}\n    | if .outcome == \"failed\" then .phase = \"call\" | .kind = (if IN(.id; $asserted[]) then \"assertion\" else \"error\" end) else . end],\n  flaky: [],\n  complete: (($started | length) \u003e 0\n    and ($started - [$events[] | select(.Test == null and (.Action | IN(\"pass\", \"fail\", \"skip\"))) | .Package] | length) == 0),\n  build: (if $failed == [] then \"passed\" else \"failed\" end)}\n| [$events[] | select(.BuildCause == \"unresolved\").ImportPath] as $unresolved\n| if .build == \"failed\" then .build_cause = (if all($failed[]; IN($unresolved[])) then \"unresolved\" else \"other\" end) else . end\n",
       "job": "lane",
       "pin": "",
-      "scope": "engine"
+      "scope": "root"
     },
     {
-      "id": "test-engine-host",
-      "name": "Host tests (engine)",
+      "id": "test-pytest-modes-heavy",
+      "name": "Heavy tests (pytest-modes)",
+      "runner": "ubuntu-24.04",
+      "timeout": 60,
+      "capabilities": ["python", "uv"],
+      "component": "pytest-modes",
+      "path": "tools/pytest",
+      "env": {
+        "DART_TEST_CONFIG": "",
+        "KEROACK_REPORT": "../../.cache/lanes/test-pytest-modes-heavy.json",
+        "KEROACK_TEST_MODES": "light heavy",
+        "KEROACK_TEST_SCOPE": "pytest-modes",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONHASHSEED": "0",
+        "TZ": "UTC"
+      },
+      "mode": "heavy",
+      "sync": ["uv sync --locked"],
+      "triggers": ["candidate", "landing", "weekly", "release"],
+      "blocking": true,
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job lane --matrix id:test-pytest-modes-heavy --env KEROACK_LANE=test-pytest-modes-heavy",
+      "commands": ["uv sync --locked"],
+      "tests": [
+        "uv run --no-sync pytest -p no:cacheprovider --reruns 1 --durations=25 -m 'heavy and not host and not e2e and not billable and not quarantine' {selected} || [ $? -eq 5 ]"
+      ],
+      "job": "lane",
+      "pin": "",
+      "scope": "pytest-modes"
+    },
+    {
+      "id": "test-go-host",
+      "name": "Host tests",
       "runner": "keroack-host",
       "timeout": 60,
-      "capabilities": ["go", "golangci-lint", "jq"],
-      "component": "engine",
+      "capabilities": ["go", "golangci-lint", "jq", "python", "uv"],
       "path": ".",
       "env": {
         "DART_TEST_CONFIG": "",
-        "KEROACK_REPORT": ".cache/lanes/test-engine-host.json",
+        "KEROACK_REPORT": ".cache/lanes/test-go-host.json",
         "KEROACK_TEST_MODES": "light contract heavy host",
-        "KEROACK_TEST_SCOPE": "engine",
+        "KEROACK_TEST_SCOPE": "root",
         "LC_ALL": "C.UTF-8",
         "PYTHONHASHSEED": "0",
         "TZ": "UTC"
       },
       "mode": "host",
-      "sync": [],
+      "sync": ["uv sync --locked"],
       "triggers": ["candidate", "landing", "weekly", "release"],
       "blocking": true,
-      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane --matrix id:test-engine-host --env KEROACK_LANE=test-engine-host",
-      "commands": [],
+      "run": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh act config --root . --write \u003e /dev/null \u0026\u0026 git act --json workflow_dispatch -W .github/workflows/quality.yaml --job host-lane --matrix id:test-go-host --env KEROACK_LANE=test-go-host",
+      "commands": ["uv sync --locked"],
       "tests": [
         "mapfile -d '' -t selected \u003c \u003c(set -- {selected}; if (( $# )); then for file; do printf './%s\\0' \"$(dirname -- \"$file\")\"; done; else printf './...\\0'; fi); wait $!; spelled=\"${selected[*]}\"; (( ${#spelled} + 3 * ${#selected[@]} \u003c= 24576 )) || { mapfile -d '' -t selected \u003c \u003c(set -- ; if (( $# )); then for file; do printf './%s\\0' \"$(dirname -- \"$file\")\"; done; else printf './...\\0'; fi); wait $!; }; group=() ran=0; for argument in \"${selected[@]}\" ''; do if [[ -n $argument ]]; then group+=(\"$argument\"); elif (( ${#group[@]} || ! ran )); then go test -count=1 -run '^TestHost' \"${group[@]}\" -json | tee -a \"$KEROACK_REPORT.raw\" | jq -rj 'select(.Output).Output'; group=() ran=1; fi; done"
       ],
@@ -326,15 +324,20 @@
       "placement": "self-hosted",
       "job": "host-lane",
       "pin": "",
-      "scope": "engine"
+      "scope": "root"
     }
   ],
   "deferred": [],
   "expected_lanes": 7,
   "max_parallel": 7,
   "test_first": {
-    "tests": ["tests/**/test_*.py", "integration/**/test_*.py", "**/*_test.go"],
-    "code": ["**/*.py", "**/*.go"]
+    "tests": [
+      "tools/pytest/test_*.py",
+      "tools/pytest/tests/**/test_*.py",
+      "tools/pytest/integration/**/test_*.py",
+      "**/*_test.go"
+    ],
+    "code": ["tools/pytest/**/*.py", "**/*.go"]
   },
   "records_impact": true,
   "artifact_server": true

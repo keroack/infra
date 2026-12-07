@@ -87,64 +87,11 @@ An omitted declaration uses the existing single Linux amd64 build. Docker and ne
 single-image loaders.
 Bake receives the effective selection from the CLI.
 
-## Estate job recipe
-
-Infra declares the dual-platform `job` in `.keroack/images.json`. Its generated
-Dockerfile selects the catalog's pinned base and checksum-verified Buildx asset
-for each target architecture. Both targets use the same frontend and apt recipe
-as local act prerequisites. The estate build takes its context from
-committed Git inputs. It warms at UID/GID 1002 and keeps the provisioning
-engine, managed Python, warming virtual environment and pre-commit store at
-their build-time paths under `/var/tmp/keroack-job-image`.
-
-To refresh the bundle, take `pyproject.toml` and `uv.lock` as raw Git blobs from
-the approved cluster commit. In an isolated source fixture at that commit,
-stage the real project marker and Go detection inputs. Run candidate Infra's
-`project pre-commit --root DIR` for the hook config. Use `project plan --root DIR
---registry scaffold/templates/registry.toml --execution estate --host linux`
-for the sorted union of capabilities in `quality` and `quality-go`. Record the
-cluster commit, three raw-byte SHA-256s and capability union in
-`tools/cmd/images/job/warming/inputs.json`.
-
-Run the generator from Infra after updating the frozen inputs or catalog.
-
-```bash
-bash provision/packages.sh project job-image
-bash provision/packages.sh project job-image --check
-```
-
-Commit the resulting Dockerfile and prerequisite script with the bundle. The
-build verifies the frozen bytes before provisioning and writes the actual
-`engine-info` records to `$XDG_STATE_HOME/provision-engine.info`. The consumer's
-lane selects the hook home using its own root lock, and uv resolves the
-consumer environment in its checkout.
-
-Infra's input-free `job-image.yaml` runs only for a manual dispatch on `main`
-on the estate runner named by `KEROACK_JOB_IMAGE_RUNNERS` (falling back to
-`KEROACK_IMAGE_RUNNERS`). It checks out the dispatch SHA with full history and checks the
-workflow and job identity before building the committed `job` target. The
-producer requires the catalog's APT snapshot to be at least seven days old in
-UTC and checks the generated recipe against that catalog before starting the
-build. The Linux amd64 workflow runner verifies its standalone amd64 Buildx client
-against the catalog and the pipeline's version pin. Each target image installs
-its own architecture’s Buildx client. The bootstrap image’s jq 1.6 handles
-planning, cache results and artifact checks.
-
-The producer requires the runner's project, authfile and CA bindings for the
-[ordinary layer cache](#explicit-layer-caching---layer-cache). A warm or
-authenticated cold cache permits one remote Bake solve in local image policy.
-The CLI verifies the complete archive and the index digest reported by Buildx.
-The Action checks the archive checksum and compares the receipt with the exact
-index bytes and both child digests and removes private staging before exposing
-the paths. `job.oci.tar` and `images-receipt.json` are uploaded as individual
-files for one day. Both uploads must succeed. The estate publisher requires the
-receipt from the same attempt for this dual-platform image.
-
 ## Provisioning and CLI
 
-Use Bash 5 and tools that support the documented GNU options. Use GNU tar for
-the estate job's raw archive check. Synchronize the immutable Infra
-gitlink before invoking its tools; see [provisioning](provisioning.md).
+Use Bash 5 and tools that support the documented GNU options. Synchronize the
+immutable Infra gitlink before invoking its tools; see
+[provisioning](provisioning.md).
 
 The images action provisions its capability list under act alone, and provisions nothing on
 the estate's runners; the list works on its supported platforms, locally and in containers:
@@ -806,21 +753,20 @@ To retire tags, suspend the product's CronJob, disable Harbor immutability, dele
 first and then in Harbor by the required administrative procedure, re-enable immutability, then
 resume the CronJob. The publisher deletes no tags.
 
-## Native image checks in CI
+## Native image checks
 
-Infra's hosted `Service pipeline` check runs Buildx with the client and BuildKit
-image from `tools/internal/images/toolchain.json`. It uses a run-private
+The image pipeline integration checks run Buildx with the client and BuildKit
+image from `tools/internal/images/toolchain.json`. They use a run-private
 Distribution registry on loopback. Two fresh builders prove that a digest-bound
 registry import completes and reuses the intended filesystem step. The warm
 solve must reproduce both the deterministic output and the producer's random
 member, while a separate feature export leaves the main cache tag unchanged.
 
 The native Bake metadata, the dual OCI archive validator, and raw registry
-reads must agree on the root and both platform manifests. CI records the
-archive SHA-256. The portable host and different-owner container call the
-image CLI, and act runs the committed images action. Their receipts must agree
-on the source and effective recipe, and the loopback registry must return the
-same manifest digest for all three.
+reads must agree on the root and both platform manifests. The portable host and
+different-owner container call the image CLI, and act runs the committed images
+action. Their receipts must agree on the source and effective recipe, and the
+loopback registry must return the same manifest digest for all three.
 
 The integration suite exercises cache cold misses, authorization and transport
 failures, and production publisher behavior with distinct Harbor and GHCR

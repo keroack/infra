@@ -370,7 +370,7 @@ paths = ["**"]
 # whose manifests reach only what reads them. Its layers, stubs and link sets come before its
 # toolchain's.
 [project]
-layers = ["base"]
+layers = ["base", "toolchain/bake"]
 stubs = [".envrc", "setup.sh", "setup.ps1", ".github/workflows/quality.yaml", "AGENTS.md"]
 links = ["universal"]
 manifests = ["**/pyproject.toml", "**/uv.lock", ".keroack/project.toml"]
@@ -410,15 +410,15 @@ lane = "{pinned}bash {infra}/provision/packages.sh act config --root . --write >
 test = "{pinned}bash {infra}/provision/packages.sh project test --root . --"
 ci = "{pinned}bash {infra}/provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml"
 job = "{pinned}bash {infra}/provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job {job}"
-own-ci = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/ci.yaml --job quality"
-own-job = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/ci.yaml --job {job}"
-own-lane = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/ci.yaml --job {job} --matrix id:{lane} --env KEROACK_LANE={lane}"
+own-ci = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job quality"
+own-job = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job {job}"
+own-lane = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job {job} --matrix id:{lane} --env KEROACK_LANE={lane}"
 native-lane = "{pinned}bash {infra}/provision/packages.sh project run --root . --lane {lane}"
 
 # A project that tracks .keroack/ci.json declares BuildKit Bake checks, whatever its parts are:
-# Infra renders the lean Bake quality workflow instead of the legacy host-provisioning stub.
+# it develops with Docker (for local `docker buildx bake` checks).
 [project.ci]
-layers = ["toolchain/bake"]
+capabilities = ["docker"]
 
 # A project that tracks .keroack/images.json declares the images it builds, whatever its parts
 # are: Infra owns its image workflow, and it develops with act and Docker. Its descriptor, bake

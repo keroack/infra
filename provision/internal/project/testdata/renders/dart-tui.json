@@ -7,7 +7,7 @@
     ".editorconfig": "base",
     ".envrc": "base",
     ".gitattributes": "base",
-    ".github/workflows/quality.yaml": "base",
+    ".github/workflows/quality.yaml": "toolchain/bake",
     ".grok/config.toml": "toolchain/dart",
     ".pre-commit-config.yaml": "rendered",
     ".prettierrc.json": "base",

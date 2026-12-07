@@ -1,19 +1,19 @@
 [[tests]]
-id = "tests/scaffold/test_app_test_modes.py::test_native_modes_exclude_unselected_tests_and_billable_without_the_opt_in[flutter-chrome-heavy]"
+id = "TestQuarantineAppModeNativeModesExcludeUnselectedAndBillableWithoutOptIn/flutter-chrome-heavy"
 owner = "t6adcb6452ce62c"
 until = 2026-11-07
 
 [[tests]]
-id = "tests/scaffold/test_app_test_modes.py::test_native_modes_exclude_unselected_tests_and_billable_without_the_opt_in[flutter-chrome-billable-malformed-opt-in]"
+id = "TestQuarantineAppModeNativeModesExcludeUnselectedAndBillableWithoutOptIn/flutter-chrome-billable-malformed-opt-in"
 owner = "t6add6235fd0958"
 until = 2026-11-08
 
 [[tests]]
-id = "tests/scaffold/test_app_test_modes.py::test_native_modes_exclude_unselected_tests_and_billable_without_the_opt_in[flutter-chrome-quarantine-opt-in]"
+id = "TestQuarantineAppModeNativeModesExcludeUnselectedAndBillableWithoutOptIn/flutter-chrome-quarantine-opt-in"
 owner = "t6adcb6452ce62c"
 until = 2026-11-07
 
 [[tests]]
-id = "tests/scaffold/test_app_test_modes.py::test_native_modes_exclude_unselected_tests_and_billable_without_the_opt_in[flutter-chrome-e2e]"
+id = "TestQuarantineAppModeNativeModesExcludeUnselectedAndBillableWithoutOptIn/flutter-chrome-e2e"
 owner = "t6ade18c38e1caa"
 until = 2026-11-08

@@ -1,0 +1,52 @@
+[project]
+name = "keroack-pytest-modes"
+# A virtual project builds nothing; 0.0.0 fills the version uv requires and copies no version.txt.
+version = "0.0.0"
+description = "Keroack pytest test-mode plugin and tests."
+authors = [{ name = "Sébastien Kéroack", email = "code@sebastienkeroack.com" }]
+requires-python = ">=3.14"
+
+[dependency-groups]
+dev = [
+  "mypy>=2.3.0",
+  "pytest>=9.0.0",
+  "pytest-rerunfailures>=16.7",
+  "pytest-xdist>=3.8.0",
+  "pyyaml>=6.0.3",
+  "ruff==0.17.2",
+  "types-pyyaml>=6.0.12.20260724",
+  "vcrpy>=8.3.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+# A bare run is light: -m on the command line replaces this selection.
+addopts = "--strict-config --strict-markers -n auto --dist=loadgroup -m 'not contract and not heavy and not host and not e2e and not billable and not quarantine'"
+pythonpath = ["."]
+testpaths = ["tests"]
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 2
+
+[tool.ruff]
+src = ["."]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "PT", "RUF", "UP"]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true
+
+[tool.mypy]
+files = ["keroack_pytest_modes.py", "tests"]
+scripts_are_modules = true
+enable_error_code = ["exhaustive-match"]
+explicit_package_bases = true
+platform = "linux"
+mypy_path = ["."]

@@ -44,12 +44,12 @@ For each new or updated skill:
 - Verify the sync helper created `.claude/skills/<name>` as a relative Git
   symlink to `../../.agents/skills/<name>`.
 - Ensure `.agents/skills/<name>/agents/openai.yaml` exists with matching interface and policy definitions.
-- Register `<name>: True` (or `False` if human-only) in `SKILLS` within `tests/contract/test_repository_contract.py`.
+- Register `<name>: true` (or `false` if human-only) in `repoConSkills` within `provision/internal/contract/repository_contract_agents_test.go`.
 - Name the skill in the link sets of `scaffold/templates/registry.toml` whose projects link it.
 
 ### 4. Validation
 Run repository contract tests to ensure zero broken symlinks or schema regressions:
 ```bash
-uv run --locked pytest tests/contract/test_repository_contract.py
+go test -count=1 ./provision/internal/contract
 ```
 Report the exact synced, updated, and skipped skills to the user with evidence.

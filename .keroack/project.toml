@@ -2,7 +2,7 @@
 schema = 1
 id = "keroack-infra"
 name = "infra"
-modes = ["contract", "heavy", "quarantine"]
+modes = ["contract", "heavy", "host", "quarantine"]
 # Infra's witnesses resolve its Dart and Flutter starters' locked packages offline: warm resolves
 # copies of the starters' pubspec files, each from inside its copy, since Flutter's tool writes
 # into its working directory, and doctor resolves them again offline.
@@ -13,23 +13,22 @@ doctor = [{ what = "the packages Infra's Dart and Flutter starters lock", run = 
 # Flutter for the post-sync hook in every lane of the project; its witnesses' tools where they run.
 [project.tools]
 sync = "flutter"
-contract = "act direnv go golangci-lint jq kubectl rust yq"
-heavy = "act direnv gitleaks go golangci-lint jq kubectl node pwsh rust yq"
+light = "act direnv jq kubectl rust yq"
+contract = "act direnv jq kubectl rust yq"
+heavy = "act direnv gitleaks jq kubectl node pwsh rust yq"
 heavy-linux = "strace"
-quarantine = "act direnv go golangci-lint jq kubectl rust yq"
+host = "act direnv jq kubectl rust yq"
+quarantine = "act direnv jq kubectl rust yq"
 
 [hooks]
 post-sync = "flutter --version"
 
-[components.engine]
-path = "go.mod"
-modes = ["contract", "heavy", "host"]
+[components.pytest-modes]
+path = "tools/pytest"
+modes = ["heavy"]
 
-[components.engine.tools]
-light = "act direnv flutter jq kubectl rust uv yq"
-contract = "act direnv flutter jq kubectl python rust uv yq"
-heavy = "act direnv flutter jq kubectl node python rust uv yq"
-host = "act direnv flutter jq kubectl python rust uv yq"
+[components.pytest-modes.tools]
+heavy = "go"
 
 [components.repository]
 path = ".gitleaks.toml"

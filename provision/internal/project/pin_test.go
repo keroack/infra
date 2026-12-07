@@ -43,7 +43,7 @@ func TestAnInfraPinMoveRunsWhatItsInfraDiffReaches(t *testing.T) {
 	files := []string{
 		"docs/caching.md", "provision/internal/act/run.go", ".github/actions/pin.sh",
 		"scaffold/agents/base.md", "scaffold/templates/registry.toml", "provision/internal/cli/cli.go",
-		"tools/pytest/keroack_pytest_modes.py", ".github/actions/images/action.yaml", "provision/internal/act/act.go",
+		"tools/pytest/keroack_pytest_modes.py", ".github/actions/images/action.yaml", ".github/actions/bake/bake.sh", "provision/internal/act/act.go",
 		".github/actions/provision-tools/install.sh", ".github/actions/plan/plan.sh",
 		".github/actions/cache-project-dependencies/identity.sh", "provision/internal/act/images.go",
 		"provision/internal/cli/act.go",
@@ -67,6 +67,8 @@ func TestAnInfraPinMoveRunsWhatItsInfraDiffReaches(t *testing.T) {
 			`{"why":"global: third_party/keroack/infra","pin":{"reach":"suites","by":"scaffold/templates/registry.toml"},` + every},
 		{"tools", []string{"docs/caching.md", "scaffold/agents/base.md", "tools/pytest/keroack_pytest_modes.py"},
 			`{"why":"global: third_party/keroack/infra","pin":{"reach":"suites","by":"tools/pytest/keroack_pytest_modes.py"},` + every},
+		{"bake action", []string{".github/actions/bake/bake.sh"},
+			`{"why":"global: third_party/keroack/infra","pin":{"reach":"suites","by":".github/actions/bake/bake.sh"},` + every},
 		{"pin guard", []string{".github/actions/pin.sh"},
 			`{"why":"global: third_party/keroack/infra","pin":{"reach":"suites","by":".github/actions/pin.sh"},` + every},
 		{"lane tools", []string{".github/actions/provision-tools/install.sh"},

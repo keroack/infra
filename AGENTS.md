@@ -184,25 +184,6 @@ format, monotonic bumps, and release-tag parity.
 
 ## Validation
 
-Run `bash setup.sh development` once: it provisions the project's tools, syncs and installs the
-hooks. When tests exist, `uv run --locked pytest` runs the light ones; a mark names a test's other
-mode (`contract`, `heavy`, `host`, `e2e`, `billable` or `quarantine`, the pinned Infra's README,
-Test modes), and `-m heavy` runs the heavy ones. Billable ones run only with
-`KEROACK_BILLABLE_TESTS=1`, where the user granted them; each names the most one run of it may
-spend, `@pytest.mark.billable(usd=0.05)`, which a granted run's budget holds it to. A billable test
-marked `cassette` also replays, in the contract lane, the responses a billable run recorded (vcrpy
-in the dev group). A light test writes no file, runs no subprocess and opens no socket, which its
-lane refuses: mark such a test heavy.
-
-Native here: `pyproject.toml` configures every tool, uv's dependency groups and `uv.lock` hold the
-dependencies, and pytest's fixtures, `parametrize` and marks shape tests before any helper does.
-Model variants with `enum`, dataclasses and `typing.Protocol`, cache with `functools.cache`, and
-read data with `tomllib`, `json` and `importlib.resources`. mypy's `exhaustive-match` fails a
-`match` that misses a variant; a `case _:` hides one from it, so name each variant.
-
-Read the pinned Infra's `docs/container-builds.md` before changing the image workflow; the
-project's product platform deploys its images (`docs/service-promotion.md`).
-
 Run `bash setup.sh development` once: it provisions the project's tools and installs the
 hooks. The Go lane runs `go vet ./...` and golangci-lint's `exhaustive` (a switch over a
 type's constants names each one; a `default` does not count), then the light tests; a test's
@@ -215,8 +196,7 @@ Native here: `//go:embed` carries files, such as `version.txt`; `slices`, `maps`
 and `testing/fstest` come before a helper; table-driven tests run each row through `t.Run`; Go's
 own build cache is the cache.
 
-Dart 3.13 and Flutter 3.47 validate the application templates. Hosted Service pipeline
-CI runs the pinned native image checks.
+Dart 3.13 and Flutter 3.47 validate the application templates.
 
 ## Repository map
 
@@ -224,21 +204,21 @@ CI runs the pinned native image checks.
 `third_party/keroack/infra`; public visibility grants no open-source rights. Read the linked
 topic before changing its surface: it owns the detailed contract.
 
-- `ci/`: `ci/Dockerfile` runs Infra's own BuildKit Bake CI checks declared in `.keroack/ci.json`
-  and `docker-bake.json`.
+- `ci/`: `ci/*.Dockerfile` runs Infra's path-scoped BuildKit Bake CI checks declared in
+  `.keroack/ci.json` and `docker-bake.json`.
+- `internal/`: `internal/infratest/` holds the shared Go test harness imported by test suites
+  under `provision/` and `tools/`.
 - `scaffold/`: `scaffold/templates/` holds static project content and the registry, which
   the engine's `project create` and `project refresh` render, and `scaffold/agents/` the
   instructions every AGENTS.md renders. Read `README.md` → Scaffold a project.
-- `provision/`: the engine, its committed builds, and `provision/catalog.json`, which owns
-  provisioning identities. Read `docs/provisioning.md` and `docs/naming-register.md` before
-  changing them.
+- `provision/`: the engine and `provision/catalog.json`, which owns provisioning identities.
+  Read `docs/provisioning.md` and `docs/naming-register.md` before changing them.
 - `tools/`: `tools/cmd/images/build.sh` is the image batch interface and `.github/actions/images`
-  its public adapter (`docs/container-builds.md`).
+  its public adapter (`docs/container-builds.md`); `tools/pytest/` owns the pytest test-mode
+  plugin and its self-contained Python test suite.
 - `docs/`: the contracts. Read `docs/service-promotion.md`, `docs/cluster-architecture.md`, and
   `docs/branch-protection.md` before those surfaces; never add secrets or cluster bootstraps to
   templates.
-- `tests/`: `tests/{contract,lifecycle,provision,scaffold,workflows}/` own the
-  domain suites.
 
 `.agents/` owns neutral rules and skills; provider directories are thin discovery adapters with
 provider-compatible projections. Read `README.md` → Agent configuration before adapter changes.

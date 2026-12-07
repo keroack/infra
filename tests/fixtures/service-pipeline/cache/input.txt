@@ -1,1 +1,0 @@
-Infra layer cache qualification fixture.

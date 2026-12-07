@@ -340,8 +340,8 @@ func TestHeavyActConfigMapsCanonicalSubmoduleAndDoctorHonorsExactPin(t *testing.
 	gitRun(consumer, "init", "-q", "-b", "main")
 	for rel, content := range map[string]string{
 		".keroack/project.toml":           "[project]\nschema = 1\nname = \"consumer\"\n",
-		".github/workflows/quality.yaml":  "jobs:\n  plan:\n    steps:\n      - uses: keroack/infra/.github/actions/plan@" + pin1 + "\n",
-		".github/workflows/unmapped.yaml": "jobs:\n  other:\n    steps:\n      - uses: keroack/infra/.github/actions/plan@" + strings.Repeat("d", 40) + "\n      - uses: actions/cache@" + strings.Repeat("c", 40) + "\n",
+		".github/workflows/quality.yaml":  "jobs:\n  checks:\n    steps:\n      - uses: keroack/infra/.github/actions/bake@" + pin1 + "\n",
+		".github/workflows/unmapped.yaml": "jobs:\n  other:\n    steps:\n      - uses: keroack/infra/.github/actions/bake@" + strings.Repeat("d", 40) + "\n      - uses: actions/cache@" + strings.Repeat("c", 40) + "\n",
 	} {
 		full := filepath.Join(consumer, rel)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {

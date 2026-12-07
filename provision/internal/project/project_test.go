@@ -204,7 +204,7 @@ func TestThePlanNamesWhatACoordinatorRuns(t *testing.T) {
 		t.Errorf("a consumer's commands: %v", got)
 	}
 	// Infra's own checkout runs its own copies, and its workflow's gate as a candidate's.
-	ownAct := "bash provision/packages.sh " + act + "ci.yaml"
+	ownAct := "bash provision/packages.sh " + act + "quality.yaml"
 	want = map[string]any{"fix": want["fix"], "test": "bash provision/packages.sh project test --root . --", "ci": ownAct + " --job quality",
 		"jobs": map[string]any{"lane": ownAct + " --job lane", "host-lane": ownAct + " --job host-lane"}}
 	if got := commands(own); !reflect.DeepEqual(got, want) {
@@ -220,7 +220,7 @@ func TestThePlanNamesWhatACoordinatorRuns(t *testing.T) {
 	// Every lane runs through act: a consumer's as its stub's lane job, Infra's as its workflow's.
 	for index, lane := range consumer.Lanes {
 		if lane.Run != pinned+"bash third_party/keroack/infra/provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job "+lane.Job+" --matrix id:"+lane.ID+" --env KEROACK_LANE="+lane.ID ||
-			own.Lanes[index].Run != "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/ci.yaml --job "+lane.Job+" --matrix id:"+lane.ID+" --env KEROACK_LANE="+lane.ID {
+			own.Lanes[index].Run != "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job "+lane.Job+" --matrix id:"+lane.ID+" --env KEROACK_LANE="+lane.ID {
 			t.Errorf("lane %s runs %q, in Infra %q", lane.ID, lane.Run, own.Lanes[index].Run)
 		}
 	}
@@ -357,7 +357,7 @@ func TestAGoProjectsHeavyAndHostTestsAddTheirLanes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if host := lane(own, "test-go-host"); !strings.Contains(host.Run, " -W .github/workflows/ci.yaml --job host-lane --matrix id:test-go-host ") {
+	if host := lane(own, "test-go-host"); !strings.Contains(host.Run, " -W .github/workflows/quality.yaml --job host-lane --matrix id:test-go-host ") {
 		t.Errorf("Infra's own host lane runs %q", host.Run)
 	}
 }

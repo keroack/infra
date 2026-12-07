@@ -8,70 +8,8 @@ function die() {
   exit 1
 }
 
-estate_job=false
 descriptor=.keroack/images.json
 buildx=/usr/local/lib/docker/cli-plugins/docker-buildx
-if [[ "${1:-}" == --estate-job && $# == 1 ]]; then
-  estate_job=true
-  [[ "${GITHUB_REPOSITORY:-}" == keroack/infra && "${GITHUB_JOB:-}" == build &&
-    "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_REF:-}" == refs/heads/main &&
-    "${GITHUB_WORKFLOW_REF:-}" == keroack/infra/.github/workflows/job-image.yaml@refs/heads/main &&
-    "${ACT:-}" != true ]] || die 'The estate job requires the Infra main manual producer.'
-  [[ "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == X64 && "$(uname -sm)" == 'Linux x86_64' ]] ||
-    die 'The estate job requires Linux x86-64.'
-  ((BASH_VERSINFO[0] >= 5)) || die 'Bash 5 or newer is required.'
-  for tool in awk bash cat chmod cp curl cut date dirname env find git head install jq ls mkdir mktemp mv realpath rm sed sha256sum sort stat tar touch tr truncate wc; do
-    command -v "$tool" > /dev/null || die "The estate job requires $tool."
-  done
-  [[ "$(tar --version)" == *'GNU tar'* ]] || die 'The estate job requires GNU tar.'
-  GITHUB_ACTION_PATH="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-  root="$(cd -- "$GITHUB_ACTION_PATH/../../.." && pwd -P)"
-  [[ "$root" == "$(cd -- "${GITHUB_WORKSPACE:?}" && pwd -P)" ]] || die 'Expected the Infra workflow checkout.'
-  GITHUB_WORKSPACE="$root"
-  # shellcheck source=tools/internal/lib/lib.sh
-  source "$root/tools/internal/lib/lib.sh"
-  scrub_ambient_git_environment
-  trust_git_directory "$root"
-  checkout=(git -C "$root")
-  COMMIT_OID="${GITHUB_SHA:-}"
-  [[ "$COMMIT_OID" =~ ^[0-9a-f]{40}$ && "$COMMIT_OID" == "$("${checkout[@]}" rev-parse --verify 'HEAD^{commit}')" &&
-  "$root" == "$("${checkout[@]}" rev-parse --show-toplevel)" ]] || die 'The dispatch SHA must equal checkout HEAD.'
-  CLIENT=remote GIT_REF="$GITHUB_REF" LOCAL_REPOSITORY="" TARGETS=""
-
-  bake=tools/cmd/images/job.bake.json
-  dockerfile=tools/cmd/images/job/Dockerfile
-  catalog=provision/catalog.json
-  destination="${KEROACK_ESTATE_JOB_REPOSITORY:-ghcr.io/keroack/job}"
-  controls=("$descriptor" "$bake" "$dockerfile" "$catalog" tools/internal/images/toolchain.json)
-  for file in "${controls[@]}"; do
-    record="$("${checkout[@]}" ls-tree "$COMMIT_OID" -- "$file")"
-    [[ "$record" == 100644\ * || "$record" == 100755\ * ]] &&
-      [[ -f "$root/$file" && "$(realpath -e -- "$root/$file")" == "$root/$file" &&
-      "$("${checkout[@]}" hash-object --no-filters -- "$file")" == "$("${checkout[@]}" rev-parse "$COMMIT_OID:$file")" ]] ||
-      die "Expected a committed, unchanged regular file: $file"
-  done
-  snapshot_epoch="$(TZ=UTC0 jq -ser '
-    select(length == 1) | .[0].apt_snapshot
-    | select(type == "string" and test("\\A[0-9]{8}T[0-9]{6}Z\\z"))
-    | . as $snapshot | strptime("%Y%m%dT%H%M%SZ") | mktime
-    | select(strftime("%Y%m%dT%H%M%SZ") == $snapshot)
-  ' "$root/$catalog")" || die 'The catalog must name a valid UTC APT snapshot.'
-  now="$(date -u +%s)"
-  ((now - snapshot_epoch >= 7 * 24 * 60 * 60)) || die 'The estate APT snapshot must be at least seven days old.'
-  jq -se --arg bake "$bake" --arg destination "$destination" '
-    length == 1 and (.[0] | .bake_file == $bake and (.images | keys) == ["job"]
-      and .images.job.repository == $destination and (.images.job.platforms | sort) == ["linux/amd64", "linux/arm64"])
-  ' <<< "$("${checkout[@]}" cat-file blob "$COMMIT_OID:$descriptor")" > /dev/null ||
-    die "The estate descriptor must declare only the job image for $destination."
-  if ! jq -se --arg dockerfile "$dockerfile" '
-    length == 1 and (.[0].target | keys == ["job"] and
-      (.job | (.context // ".") == "." and .dockerfile == $dockerfile and .target == "job"))
-  ' "$root/$bake" > /dev/null ||
-    ! awk 'toupper($1) == "FROM" { job = (toupper($(NF-1)) == "AS" && $NF == "job") } END { exit !job }' "$root/$dockerfile"; then
-    die 'The estate Bake file must select only the generated Dockerfile and its final job stage.'
-  fi
-  bash "$root/provision/packages.sh" project job-image --check
-fi
 
 arguments=(
   build --repository-root "${GITHUB_WORKSPACE:?}" --descriptor "$descriptor"
@@ -83,7 +21,7 @@ case "${KEROACK_VERIFY_REPRODUCIBILITY:-false}" in
   false) ;;
   *) die 'verify-reproducibility must be true or false.' ;;
 esac
-receipt="" auth_dir="" tool_dir="" copy_stage="" index_file="" succeeded=false
+receipt="" auth_dir="" copy_stage="" index_file="" succeeded=false
 output_size="" output_missing=false appended=false
 declare -a archives=() selected_targets=()
 function cleanup() {
@@ -93,7 +31,6 @@ function cleanup() {
     succeeded=true rc=0
   fi
   [[ -z "$auth_dir" ]] || rm -rf -- "$auth_dir" || rc=1
-  [[ -z "$tool_dir" ]] || rm -rf -- "$tool_dir" || rc=1
   [[ -z "$copy_stage" ]] || rm -f -- "$copy_stage" || rc=1
   [[ -z "$index_file" ]] || rm -f -- "$index_file" || rc=1
   if [[ "$succeeded" != true ]]; then
@@ -124,10 +61,7 @@ cache_authfile="${KEROACK_LAYER_CACHE_AUTHFILE:-}"
 cache_ca="${KEROACK_LAYER_CACHE_CA:-}"
 stage_project="${KEROACK_IMAGE_STAGE_PROJECT:-}"
 staged_mode=false
-if [[ "$estate_job" == true ]]; then
-  [[ -n "$cache_project" && -n "$cache_authfile" && -n "$cache_ca" ]] ||
-    die 'The estate job requires its projected layer-cache project, authfile and CA.'
-elif [[ -n "$stage_project" ]]; then
+if [[ -n "$stage_project" ]]; then
   staged_mode=true
 fi
 if [[ "$staged_mode" == true || -n "$cache_project" || -n "$cache_authfile" || -n "$cache_ca" ]]; then
@@ -167,44 +101,20 @@ if [[ "$staged_mode" == true || -n "$cache_project" || -n "$cache_authfile" || -
     "DOCKER_CONFIG=$auth_dir" "KEROACK_LAYER_CACHE_CA=$cache_ca")
 fi
 
-if [[ "$estate_job" == true ]]; then
-  artifact="$(jq -ser '
-    select(length == 1) | [.[0].artifacts[] | select(.id == "buildx-linux-x64")]
-    | select(length == 1) | .[0] | select(.kind == "executable" and .platform == "linux-x64")
-    | select(.url | strings | test("\\Ahttps://[^[:space:][:cntrl:]]+\\z"))
-    | select(.size | numbers | . > 0 and floor == .)
-    | select(.sha256 | strings | test("\\A[0-9a-f]{64}\\z")) | [.url, .size, .sha256] | @tsv
-  ' "$root/$catalog")" || die 'The catalog must identify one Linux x64 Buildx executable.'
-  IFS=$'\t' read -r url size checksum <<< "$artifact"
-  tool_dir="$(mktemp -d "$RUNNER_TEMP/.keroack-buildx.XXXXXX")"
-  buildx="$tool_dir/buildx"
-  env -u SSLKEYLOGFILE -u DOCKER_CONFIG -u DOCKER_AUTH_CONFIG -u KEROACK_LAYER_CACHE_AUTHFILE \
-    curl --disable --fail --silent --show-error --location \
-    --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 --max-filesize "$size" \
-    --output "$buildx" "$url" || die 'Could not download the catalog Buildx executable.'
-  if [[ "$(stat -c %s -- "$buildx")" != "$size" ]] ||
-    ! sha256sum --check --status <(printf '%s  -\n' "$checksum") < "$buildx"; then
-    die 'The catalog Buildx size or checksum does not match.'
-  fi
-  chmod 0700 -- "$buildx"
-fi
-
 explicit_targets=false
 if [[ -n "${TARGETS:-}" && -n "${TARGETS//[[:space:]]/}" ]]; then
   explicit_targets=true
 fi
 if [[ "$CLIENT" == remote ]]; then
-  if [[ "$estate_job" != true ]]; then
-    # shellcheck source=tools/internal/lib/lib.sh
-    source "$GITHUB_ACTION_PATH/../../../tools/internal/lib/lib.sh"
-    scrub_ambient_git_environment
-    workspace_root="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
-    trust_git_directory "$workspace_root"
-    if [[ "$GITHUB_WORKSPACE" == /* && "$GITHUB_WORKSPACE" != "$workspace_root" ]]; then
-      trust_git_directory "$GITHUB_WORKSPACE"
-    fi
+  # shellcheck source=tools/internal/lib/lib.sh
+  source "$GITHUB_ACTION_PATH/../../../tools/internal/lib/lib.sh"
+  scrub_ambient_git_environment
+  workspace_root="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
+  trust_git_directory "$workspace_root"
+  if [[ "$GITHUB_WORKSPACE" == /* && "$GITHUB_WORKSPACE" != "$workspace_root" ]]; then
+    trust_git_directory "$GITHUB_WORKSPACE"
   fi
-  # The consumer stub's runner image supplies Buildx. Both callers use the runner's daemon.
+  # The consumer stub's runner image supplies Buildx, using the runner's daemon.
   # shellcheck source=tools/internal/images/scoped.sh
   source "$GITHUB_ACTION_PATH/../../../tools/internal/images/scoped.sh"
   committed="$(image_commit_blob "$GITHUB_WORKSPACE" "$COMMIT_OID" "$descriptor")"
@@ -214,9 +124,6 @@ if [[ "$CLIENT" == remote ]]; then
   resolved_targets="$(image_resolve_targets "$committed" "${TARGETS:-}")"
   mapfile -t selected_targets <<< "$resolved_targets"
   ((${#selected_targets[@]} > 0)) || die 'The remote Action requires at least one declared image.'
-  if [[ "$estate_job" == true && ("${#selected_targets[@]}" != 1 || "${selected_targets[0]}" != job) ]]; then
-    die 'The estate job requires the single job target.'
-  fi
   directory="$RUNNER_TEMP/keroack-images"
   mkdir -m 0700 -- "$directory"
   receipt="$directory/images-receipt.json"
@@ -314,17 +221,6 @@ if [[ "$CLIENT" == remote ]]; then
       [[ -f "$archive" && ! -L "$archive" ]] || die "The declared archive is missing or not regular: $target"
       sha256sum --check --status <(printf '%s  -\n' "$archive_hash") < "$archive" ||
         die "The declared archive checksum does not match for $target."
-      if [[ "$estate_job" == true ]]; then
-        cache_tag="$(printf '%s' "$target:$GIT_REF" | sha256sum)"
-        cache_ref="$cache_project/$repo_lower/$target:cache-v2-${cache_tag%% *}"
-        jq -e --arg cache "$cache_ref" '
-          def digest: strings | select(test("\\Asha256:[0-9a-f]{64}\\z"));
-          (has("owning_source") | not) and
-          (.images.job.layer_cache | .import_ref == $cache and .export_ref == $cache and has("import_digest") and
-            ((.import_completed == false and .import_digest == null) or
-             (.import_completed == true and any(.import_digest; digest))))
-        ' "$receipt" > /dev/null || die 'The estate receipt does not bind the job layer cache.'
-      fi
       dual="$(jq -r --arg target "$target" '.images[$target] | has("platforms")' <<< "$committed")"
       if [[ "$dual" == true ]]; then
         manifest="$(jq -er --arg target "$target" '.export.archives[$target].digest
@@ -371,8 +267,6 @@ if [[ "$CLIENT" == remote ]]; then
 fi
 [[ -z "$auth_dir" ]] || rm -rf -- "$auth_dir" || die 'Could not remove the private Docker configuration.'
 auth_dir=""
-[[ -z "$tool_dir" ]] || rm -rf -- "$tool_dir" || die 'Could not remove the private Buildx directory.'
-tool_dir=""
 # Local CI may ask for the receipt in the checkout, which it reads once the run ends as another
 # user than the one act ran the job as; the receipt holds no secret.
 act_copy="${KEROACK_IMAGE_RECEIPT:-}"

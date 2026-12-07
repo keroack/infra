@@ -1,0 +1,1098 @@
+package workflowtest_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/keroack/infra/internal/infratest"
+	"go.yaml.in/yaml/v3"
+)
+
+var bakeActNeutralEnv = map[string]string{
+	"ACT":                          "",
+	"ACTION_REF":                   "",
+	"BUILDKIT_HOST":                "",
+	"DOCKER_AUTH_CONFIG":           "",
+	"DOCKER_CONFIG":                "",
+	"GITHUB_BASE_SHA":              "",
+	"GITHUB_BEFORE_SHA":            "",
+	"GITHUB_EVENT_NAME":            "",
+	"GITHUB_OUTPUT":                "",
+	"GITHUB_REPOSITORY":            "keroack/example",
+	"GITHUB_STEP_SUMMARY":          "",
+	"KEROACK_BUILDKIT_TLS_DIR":     "",
+	"KEROACK_BUILDX_BINARY":        "",
+	"KEROACK_CARGO_BUILD_JOBS":     "",
+	"KEROACK_LAYER_CACHE_AUTHFILE": "",
+	"KEROACK_LAYER_CACHE_CA":       "",
+	"KEROACK_LAYER_CACHE_PROJECT":  "",
+	"TARGETS":                      "",
+}
+
+type bakeActCall struct {
+	Bin                string             `json:"bin"`
+	Argv               []string           `json:"argv"`
+	Cwd                string             `json:"cwd"`
+	Env                map[string]*string `json:"env"`
+	DockerConfigExists *bool              `json:"docker_config_exists,omitempty"`
+	DockerConfigMode   string             `json:"docker_config_mode,omitempty"`
+	DockerDirMode      string             `json:"docker_dir_mode,omitempty"`
+}
+
+func bakeActMakeRecordingStub(t testing.TB, dir, name, logPath string) string {
+	t.Helper()
+	jqPath, err := exec.LookPath("jq")
+	if err != nil {
+		t.Fatalf("jq is required for bake recording stub: %v", err)
+	}
+	script := fmt.Sprintf(`#!/bin/bash
+set -euo pipefail
+JQ=%s
+_env_val() {
+  local k="$1"
+  if [[ ${!k+x} == x ]]; then
+    "$JQ" -Rn --arg v "${!k}" '$v'
+  else
+    printf 'null'
+  fi
+}
+_mode_oct() {
+  local p="$1" m
+  if m="$(stat -c '%%a' "$p" 2>/dev/null)"; then
+    printf '0o%%s' "$m"
+  else
+    printf '0o%%s' "$(stat -f '%%Lp' "$p")"
+  fi
+}
+env_json="$("$JQ" -cn \
+  --argjson BUILDKIT_HOST "$(_env_val BUILDKIT_HOST)" \
+  --argjson BUILDX_BAKE_DISABLE_VARS_ENV_LOOKUP "$(_env_val BUILDX_BAKE_DISABLE_VARS_ENV_LOOKUP)" \
+  --argjson BUILDX_BUILDER "$(_env_val BUILDX_BUILDER)" \
+  --argjson BUILDX_CONFIG "$(_env_val BUILDX_CONFIG)" \
+  --argjson DOCKER_AUTH_CONFIG "$(_env_val DOCKER_AUTH_CONFIG)" \
+  --argjson DOCKER_CONFIG "$(_env_val DOCKER_CONFIG)" \
+  --argjson KEROACK_LAYER_CACHE_AUTHFILE "$(_env_val KEROACK_LAYER_CACHE_AUTHFILE)" \
+  --argjson SSL_CERT_FILE "$(_env_val SSL_CERT_FILE)" \
+  '{
+    BUILDKIT_HOST: $BUILDKIT_HOST,
+    BUILDX_BAKE_DISABLE_VARS_ENV_LOOKUP: $BUILDX_BAKE_DISABLE_VARS_ENV_LOOKUP,
+    BUILDX_BUILDER: $BUILDX_BUILDER,
+    BUILDX_CONFIG: $BUILDX_CONFIG,
+    DOCKER_AUTH_CONFIG: $DOCKER_AUTH_CONFIG,
+    DOCKER_CONFIG: $DOCKER_CONFIG,
+    KEROACK_LAYER_CACHE_AUTHFILE: $KEROACK_LAYER_CACHE_AUTHFILE,
+    SSL_CERT_FILE: $SSL_CERT_FILE
+  }')"
+extra='{}'
+if [[ -n ${DOCKER_CONFIG:-} ]]; then
+  cfg="$DOCKER_CONFIG/config.json"
+  if [[ -f "$cfg" ]]; then
+    extra="$("$JQ" -cn --arg cm "$(_mode_oct "$cfg")" --arg dm "$(_mode_oct "$DOCKER_CONFIG")" \
+      '{docker_config_exists: true, docker_config_mode: $cm, docker_dir_mode: $dm}')"
+  else
+    extra='{"docker_config_exists":false}'
+  fi
+fi
+argv_json='[]'
+if [[ $# -gt 0 ]]; then
+  argv_json="$(printf '%%s\0' "$@" | "$JQ" -Rsc 'split("\u0000")[:-1]')"
+fi
+"$JQ" -cn \
+  --arg bin %s \
+  --arg cwd "$PWD" \
+  --argjson argv "$argv_json" \
+  --argjson env "$env_json" \
+  --argjson extra "$extra" \
+  '({bin: $bin, argv: $argv, cwd: $cwd, env: $env} + $extra)' >> %s
+`, infratest.ShellQuote(jqPath), infratest.ShellQuote(name), infratest.ShellQuote(logPath))
+	return infratest.WriteStub(t, dir, name, script)
+}
+
+func bakeActReadCalls(t testing.TB, logPath string) []bakeActCall {
+	t.Helper()
+	data, err := os.ReadFile(logPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("read call log %s: %v", logPath, err)
+	}
+	var calls []bakeActCall
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if line == "" {
+			continue
+		}
+		var call bakeActCall
+		if err := json.Unmarshal([]byte(line), &call); err != nil {
+			t.Fatalf("decode call log line %q: %v", line, err)
+		}
+		calls = append(calls, call)
+	}
+	return calls
+}
+
+func bakeActMarshalJSON(t testing.TB, v any) string {
+	t.Helper()
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal json: %v", err)
+	}
+	return string(data) + "\n"
+}
+
+func bakeActSampleCIRepo(t testing.TB, root string, withImages bool) string {
+	t.Helper()
+	files := map[string]string{
+		".keroack/ci.json": bakeActMarshalJSON(t, map[string]any{
+			"schema":    1,
+			"bake_file": "docker-bake.json",
+			"checks": map[string]any{
+				"core-ci": map[string]any{
+					"paths":        []string{"services/core", "contracts/**"},
+					"cache_source": "core",
+				},
+				"gui-ci": map[string]any{
+					"paths": []string{"clients/gui", "contracts/dart/**"},
+				},
+				"lint": map[string]any{
+					"paths": []string{"**/*.sh", "scripts/*.py"},
+				},
+			},
+		}),
+		"docker-bake.json": bakeActMarshalJSON(t, map[string]any{
+			"target": map[string]any{
+				"core-ci": map[string]any{"context": ".", "dockerfile": "Dockerfile", "target": "ci"},
+				"gui-ci":  map[string]any{"context": ".", "dockerfile": "Dockerfile", "target": "ci"},
+				"lint":    map[string]any{"context": ".", "dockerfile": "Dockerfile", "target": "ci"},
+			},
+		}),
+		"services/core/main.rs": "fn main() {}\n",
+		"clients/gui/app.dart":  "void main() {}\n",
+		"contracts/buf.yaml":    "version: v2\n",
+		"docs/notes.md":         "notes\n",
+	}
+	if withImages {
+		files[".keroack/images.json"] = bakeActMarshalJSON(t, map[string]any{
+			"schema":    1,
+			"bake_file": "docker-bake.json",
+			"images": map[string]any{
+				"core": map[string]any{
+					"repository":  "registry.example.invalid:18443/app/core",
+					"build_paths": []string{"services/core"},
+				},
+				"gui-ci": map[string]any{
+					"repository":  "registry.example.invalid:18443/app/gui-ci",
+					"build_paths": []string{"clients/gui"},
+				},
+			},
+		})
+	}
+	return infratest.InitGitRepo(t, root, files)
+}
+
+func bakeActRun(t testing.TB, repo, tmpDir string, env map[string]string, check bool) (infratest.CmdResult, []bakeActCall, map[string]string) {
+	t.Helper()
+	stubDir := filepath.Join(tmpDir, "stubs")
+	if err := os.MkdirAll(stubDir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", stubDir, err)
+	}
+	logPath := filepath.Join(tmpDir, "calls.jsonl")
+	_ = os.Remove(logPath)
+
+	buildxStub := bakeActMakeRecordingStub(t, stubDir, "buildx", logPath)
+	bakeActMakeRecordingStub(t, stubDir, "docker", logPath)
+
+	outputFile := filepath.Join(tmpDir, "github_output")
+	infratest.WriteText(t, outputFile, "")
+	summaryFile := filepath.Join(tmpDir, "github_summary")
+	infratest.WriteText(t, summaryFile, "")
+	runnerTemp := filepath.Join(tmpDir, "runner_temp")
+	if err := os.MkdirAll(runnerTemp, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", runnerTemp, err)
+	}
+
+	actionDir := infratest.RepoPath(t, ".github", "actions", "bake")
+	scriptPath := filepath.Join(actionDir, "bake.sh")
+
+	merged := infratest.MergeEnv(bakeActNeutralEnv, map[string]string{
+		"GITHUB_ACTION_PATH":  actionDir,
+		"GITHUB_OUTPUT":       outputFile,
+		"GITHUB_STEP_SUMMARY": summaryFile,
+		"GITHUB_WORKSPACE":    repo,
+		"RUNNER_TEMP":         runnerTemp,
+		"PATH":                stubDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+	}, env)
+	if merged["BUILDKIT_HOST"] != "" && merged["KEROACK_BUILDX_BINARY"] == "" {
+		merged["KEROACK_BUILDX_BINARY"] = buildxStub
+	}
+
+	opts := infratest.CmdOptions{Dir: repo, Env: merged}
+	var res infratest.CmdResult
+	if check {
+		res = infratest.RunBash(t, opts, scriptPath)
+	} else {
+		res = infratest.TryBash(t, opts, scriptPath)
+	}
+
+	outputs := map[string]string{}
+	for line := range strings.SplitSeq(infratest.ReadText(t, outputFile), "\n") {
+		if key, val, ok := strings.Cut(line, "="); ok {
+			outputs[key] = val
+		}
+	}
+	return res, bakeActReadCalls(t, logPath), outputs
+}
+
+func bakeActFileURI(path string) string {
+	return (&url.URL{Scheme: "file", Path: infratest.PosixPath(path)}).String()
+}
+
+func bakeActSHA256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestBakeActionManifestExposesLeanPublicContract(t *testing.T) {
+	t.Parallel()
+	actionPath := infratest.RepoPath(t, ".github", "actions", "bake", "action.yaml")
+	source := infratest.ReadText(t, actionPath)
+
+	var action struct {
+		Inputs map[string]struct {
+			Default *string `yaml:"default"`
+		} `yaml:"inputs"`
+		Outputs map[string]any `yaml:"outputs"`
+		Runs    struct {
+			Using string `yaml:"using"`
+			Steps []struct {
+				ID  string            `yaml:"id"`
+				Env map[string]string `yaml:"env"`
+			} `yaml:"steps"`
+		} `yaml:"runs"`
+	}
+	if err := yaml.Unmarshal([]byte(source), &action); err != nil {
+		t.Fatalf("unmarshal %s: %v", actionPath, err)
+	}
+
+	if action.Runs.Using != "composite" {
+		t.Fatalf("runs.using = %q, want composite", action.Runs.Using)
+	}
+	inputKeys := slices.Sorted(maps.Keys(action.Inputs))
+	if !slices.Equal(inputKeys, []string{"targets"}) {
+		t.Fatalf("inputs keys = %v, want [targets]", inputKeys)
+	}
+	if action.Inputs["targets"].Default == nil || *action.Inputs["targets"].Default != "" {
+		t.Fatalf("inputs.targets.default = %v, want empty string", action.Inputs["targets"].Default)
+	}
+	outputKeys := slices.Sorted(maps.Keys(action.Outputs))
+	if !slices.Equal(outputKeys, []string{"selected", "skipped"}) {
+		t.Fatalf("outputs keys = %v, want [selected skipped]", outputKeys)
+	}
+	if strings.Contains(source, "secrets.") {
+		t.Fatalf("bake action manifest must not reference secrets.")
+	}
+	if len(action.Runs.Steps) != 1 {
+		t.Fatalf("len(runs.steps) = %d, want 1", len(action.Runs.Steps))
+	}
+	step := action.Runs.Steps[0]
+	if step.ID != "bake" {
+		t.Fatalf("step.id = %q, want bake", step.ID)
+	}
+	wantEnv := map[string]string{
+		"ACTION_REF":        "${{ github.action_ref }}",
+		"TARGETS":           "${{ inputs.targets }}",
+		"GITHUB_BASE_SHA":   "${{ github.event.pull_request.base.sha }}",
+		"GITHUB_BEFORE_SHA": "${{ github.event.before }}",
+	}
+	for k, want := range wantEnv {
+		if got := step.Env[k]; got != want {
+			t.Fatalf("step.env[%q] = %q, want %q", k, got, want)
+		}
+	}
+}
+
+func TestHeavyBakeRejectsInvalidCIDescriptor(t *testing.T) {
+	cases := []struct {
+		name    string
+		payload map[string]any
+	}{
+		{
+			name:    "unsupported-schema",
+			payload: map[string]any{"schema": 2, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"."}}}},
+		},
+		{
+			name:    "empty-checks",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{}},
+		},
+		{
+			name:    "empty-paths",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{}}}},
+		},
+		{
+			name:    "parent-bake-file",
+			payload: map[string]any{"schema": 1, "bake_file": "../escape.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"."}}}},
+		},
+		{
+			name:    "dot-bake-file",
+			payload: map[string]any{"schema": 1, "bake_file": ".", "checks": map[string]any{"ci": map[string]any{"paths": []string{"."}}}},
+		},
+		{
+			name:    "parent-path",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"../a"}}}},
+		},
+		{
+			name:    "absolute-path",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"/abs"}}}},
+		},
+		{
+			name:    "dotgit-path",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{".git/HEAD"}}}},
+		},
+		{
+			name:    "unknown-check-field",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}, "unknown": true}}},
+		},
+		{
+			name:    "invalid-cache-source",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}, "cache_source": "bad/name"}}},
+		},
+		{
+			name:    "unknown-top-level-field",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "extra": 1, "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			bakeActSampleCIRepo(t, repo, true)
+			infratest.WriteText(t, filepath.Join(repo, ".keroack", "ci.json"), bakeActMarshalJSON(t, tc.payload))
+
+			res, calls, _ := bakeActRun(t, repo, tmpDir, map[string]string{"GITHUB_EVENT_NAME": "workflow_dispatch"}, false)
+			if res.ExitCode == 0 {
+				t.Fatalf("expected non-zero exit code for invalid descriptor %s", tc.name)
+			}
+			if !strings.Contains(res.Stderr, "Invalid CI descriptor") {
+				t.Fatalf("stderr = %q, want substring %q", res.Stderr, "Invalid CI descriptor")
+			}
+			if len(calls) != 0 {
+				t.Fatalf("expected no buildx/docker calls, got %+v", calls)
+			}
+		})
+	}
+}
+
+func TestHeavyBakePullRequestPathScopingAndZeroTargetSkip(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	base := bakeActSampleCIRepo(t, repo, true)
+
+	// Docs-only change: 0 targets affected -> exit 0 cleanly without calling buildx.
+	infratest.WriteText(t, filepath.Join(repo, "docs", "notes.md"), "updated\n")
+	infratest.GitCommitAll(t, repo, "docs update")
+	res, calls, outputs := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "pull_request",
+		"GITHUB_BASE_SHA":   base,
+	}, true)
+	if res.ExitCode != 0 {
+		t.Fatalf("exit = %d, want 0", res.ExitCode)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("calls = %+v, want empty", calls)
+	}
+	if !maps.Equal(outputs, map[string]string{"selected": "", "skipped": "true"}) {
+		t.Fatalf("outputs = %v, want selected='' skipped='true'", outputs)
+	}
+
+	// Changing services/core selects only core-ci.
+	infratest.WriteText(t, filepath.Join(repo, "services", "core", "main.rs"), "fn main() { println!(); }\n")
+	infratest.GitCommitAll(t, repo, "core update")
+	res, calls, outputs = bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "pull_request",
+		"GITHUB_BASE_SHA":   base,
+	}, true)
+	if res.ExitCode != 0 {
+		t.Fatalf("exit = %d, want 0", res.ExitCode)
+	}
+	if !maps.Equal(outputs, map[string]string{"selected": "core-ci", "skipped": "false"}) {
+		t.Fatalf("outputs = %v, want selected='core-ci' skipped='false'", outputs)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("len(calls) = %d, want 1", len(calls))
+	}
+	if calls[0].Bin != "docker" {
+		t.Fatalf("calls[0].Bin = %q, want docker", calls[0].Bin)
+	}
+	if len(calls[0].Argv) < 2 || !slices.Equal(calls[0].Argv[:2], []string{"buildx", "bake"}) {
+		t.Fatalf("calls[0].Argv[:2] = %v, want [buildx bake]", calls[0].Argv)
+	}
+	for _, wantArg := range []string{"--set", "*.output=type=cacheonly", "--progress=plain"} {
+		if !slices.Contains(calls[0].Argv, wantArg) {
+			t.Fatalf("missing %q in argv %v", wantArg, calls[0].Argv)
+		}
+	}
+	if got := calls[0].Argv[len(calls[0].Argv)-1]; got != "core-ci" {
+		t.Fatalf("last arg = %q, want core-ci", got)
+	}
+}
+
+func TestHeavyBakeControlFileChangesRunAllTargets(t *testing.T) {
+	controlFiles := []string{
+		".keroack/ci.json",
+		"docker-bake.json",
+		".github/workflows/quality.yaml",
+	}
+	for _, controlFile := range controlFiles {
+		t.Run(controlFile, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			base := bakeActSampleCIRepo(t, repo, true)
+			targetPath := filepath.Join(repo, filepath.FromSlash(controlFile))
+			if strings.HasSuffix(controlFile, ".json") {
+				infratest.WriteText(t, targetPath, infratest.ReadText(t, targetPath)+"\n")
+			} else {
+				infratest.WriteText(t, targetPath, "name: Quality\n")
+			}
+			infratest.GitCommitAll(t, repo, "touch "+controlFile)
+
+			_, calls, outputs := bakeActRun(t, repo, tmpDir, map[string]string{
+				"GITHUB_EVENT_NAME": "pull_request",
+				"GITHUB_BASE_SHA":   base,
+			}, true)
+			wantOutputs := map[string]string{"selected": "core-ci gui-ci lint", "skipped": "false"}
+			if !maps.Equal(outputs, wantOutputs) {
+				t.Fatalf("outputs = %v, want %v", outputs, wantOutputs)
+			}
+			lastArgv := calls[len(calls)-1].Argv
+			wantTargets := []string{"core-ci", "gui-ci", "lint"}
+			if len(lastArgv) < 3 || !slices.Equal(lastArgv[len(lastArgv)-3:], wantTargets) {
+				t.Fatalf("last 3 args = %v, want %v", lastArgv, wantTargets)
+			}
+		})
+	}
+}
+
+func TestHeavyBakePushUsesBeforeSHAAndFailsOpenOnZeroSHA(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	before := bakeActSampleCIRepo(t, repo, true)
+	infratest.WriteText(t, filepath.Join(repo, "scripts", "check.py"), "print('ok')\n")
+	infratest.GitCommitAll(t, repo, "add script")
+
+	_, calls, outputs := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "push",
+		"GITHUB_BEFORE_SHA": before,
+	}, true)
+	if !maps.Equal(outputs, map[string]string{"selected": "lint", "skipped": "false"}) {
+		t.Fatalf("outputs = %v, want selected='lint' skipped='false'", outputs)
+	}
+	lastArgv := calls[len(calls)-1].Argv
+	if lastArgv[len(lastArgv)-1] != "lint" {
+		t.Fatalf("last arg = %q, want lint", lastArgv[len(lastArgv)-1])
+	}
+
+	// Zero before SHA (initial branch push) fails open -> runs all targets.
+	_, calls, outputs = bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "push",
+		"GITHUB_BEFORE_SHA": strings.Repeat("0", 40),
+	}, true)
+	wantAll := map[string]string{"selected": "core-ci gui-ci lint", "skipped": "false"}
+	if !maps.Equal(outputs, wantAll) {
+		t.Fatalf("outputs = %v, want %v", outputs, wantAll)
+	}
+	lastArgv = calls[len(calls)-1].Argv
+	wantTargets := []string{"core-ci", "gui-ci", "lint"}
+	if len(lastArgv) < 3 || !slices.Equal(lastArgv[len(lastArgv)-3:], wantTargets) {
+		t.Fatalf("last 3 args = %v, want %v", lastArgv, wantTargets)
+	}
+}
+
+func TestHeavyBakeWorkflowDispatchHandlesEmptyAndExplicitTargets(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	bakeActSampleCIRepo(t, repo, true)
+
+	_, calls, outputs := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+	}, true)
+	wantAll := map[string]string{"selected": "core-ci gui-ci lint", "skipped": "false"}
+	if !maps.Equal(outputs, wantAll) {
+		t.Fatalf("outputs = %v, want %v", outputs, wantAll)
+	}
+	lastArgv := calls[len(calls)-1].Argv
+	if len(lastArgv) < 3 || !slices.Equal(lastArgv[len(lastArgv)-3:], []string{"core-ci", "gui-ci", "lint"}) {
+		t.Fatalf("last 3 args = %v, want [core-ci gui-ci lint]", lastArgv)
+	}
+
+	_, calls, outputs = bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+		"TARGETS":           "lint core-ci",
+	}, true)
+	wantExplicit := map[string]string{"selected": "core-ci lint", "skipped": "false"}
+	if !maps.Equal(outputs, wantExplicit) {
+		t.Fatalf("outputs = %v, want %v", outputs, wantExplicit)
+	}
+	lastArgv = calls[len(calls)-1].Argv
+	if len(lastArgv) < 2 || !slices.Equal(lastArgv[len(lastArgv)-2:], []string{"core-ci", "lint"}) {
+		t.Fatalf("last 2 args = %v, want [core-ci lint]", lastArgv)
+	}
+
+	bad, calls, _ := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+		"TARGETS":           "unknown",
+	}, false)
+	if bad.ExitCode == 0 {
+		t.Fatalf("expected non-zero exit for unknown target")
+	}
+	if len(calls) != 0 {
+		t.Fatalf("calls = %+v, want empty", calls)
+	}
+}
+
+func TestHeavyBakeSupportsThreePolymorphicBackends(t *testing.T) {
+	backends := []string{"remote-mtls", "remote-loopback", "local"}
+	for _, backend := range backends {
+		t.Run(backend, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			bakeActSampleCIRepo(t, repo, true)
+			env := map[string]string{
+				"GITHUB_EVENT_NAME": "workflow_dispatch",
+				"TARGETS":           "core-ci",
+			}
+			tlsDir := filepath.Join(tmpDir, "tls")
+			switch backend {
+			case "remote-mtls":
+				for _, name := range []string{"ca.crt", "tls.crt", "tls.key"} {
+					infratest.WriteText(t, filepath.Join(tlsDir, name), "dummy\n")
+				}
+				env["BUILDKIT_HOST"] = "tcp://buildkit.example.invalid:1234"
+				env["KEROACK_BUILDKIT_TLS_DIR"] = tlsDir
+			case "remote-loopback":
+				env["BUILDKIT_HOST"] = "tcp://127.0.0.1:1234"
+			case "local":
+			}
+
+			_, calls, outputs := bakeActRun(t, repo, tmpDir, env, true)
+			if !maps.Equal(outputs, map[string]string{"selected": "core-ci", "skipped": "false"}) {
+				t.Fatalf("outputs = %v, want selected='core-ci' skipped='false'", outputs)
+			}
+			if backend == "local" {
+				if len(calls) != 1 {
+					t.Fatalf("len(calls) = %d, want 1", len(calls))
+				}
+				if calls[0].Bin != "docker" {
+					t.Fatalf("calls[0].Bin = %q, want docker", calls[0].Bin)
+				}
+				if len(calls[0].Argv) < 2 || !slices.Equal(calls[0].Argv[:2], []string{"buildx", "bake"}) {
+					t.Fatalf("calls[0].Argv[:2] = %v, want [buildx bake]", calls[0].Argv)
+				}
+				if slices.Contains(calls[0].Argv, "--builder") {
+					t.Fatalf("local backend should not pass --builder: %v", calls[0].Argv)
+				}
+				return
+			}
+
+			if len(calls) != 2 {
+				t.Fatalf("len(calls) = %d, want 2: %+v", len(calls), calls)
+			}
+			createCall, bakeCall := calls[0], calls[1]
+			if createCall.Bin != "buildx" {
+				t.Fatalf("createCall.Bin = %q, want buildx", createCall.Bin)
+			}
+			wantCreatePrefix := []string{"create", "--name", "keroack-bake", "--driver", "remote"}
+			if len(createCall.Argv) < 5 || !slices.Equal(createCall.Argv[:5], wantCreatePrefix) {
+				t.Fatalf("createCall.Argv[:5] = %v, want %v", createCall.Argv, wantCreatePrefix)
+			}
+			if createCall.Argv[len(createCall.Argv)-1] != env["BUILDKIT_HOST"] {
+				t.Fatalf("createCall last arg = %q, want %q", createCall.Argv[len(createCall.Argv)-1], env["BUILDKIT_HOST"])
+			}
+			if createCall.Env["BUILDX_CONFIG"] == nil {
+				t.Fatalf("createCall BUILDX_CONFIG must be set")
+			}
+			if createCall.Env["BUILDKIT_HOST"] != nil {
+				t.Fatalf("createCall BUILDKIT_HOST = %q, want unset", *createCall.Env["BUILDKIT_HOST"])
+			}
+			if backend == "remote-mtls" {
+				for _, wantOpt := range []string{
+					"cacert=" + filepath.Join(tlsDir, "ca.crt"),
+					"cert=" + filepath.Join(tlsDir, "tls.crt"),
+					"key=" + filepath.Join(tlsDir, "tls.key"),
+				} {
+					if !slices.Contains(createCall.Argv, wantOpt) {
+						t.Fatalf("missing %q in createCall argv %v", wantOpt, createCall.Argv)
+					}
+				}
+			} else if slices.Contains(createCall.Argv, "--driver-opt") {
+				t.Fatalf("remote-loopback should not pass --driver-opt: %v", createCall.Argv)
+			}
+			if bakeCall.Bin != "buildx" {
+				t.Fatalf("bakeCall.Bin = %q, want buildx", bakeCall.Bin)
+			}
+			wantBakePrefix := []string{"bake", "--builder", "keroack-bake"}
+			if len(bakeCall.Argv) < 3 || !slices.Equal(bakeCall.Argv[:3], wantBakePrefix) {
+				t.Fatalf("bakeCall.Argv[:3] = %v, want %v", bakeCall.Argv, wantBakePrefix)
+			}
+			if bakeCall.Env["BUILDX_CONFIG"] == nil || *bakeCall.Env["BUILDX_CONFIG"] != *createCall.Env["BUILDX_CONFIG"] {
+				t.Fatalf("bakeCall BUILDX_CONFIG = %v, want %q", bakeCall.Env["BUILDX_CONFIG"], *createCall.Env["BUILDX_CONFIG"])
+			}
+			// Temp BUILDX_CONFIG cleaned up after run.
+			if _, err := os.Stat(*createCall.Env["BUILDX_CONFIG"]); !os.IsNotExist(err) {
+				t.Fatalf("temp BUILDX_CONFIG %q was not cleaned up", *createCall.Env["BUILDX_CONFIG"])
+			}
+		})
+	}
+}
+
+func TestHeavyBakeWiresReadonlyHarborCacheFromAndCargoBuildJobs(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	bakeActSampleCIRepo(t, repo, true)
+	authfile := filepath.Join(tmpDir, "auth.json")
+	infratest.WriteFile(t, authfile, []byte("{\"auths\":{}}\n"), 0o600)
+	if err := os.Chmod(authfile, 0o600); err != nil {
+		t.Fatalf("chmod authfile: %v", err)
+	}
+	caFile := filepath.Join(tmpDir, "ca.crt")
+	infratest.WriteText(t, caFile, "ca\n")
+
+	_, calls, outputs := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME":            "workflow_dispatch",
+		"GITHUB_REPOSITORY":            "Keroack/Example-Repo",
+		"BUILDKIT_HOST":                "tcp://127.0.0.1:1234",
+		"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/cache",
+		"KEROACK_LAYER_CACHE_AUTHFILE": authfile,
+		"KEROACK_LAYER_CACHE_CA":       caFile,
+		"KEROACK_CARGO_BUILD_JOBS":     "2",
+	}, true)
+	wantOutputs := map[string]string{"selected": "core-ci gui-ci lint", "skipped": "false"}
+	if !maps.Equal(outputs, wantOutputs) {
+		t.Fatalf("outputs = %v, want %v", outputs, wantOutputs)
+	}
+	bakeCall := calls[len(calls)-1]
+	argv := bakeCall.Argv
+
+	coreHash := bakeActSHA256Hex("core:refs/heads/main")
+	guiHash := bakeActSHA256Hex("gui-ci:refs/heads/main")
+	expectedCoreCache := "core-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/core:cache-v2-" + coreHash
+	expectedGuiCache := "gui-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/gui-ci:cache-v2-" + guiHash
+
+	if !slices.Contains(argv, expectedCoreCache) {
+		t.Fatalf("missing %q in argv %v", expectedCoreCache, argv)
+	}
+	if !slices.Contains(argv, expectedGuiCache) {
+		t.Fatalf("missing %q in argv %v", expectedGuiCache, argv)
+	}
+	for _, arg := range argv {
+		if strings.Contains(arg, "lint.cache-from") {
+			t.Fatalf("unexpected lint.cache-from arg %q in argv %v", arg, argv)
+		}
+	}
+	// Checks must neutralize any cache-to from docker-bake.json and never export cache-to.
+	var cacheToArgs []string
+	for _, arg := range argv {
+		if strings.Contains(arg, "cache-to") {
+			cacheToArgs = append(cacheToArgs, arg)
+		}
+	}
+	if !slices.Equal(cacheToArgs, []string{"*.cache-to="}) {
+		t.Fatalf("cache-to args = %v, want [*.cache-to=]", cacheToArgs)
+	}
+	for _, wantJob := range []string{
+		"core-ci.args.CARGO_BUILD_JOBS=2",
+		"gui-ci.args.CARGO_BUILD_JOBS=2",
+		"lint.args.CARGO_BUILD_JOBS=2",
+	} {
+		if !slices.Contains(argv, wantJob) {
+			t.Fatalf("missing %q in argv %v", wantJob, argv)
+		}
+	}
+	if bakeCall.Env["SSL_CERT_FILE"] == nil || *bakeCall.Env["SSL_CERT_FILE"] != caFile {
+		t.Fatalf("SSL_CERT_FILE = %v, want %q", bakeCall.Env["SSL_CERT_FILE"], caFile)
+	}
+	if bakeCall.Env["DOCKER_AUTH_CONFIG"] != nil {
+		t.Fatalf("DOCKER_AUTH_CONFIG = %q, want unset", *bakeCall.Env["DOCKER_AUTH_CONFIG"])
+	}
+	if bakeCall.Env["KEROACK_LAYER_CACHE_AUTHFILE"] != nil {
+		t.Fatalf("KEROACK_LAYER_CACHE_AUTHFILE = %q, want unset", *bakeCall.Env["KEROACK_LAYER_CACHE_AUTHFILE"])
+	}
+	if bakeCall.DockerConfigExists == nil || !*bakeCall.DockerConfigExists {
+		t.Fatalf("docker_config_exists = %v, want true", bakeCall.DockerConfigExists)
+	}
+	if bakeCall.DockerConfigMode != "0o600" {
+		t.Fatalf("docker_config_mode = %q, want 0o600", bakeCall.DockerConfigMode)
+	}
+	if bakeCall.DockerDirMode != "0o700" {
+		t.Fatalf("docker_dir_mode = %q, want 0o700", bakeCall.DockerDirMode)
+	}
+	if bakeCall.Env["DOCKER_CONFIG"] == nil {
+		t.Fatalf("DOCKER_CONFIG must be set during bake call")
+	}
+	if _, err := os.Stat(*bakeCall.Env["DOCKER_CONFIG"]); !os.IsNotExist(err) {
+		t.Fatalf("temp DOCKER_CONFIG %q was not cleaned up", *bakeCall.Env["DOCKER_CONFIG"])
+	}
+}
+
+func TestHeavyBakeEnforcesInfraGitlinkPinWhenActionRefIsSet(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	bakeActSampleCIRepo(t, repo, true)
+
+	bad, calls, _ := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+		"ACTION_REF":        strings.Repeat("a", 40),
+	}, false)
+	if bad.ExitCode == 0 {
+		t.Fatalf("expected non-zero exit code when ACTION_REF does not match gitlink")
+	}
+	if !strings.Contains(bad.Stderr, "gitlink") {
+		t.Fatalf("stderr = %q, want substring gitlink", bad.Stderr)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("calls = %+v, want empty", calls)
+	}
+}
+
+func TestHeavyBakeFailsClosedOnInvalidBackendCacheOrJobsEnv(t *testing.T) {
+	cases := []struct {
+		name          string
+		extraEnv      map[string]string
+		expectedError string
+	}{
+		{
+			name:          "tls-dir-without-host",
+			extraEnv:      map[string]string{"KEROACK_BUILDKIT_TLS_DIR": "/nonexistent"},
+			expectedError: "KEROACK_BUILDKIT_TLS_DIR requires BUILDKIT_HOST",
+		},
+		{
+			name: "missing-tls-dir",
+			extraEnv: map[string]string{
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_BUILDKIT_TLS_DIR": "/nonexistent",
+			},
+			expectedError: "must name a directory",
+		},
+		{
+			name:          "layer-cache-project-without-authfile",
+			extraEnv:      map[string]string{"KEROACK_LAYER_CACHE_PROJECT": "registry.example.invalid:18443/cache"},
+			expectedError: "must be set together",
+		},
+		{
+			name:          "cargo-jobs-zero",
+			extraEnv:      map[string]string{"KEROACK_CARGO_BUILD_JOBS": "0"},
+			expectedError: "positive integer",
+		},
+		{
+			name:          "cargo-jobs-non-numeric",
+			extraEnv:      map[string]string{"KEROACK_CARGO_BUILD_JOBS": "abc"},
+			expectedError: "positive integer",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			bakeActSampleCIRepo(t, repo, true)
+			env := infratest.MergeEnv(map[string]string{
+				"GITHUB_EVENT_NAME": "workflow_dispatch",
+				"TARGETS":           "core-ci",
+			}, tc.extraEnv)
+			bad, calls, _ := bakeActRun(t, repo, tmpDir, env, false)
+			if bad.ExitCode == 0 {
+				t.Fatalf("expected non-zero exit for %s", tc.name)
+			}
+			if !strings.Contains(bad.Stderr, tc.expectedError) {
+				t.Fatalf("stderr = %q, want substring %q", bad.Stderr, tc.expectedError)
+			}
+			if len(calls) != 0 {
+				t.Fatalf("calls = %+v, want empty", calls)
+			}
+		})
+	}
+}
+
+func TestHeavyBakeHandlesBloblessCloneRenameAndNonASCIIPathsWithoutPromisorFetch(t *testing.T) {
+	tmpDir := t.TempDir()
+	origin := filepath.Join(tmpDir, "origin.git")
+	infratest.Git(t, tmpDir, "init", "--bare", "-b", "main", origin)
+	infratest.Git(t, origin, "config", "uploadpack.allowFilter", "true")
+
+	seed := filepath.Join(tmpDir, "seed")
+	bakeActSampleCIRepo(t, seed, true)
+	infratest.WriteText(t, filepath.Join(seed, "services", "core", "move.txt"), strings.Repeat("move payload\n", 20))
+	beforeMove := infratest.GitCommitAll(t, seed, "add movable file on main")
+	baseSHA := beforeMove
+	infratest.Git(t, seed, "remote", "add", "origin", bakeActFileURI(origin))
+	infratest.Git(t, seed, "push", "-q", "origin", "main")
+
+	// Move a file from services/core into clients/gui so rename detection needs the deleted blob.
+	infratest.Git(t, seed, "checkout", "-q", "-b", "feature")
+	infratest.Git(t, seed, "mv", "services/core/move.txt", "clients/gui/move.txt")
+	// Change the moved blob OID so rename detection needs the deleted blob from origin.
+	infratest.WriteText(t, filepath.Join(seed, "clients", "gui", "move.txt"), strings.Repeat("move payload\n", 20)+"edited\n")
+	infratest.GitCommitAll(t, seed, "rename across targets with edit")
+	infratest.Git(t, seed, "push", "-q", "origin", "feature")
+
+	// Blobless clone mimicking actions/checkout (fetch-depth: 0, filter: blob:none).
+	clone := filepath.Join(tmpDir, "clone")
+	infratest.Git(t, tmpDir, "clone", "-q", "--filter=blob:none", "--branch", "feature", bakeActFileURI(origin), clone)
+	// Break origin so any lazy promisor blob fetch fails immediately (no credentials).
+	infratest.Git(t, clone, "remote", "set-url", "origin", bakeActFileURI(filepath.Join(tmpDir, "missing.git")))
+	// Confirm the fixture actually reproduces the promisor crash without --no-renames.
+	if res := infratest.TryGit(t, clone, "diff", "--name-only", beforeMove+"..HEAD"); res.ExitCode == 0 {
+		t.Fatalf("expected promisor crash without --no-renames, got exit 0")
+	}
+
+	// push diff must avoid promisor fetches and select both old and new targets.
+	_, calls, out := bakeActRun(t, clone, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "push",
+		"GITHUB_BEFORE_SHA": beforeMove,
+	}, true)
+	wantBoth := map[string]string{"selected": "core-ci gui-ci", "skipped": "false"}
+	if !maps.Equal(out, wantBoth) {
+		t.Fatalf("push outputs = %v, want %v", out, wantBoth)
+	}
+	lastArgv := calls[len(calls)-1].Argv
+	if len(lastArgv) < 2 || !slices.Equal(lastArgv[len(lastArgv)-2:], []string{"core-ci", "gui-ci"}) {
+		t.Fatalf("last 2 args = %v, want [core-ci gui-ci]", lastArgv)
+	}
+
+	// pull_request diff (merge-base..HEAD) must also work without promisor blob fetch.
+	_, _, outPR := bakeActRun(t, clone, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "pull_request",
+		"GITHUB_BASE_SHA":   baseSHA,
+	}, true)
+	if !maps.Equal(outPR, wantBoth) {
+		t.Fatalf("pull_request outputs = %v, want %v", outPR, wantBoth)
+	}
+
+	// Non-ASCII path must not be octal-quoted by core.quotePath into breaking prefix matching.
+	beforeUnicode := strings.TrimSpace(infratest.Git(t, seed, "rev-parse", "HEAD").Stdout)
+	infratest.WriteText(t, filepath.Join(seed, "services", "core", "café.txt"), "hi\n")
+	infratest.GitCommitAll(t, seed, "non-ascii filename")
+	_, _, outU := bakeActRun(t, seed, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "push",
+		"GITHUB_BEFORE_SHA": beforeUnicode,
+	}, true)
+	wantCore := map[string]string{"selected": "core-ci", "skipped": "false"}
+	if !maps.Equal(outU, wantCore) {
+		t.Fatalf("non-ascii outputs = %v, want %v", outU, wantCore)
+	}
+}
+
+func TestHeavyBakeInitializesOnlyPublicInfraSubmoduleWhenUninitialized(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	bakeActSampleCIRepo(t, repo, true)
+	pin := strings.Repeat("b", 40)
+	privatePin := strings.Repeat("c", 40)
+	infratest.WriteText(t, filepath.Join(repo, ".gitmodules"),
+		"[submodule \"keroack/infra\"]\n"+
+			"\tpath = third_party/keroack/infra\n"+
+			"\turl = https://github.com/keroack/infra.git\n"+
+			"[submodule \"keroack/private\"]\n"+
+			"\tpath = third_party/keroack/private\n"+
+			"\turl = https://github.com/keroack/private.git\n")
+	infratest.Git(t, repo, "add", ".gitmodules")
+	infratest.Git(t, repo, "update-index", "--add", "--cacheinfo", fmt.Sprintf("160000,%s,third_party/keroack/infra", pin))
+	infratest.Git(t, repo, "update-index", "--add", "--cacheinfo", fmt.Sprintf("160000,%s,third_party/keroack/private", privatePin))
+	for _, sub := range []string{"infra", "private"} {
+		if err := os.MkdirAll(filepath.Join(repo, "third_party", "keroack", sub), 0o755); err != nil {
+			t.Fatalf("mkdir submodule dir %s: %v", sub, err)
+		}
+	}
+	before := infratest.GitCommitAll(t, repo, "register infra and private submodules")
+
+	// Fake git shim intercepts ONLY `submodule update` so no real network call runs.
+	shimBin := filepath.Join(tmpDir, "stubs")
+	if err := os.MkdirAll(shimBin, 0o755); err != nil {
+		t.Fatalf("mkdir stubs: %v", err)
+	}
+	subLog := filepath.Join(tmpDir, "submodule-calls.jsonl")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("git not found: %v", err)
+	}
+	jqPath, err := exec.LookPath("jq")
+	if err != nil {
+		t.Fatalf("jq not found: %v", err)
+	}
+	gitShimScript := fmt.Sprintf(`#!/bin/bash
+set -euo pipefail
+REAL_GIT=%s
+JQ=%s
+LOG=%s
+PIN=%s
+has_submodule=0
+has_update=0
+has_dash_c=0
+has_infra=0
+has_rev_parse=0
+for arg in "$@"; do
+  case "$arg" in
+    submodule) has_submodule=1 ;;
+    update) has_update=1 ;;
+    -C) has_dash_c=1 ;;
+    third_party/keroack/infra) has_infra=1 ;;
+    rev-parse) has_rev_parse=1 ;;
+  esac
+done
+if [[ $has_submodule -eq 1 && $has_update -eq 1 ]]; then
+  if [[ ${GIT_TERMINAL_PROMPT+x} == x ]]; then
+    prompt_json="$("$JQ" -Rn --arg v "$GIT_TERMINAL_PROMPT" '$v')"
+  else
+    prompt_json='null'
+  fi
+  argv_json='[]'
+  if [[ $# -gt 0 ]]; then
+    argv_json="$(printf '%%s\0' "$@" | "$JQ" -Rsc 'split("\u0000")[:-1]')"
+  fi
+  "$JQ" -cn --argjson argv "$argv_json" --argjson prompt "$prompt_json" '{argv: $argv, prompt: $prompt}' >> "$LOG"
+  mkdir -p third_party/keroack/infra
+  printf 'gitdir: fake\n' > third_party/keroack/infra/.git
+  exit 0
+fi
+if [[ $has_dash_c -eq 1 && $has_infra -eq 1 && $has_rev_parse -eq 1 ]]; then
+  printf '%%s\n' "$PIN"
+  exit 0
+fi
+exec "$REAL_GIT" "$@"
+`, infratest.ShellQuote(realGit), infratest.ShellQuote(jqPath), infratest.ShellQuote(subLog), infratest.ShellQuote(pin))
+	infratest.WriteStub(t, shimBin, "git", gitShimScript)
+
+	// Zero-change push skips Bake and must NOT initialize the submodule.
+	infratest.WriteText(t, filepath.Join(repo, "README.md"), "unrelated\n")
+	infratest.GitCommitAll(t, repo, "unrelated doc change")
+	_, callsSkip, outSkip := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "push",
+		"GITHUB_BEFORE_SHA": before,
+	}, true)
+	if !maps.Equal(outSkip, map[string]string{"selected": "", "skipped": "true"}) {
+		t.Fatalf("skip outputs = %v, want selected='' skipped='true'", outSkip)
+	}
+	if len(callsSkip) != 0 {
+		t.Fatalf("callsSkip = %+v, want empty", callsSkip)
+	}
+	if _, err := os.Stat(subLog); !os.IsNotExist(err) {
+		t.Fatalf("submodule log %s should not exist on skip", subLog)
+	}
+
+	// Non-empty uninitialized third_party/keroack/infra must fail closed.
+	stray := filepath.Join(repo, "third_party", "keroack", "infra", "stray.txt")
+	infratest.WriteText(t, stray, "stray\n")
+	bad, _, _ := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+		"TARGETS":           "core-ci",
+	}, false)
+	if bad.ExitCode == 0 {
+		t.Fatalf("expected failure for non-empty uninitialized submodule")
+	}
+	if !strings.Contains(bad.Stderr, "empty uninitialized submodule") {
+		t.Fatalf("stderr = %q, want substring %q", bad.Stderr, "empty uninitialized submodule")
+	}
+	if err := os.Remove(stray); err != nil {
+		t.Fatalf("remove stray: %v", err)
+	}
+
+	// Selected target initializes only third_party/keroack/infra (never private sibling).
+	_, callsRun, outRun := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+		"TARGETS":           "core-ci",
+	}, true)
+	if !maps.Equal(outRun, map[string]string{"selected": "core-ci", "skipped": "false"}) {
+		t.Fatalf("outRun = %v, want selected='core-ci' skipped='false'", outRun)
+	}
+	if len(callsRun) != 1 {
+		t.Fatalf("len(callsRun) = %d, want 1", len(callsRun))
+	}
+
+	type subCall struct {
+		Argv   []string `json:"argv"`
+		Prompt *string  `json:"prompt"`
+	}
+	readSubCalls := func() []subCall {
+		lines := strings.Split(strings.TrimSpace(infratest.ReadText(t, subLog)), "\n")
+		var out []subCall
+		for _, line := range lines {
+			if line == "" {
+				continue
+			}
+			var sc subCall
+			if err := json.Unmarshal([]byte(line), &sc); err != nil {
+				t.Fatalf("decode subcall %q: %v", line, err)
+			}
+			out = append(out, sc)
+		}
+		return out
+	}
+
+	subCalls := readSubCalls()
+	if len(subCalls) != 1 {
+		t.Fatalf("len(subCalls) = %d, want 1", len(subCalls))
+	}
+	if subCalls[0].Prompt == nil || *subCalls[0].Prompt != "0" {
+		t.Fatalf("GIT_TERMINAL_PROMPT = %v, want '0'", subCalls[0].Prompt)
+	}
+	argv := subCalls[0].Argv
+	for _, wantOpt := range []string{
+		"submodule.keroack/infra.url=https://github.com/keroack/infra.git",
+		"credential.helper=",
+		"http.followRedirects=false",
+		"protocol.file.allow=never",
+	} {
+		if !slices.Contains(argv, wantOpt) {
+			t.Fatalf("missing %q in submodule argv %v", wantOpt, argv)
+		}
+	}
+	wantTail := []string{"submodule", "update", "--init", "--depth", "1", "--checkout", "--", "third_party/keroack/infra"}
+	if len(argv) < 8 || !slices.Equal(argv[len(argv)-8:], wantTail) {
+		t.Fatalf("submodule argv tail = %v, want %v", argv, wantTail)
+	}
+	for _, arg := range argv {
+		if strings.Contains(arg, "private") {
+			t.Fatalf("submodule argv must not mention private sibling: %v", argv)
+		}
+	}
+
+	// Already initialized submodule skips re-running submodule update.
+	_, _, _ = bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+		"TARGETS":           "core-ci",
+	}, true)
+	if got := len(readSubCalls()); got != 1 {
+		t.Fatalf("expected 1 total submodule call after second run, got %d", got)
+	}
+}
+
+func TestHeavyBakeTrustsDifferentOwnerCheckout(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	before := bakeActSampleCIRepo(t, repo, true)
+	infratest.WriteText(t, filepath.Join(repo, "services", "core", "main.rs"), "fn main() { /* edited */ }\n")
+	infratest.GitCommitAll(t, repo, "edit core under different-owner checkout")
+
+	_, calls, out := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME":               "push",
+		"GITHUB_BEFORE_SHA":               before,
+		"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+	}, true)
+	if !maps.Equal(out, map[string]string{"selected": "core-ci", "skipped": "false"}) {
+		t.Fatalf("outputs = %v, want selected='core-ci' skipped='false'", out)
+	}
+	lastArgv := calls[len(calls)-1].Argv
+	if lastArgv[len(lastArgv)-1] != "core-ci" {
+		t.Fatalf("last arg = %q, want core-ci", lastArgv[len(lastArgv)-1])
+	}
+}

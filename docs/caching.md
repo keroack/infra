@@ -111,25 +111,6 @@ plugin. Containers mount each host family at the identical path. Act keeps the w
 container path when copying it, so lockfiles, `.dart_tool/package_config.json` and recorded
 paths stay valid on both sides.
 
-### Job image hook stores
-
-The lane hashes the exact bytes of the checkout's root `uv.lock` before sync
-or hooks. An exact match with the image's recorded lock SHA-256 selects the
-image's advertised hook home, regardless of the inherited `PRE_COMMIT_HOME`.
-Changed hook revisions use pre-commit's own environment keys. The producer
-records the warming configuration digest separately.
-
-A missing lock or absent, malformed or different recorded digest selects one
-empty job-private store beneath `RUNNER_TEMP`. Supply a physical path without
-`..` components, disjoint from the advertised store and image tree. Selection makes
-no filesystem access to the warmed store on a miss. An unrelated lock change
-can cause a private install. A hash or allocation failure ends the lane.
-
-Native pre-commit may install or repair environments in the selected store's
-job-private writable state. Its output is visible, and a fatal error ends the
-lane with its native status. Both job-image stores are ephemeral and outside
-host cache accounting and retirement.
-
 ## Rust
 
 Cargo keeps its intermediate artifacts in each workspace's own build directory, its native
@@ -193,9 +174,9 @@ override that authority.
 Native roots containing the OS path-list separator are refused before registration;
 sccache's base-directory environment setting cannot encode them.
 
-The shared provisioning action explicitly selects the CI package execution policy. Each
+The `images` action explicitly selects the CI package execution policy under act. Each
 act job retains its own raw server (`SCCACHE_SERVER_UDS`, since jobs share the host's
-network), as each hosted job does, with `SCCACHE_BASEDIRS` set to its checkout.
+network), with `SCCACHE_BASEDIRS` set to its checkout.
 
 On x86_64 Linux rustc already links with its bundled `rust-lld`, so no linker is configured.
 A workspace's profile is its own; the standard dev profile keeps line tables for

@@ -8873,20 +8873,6 @@
       ]
     },
     {
-      "repository": "actions/download-artifact",
-      "sha": "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
-      "version": "8.0.1",
-      "upstream": [
-        {
-          "feed": {
-            "kind": "github-releases",
-            "repository": "actions/download-artifact",
-            "tag": "v{version}"
-          }
-        }
-      ]
-    },
-    {
       "repository": "actions/upload-artifact",
       "sha": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
       "version": "7.0.2",

@@ -134,7 +134,7 @@ func (p *impactProject) selectionNamed(base, named string) string {
 }
 
 // collection supplies the synthetic graph fixture's declared tests; native discovery itself
-// is exercised by the pinned consumer in tests/contract/test_impact_collection.py.
+// is exercised by the pinned consumer in provision/internal/project/impact_collection_contract_test.go.
 type collectionFixture struct {
 	Schema   int                            `json:"schema"`
 	Context  string                         `json:"context"`

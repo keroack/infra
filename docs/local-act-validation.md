@@ -16,12 +16,8 @@ bash provision/packages.sh act config --write    # write the machine's, $XDG_CON
 ```
 
 (`third_party/keroack/infra/provision/packages.sh` in a consumer.) With the machine's file
-written, a bare `act` in any repository runs what act can run for the event: a consumer's
-quality stub (plan, lanes, the aggregate); Infra's plan,
-lanes, its repository audit (the quality-repository lane) included. The audit scans the files Git
-holds in the working tree, untracked ones included, never those it ignores: a job binds the
-user's checkout, whose ignored caches, run records and `.secret` are no content of the
-repository's. Jobs that run hosted only test `vars.ACT`, which the file sets,
+written, a bare `act` in any repository runs what act can run for the event.
+Jobs that run hosted only test `vars.ACT`, which the file sets,
 because a job's condition cannot read `env.ACT`.
 
 The file pins every job to the catalog's runner image, or to the prerequisites image below,
@@ -72,9 +68,7 @@ current settings.
 
 ```sh
 bash provision/packages.sh act config --root . --write   # setup.sh development does this
-git act workflow_dispatch -W .github/workflows/ci.yaml --job quality
-KEROACK_TRIGGER=weekly git act workflow_dispatch -W .github/workflows/ci.yaml --job quality
-git act workflow_dispatch -W .github/workflows/quality.yaml   # a consumer's stub
+git act workflow_dispatch -W .github/workflows/quality.yaml
 ```
 
 `act config --root DIR --write` renders the checkout's configuration into its Git directory,
@@ -176,10 +170,9 @@ web suite stalls without it.
 
 The image stub runs on the estate's runners alone: its job tests `vars.ACT`, which local CI
 sets, and is skipped. A repository or organization variable named `ACT` is reserved to local
-CI, since a value of `true` skips the images job on the estate's runners too. Under act the
-images action builds locally with Docker into the checkout's own namespace. Infra's hosted
-`Service pipeline` check exercises that action with its committed fixture workflow. Developers
-can build a project's declared images on their Docker daemon with the CLI described in
+CI, since a value of `true` skips the images job on the estate's runners too. Under act the images action builds locally with Docker into the checkout's own
+namespace. Developers can build a project's declared images on their Docker
+daemon with the CLI described in
 [Portable image pipelines](container-builds.md).
 
 ## The quality stub

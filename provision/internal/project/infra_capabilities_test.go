@@ -32,8 +32,9 @@ func TestInfraWitnessCapabilities(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, witness := range []struct{ lane, tool string }{
-				{"test-python-heavy", "rust"},
-				{"test-engine-heavy", "uv"},
+				{"test-go-heavy", "rust"},
+				{"test-go-heavy", "uv"},
+				{"test-pytest-modes-heavy", "go"},
 			} {
 				t.Run(witness.lane, func(t *testing.T) {
 					heavy := lane(plan, witness.lane)
@@ -46,7 +47,7 @@ func TestInfraWitnessCapabilities(t *testing.T) {
 				})
 			}
 			for _, entry := range plan.Lanes {
-				if got, want := slices.Contains(entry.Capabilities, "strace"), test.strace && entry.ID == "test-python-heavy"; got != want {
+				if got, want := slices.Contains(entry.Capabilities, "strace"), test.strace && entry.ID == "test-go-heavy"; got != want {
 					t.Errorf("%s provisions strace=%t, want %t", entry.ID, got, want)
 				}
 				if slices.Contains(entry.Capabilities, "cloud-init") {

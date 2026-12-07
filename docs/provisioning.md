@@ -362,8 +362,7 @@ Kubernetes deployment capabilities. Current upstream artifact gaps restrict:
   and no default or warm selection names it, so a consumer that selects nothing
   downloads, installs and probes nothing for it, with two qualifications: an
   unfiltered `env` verifies an owned Compose installation where one exists, and
-  every plan reports the catalogue's new digest, which an estate job image
-  built for the old one refuses installs under until its image follows. The
+  every plan reports the catalogue's new digest. The
   ARM64 executable is pinned by its digest alone: its version output has not
   been observed.
 - Backblaze B2 CLI (`b2`) to Linux x64, Linux ARM64, and Windows x64, available
@@ -498,8 +497,8 @@ verified native frontend as `RUSTC_WRAPPER` and on `PATH`. The default package
 execution policy is `host`; explicit install prepares the frontend without starting
 a server or replacing a ready SDK. Passive environment discovery requires that
 frontend's current ownership record, its own verified engine copy and the raw executable.
-The shared provisioning action explicitly selects `--package-execution ci`, retaining
-the existing raw wrapper and job-owned server in hosted and act lanes. Package
+The `images` action explicitly selects `--package-execution ci` when provisioning image tools
+under act, retaining the raw wrapper and job-owned server in act jobs. Package
 execution policy is separate from `project plan --execution` and is never inferred
 from the OS or CI environment variables.
 
@@ -787,17 +786,15 @@ The caller owns preparation and cleanup, including temporary-resource `EXIT`
 traps, which complete before subsequent setup. The shared Python workflow uses
 the same [hook contract](../README.md#scaffold-a-project) before its locked sync.
 
-No workflow is reusable: the quality stub is identical in every consumer and calls the
-pinned submodule's actions; the images stub, identical but for its pin, runs Infra's `images`
-action at the gitlink's commit, fetched from GitHub, keeps its own triggers and permissions,
-and maps no secret. Composite
-`provision-tools` installs an explicit selection with the caller's elevation policy
-and selects `--runner-command-files`.
-Its space-separated `capabilities` input becomes repeated `--capability` arguments,
-or `all` the whole platform. The installer validates request tokens and elevation;
-the engine remains authoritative for catalog and platform availability before installation.
-`lane` and `images` forward their `elevation` input, `never` by default, to that installer.
-No shared action
+No workflow is reusable: both the quality stub (`quality.yaml`) and the images
+stub (`build-image.yaml`), identical across consumers but for their pin, call
+Infra's remote composite actions (`bake` and `images`) at the gitlink's commit,
+keep their own triggers and permissions, and map no secret. When running under
+`act`, the `images` action installs its capability list (`bash docker git jq`)
+through `provision/packages.sh install --package-execution ci
+--runner-command-files` with its `elevation` input (`never` by default); the
+engine remains authoritative for catalog and platform availability before
+installation. No shared action
 and no workflow of Infra's changes a host's policy: a runner must already let an unprivileged
 user namespace keep its capabilities, which GitHub's hosted Ubuntu does not as shipped; on a
 runner that does not, a lane's confined tests fail with the engine's confine error. See
@@ -944,14 +941,8 @@ gh api "repos/OWNER/REPO/git/trees/SHA?recursive=1" \
 ```
 
 For local qualification, build the prerequisites image via [act configuration](local-act-validation.md#images-and-system-packages)
-and run the candidate's Linux container lanes on it. Record the checkout revision, catalog
-digest, selected image, and lane results with the qualification report. The estate runner owner
-still qualifies the catalog-matched job image on native AMD64 and ARM64. For the
-`20261119T000000Z` checkpoint alone, the owner accepted the ARM64 build and smoke test under QEMU
-on an AMD64 runner host while the estate has no native ARM64 runner, and the next checkpoint
-advance still requires native ARM64 qualification. Run the frozen bundle's consumer quality lanes
-on the candidate image digest, verify catalog admission and hook reuse with the matching lock, and
-record the runner, digest, and lane results.
+and run the candidate's Linux container checks on it. Record the checkout revision, catalog
+digest, selected image, and results with the qualification report.
 
 For pins outside the catalog, use the tools' native reports with the normal shared caches:
 

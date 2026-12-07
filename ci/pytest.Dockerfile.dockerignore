@@ -1,0 +1,16 @@
+**
+!ci/pytest.Dockerfile
+!ci/pytest.Dockerfile.dockerignore
+!tools/pytest/
+!scaffold/templates/registry.toml
+!scaffold/templates/starter/python-library/pyproject.toml
+!scaffold/templates/starter/python-service/pyproject.toml
+!scaffold/templates/starter/python-workspace/pyproject.toml
+!scaffold/templates/toolchain/python/
+**/.venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/__pycache__
+**/*.pyc
+**/*.pyo

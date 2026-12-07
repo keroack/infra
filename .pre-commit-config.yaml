@@ -1,4 +1,4 @@
-# Infra renders this file from its pre-commit layers (base, python, go);
+# Infra renders this file from its pre-commit layers (base, go);
 # `bash setup.sh refresh` rewrites it, so changes belong in Infra.
 minimum_pre_commit_version: "4.6.2"
 default_stages: [pre-commit]
@@ -212,26 +212,6 @@ repos:
         args: [-AnalyzerVersion, "1.25.0"]
         types: [file]
         files: (?i)\.(ps1|psm1|psd1)$
-        require_serial: true
-
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: f368fb366ff7f2f808dd324b83a6d32267799e19  # v0.17.2
-    hooks:
-      # The formatter runs first so the linter reports only lines it cannot wrap,
-      # not long lines the same run fixes.
-      - id: ruff-format
-      - id: ruff-check
-        args: [--fix]
-
-  - repo: local
-    hooks:
-      # mypy checks what the project's [tool.mypy] names.
-      - id: mypy
-        name: mypy
-        entry: uv run --locked mypy
-        language: system
-        types_or: [python, pyi]
-        pass_filenames: false
         require_serial: true
 
   - repo: local

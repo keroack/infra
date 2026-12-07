@@ -2,8 +2,8 @@
 schema = 1
 id = "demo-infra"
 name = "demo-infra"
-modes = ["contract"]
-
-[components.engine]
-path = "go.mod"
 modes = ["contract", "heavy", "host"]
+
+[components.pytest-modes]
+path = "tools/pytest"
+modes = ["heavy"]

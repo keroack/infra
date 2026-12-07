@@ -30,8 +30,14 @@ func runProjectVerb(t *testing.T, args ...string) (int, string, string) {
 
 func TestProjectHelpAdvertisesImpactMapImport(t *testing.T) {
 	status, out, diagnostic := runProjectVerb(t, "help")
+	if status != 0 {
+		t.Fatalf("project help failed: %d\n%s\n%s", status, out, diagnostic)
+	}
+	if strings.Contains(out, "job-image") {
+		t.Fatalf("public project help must not advertise retired job-image:\n%s", out)
+	}
 	for _, line := range strings.Split(out, "\n") {
-		if status == 0 && strings.Contains(line, "keroack-provision project impact ") && strings.Contains(line, "--import FILE") {
+		if strings.Contains(line, "keroack-provision project impact ") && strings.Contains(line, "--import FILE") {
 			return
 		}
 	}
@@ -253,6 +259,8 @@ func TestProjectRefusesWhatItCannotAnswer(t *testing.T) {
 		{"describe", "--root", "../project/testdata/dart-tui", "--starter", "dart-tui"},
 		{"describe", "--starter", "dart-tui", "--registry", "missing.toml"},
 		{"schema", "extra"},
+		{"job-image"},
+		{"job-image", "--check"},
 		{"bump"},
 	} {
 		if status, out, _ := runProjectVerb(t, args...); status == 0 {

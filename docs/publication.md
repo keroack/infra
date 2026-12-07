@@ -13,8 +13,8 @@ or change GitHub organization settings.
   finding as exposed until it is rotated and investigated.
 - Run all pre-commit and integration checks on Ubuntu 24.04, Arm64 macOS 15
   with Bash 5+ and GNU tools, and Windows 2025 Git Bash with Python 3.14.
-- Run the generated Dart template matrix with Dart 3.13 on all three hosts.
-  Run Flutter template quality and all six clean builds with Flutter 3.47.
+- Validate the generated Dart template with Dart 3.13 on Linux, macOS, and Windows.
+  Validate the Flutter template quality and clean builds with Flutter 3.47.
 - Validate the library wheel/import, all service Kustomize bundles, and the
   full-object-ID library-consumer example.
 - Replace the unpublished repository's initial commit with one polished root commit
@@ -27,7 +27,8 @@ Useful local checks include:
 ```sh
 uv sync --locked
 uv run --locked pre-commit run --all-files
-uv run --locked pytest
+go test -count=1 -skip '^Test(Contract|Heavy|Host|E2E|Billable|Quarantine)' ./...
+uv run --directory tools/pytest --locked pytest
 gitleaks dir --redact --no-banner .
 gitleaks git --redact --no-banner .
 ```
@@ -68,9 +69,9 @@ conflict with [`LICENSE`](../LICENSE).
 
 ## Application evidence boundaries
 
-The Dart template jobs resolve the lock, analyze, test, compile a native
-executable, and run `--help` on Linux, macOS, and Windows. Automated Unix PTY
-tests cover resize and teardown behavior; Windows uses injected lifecycle
+Validating a generated Dart template resolves the lock, analyzes, tests, compiles
+a native executable, and runs `--help` on Linux, macOS, and Windows. Automated
+Unix PTY tests cover resize and teardown behavior; Windows uses injected lifecycle
 tests. Before publication, manually smoke quit, Ctrl+C, resize, cursor
 restoration, and alternate-screen restoration in representative Windows,
 macOS, and Linux terminals, plus HUP and TERM teardown on Unix. A native
