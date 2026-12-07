@@ -199,6 +199,7 @@ func TestHeavyConsumerToolResolvesToExactManagedPackage(t *testing.T) {
 		{"cntb", "cntb"},
 		{"helm", "helm"},
 		{"stripe", "stripe"},
+		{"talosctl", "talosctl"},
 		{"tofu", "opentofu"},
 		{"docker-compose", "docker-compose"},
 	}
@@ -248,6 +249,8 @@ func TestHeavyOptInToolsRefuseVersionOtherThanPin(t *testing.T) {
 		{"cntb", "1.7", "latest"},
 		{"stripe", "1.56.0", "1.55.0"},
 		{"stripe", "1.56.0", "latest"},
+		{"talosctl", "1.14.6", "1.14.5"},
+		{"talosctl", "1.14.6", "latest"},
 	}
 	repoRoot := infratest.RepoRoot(t)
 	for _, tc := range cases {

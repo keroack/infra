@@ -178,6 +178,14 @@ func TestNonBakeConsumerRendersUnifiedBakeQualityWorkflow(t *testing.T) {
 }
 
 func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
+	const exactRelease = "github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA"
+	routeChecks := []string{
+		"${{ (" + exactRelease + " && format('build-images-release-{0}', github.sha)) || format('build-images-{0}', github.ref) }}",
+		"&& ((" + exactRelease + " && vars.KEROACK_IMAGE_RELEASE_RUNNER != '')",
+		"|| ((github.ref != 'refs/heads/main' || github.sha != vars.KEROACK_IMAGE_RELEASE_SHA) && vars.KEROACK_IMAGE_RUNNERS != ''))",
+		"${{ (" + exactRelease + " && vars.KEROACK_IMAGE_RELEASE_RUNNER) || vars.KEROACK_IMAGE_RUNNERS }}",
+		"${{ fromJSON((" + exactRelease + " && vars.KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES) || vars.KEROACK_IMAGE_TIMEOUT_MINUTES || '45') }}",
+	}
 	raw, err := os.ReadFile(filepath.Join(infraRoot, "scaffold", "templates", "toolchain", "images", imageWorkflow))
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +194,7 @@ func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
 	for _, want := range []string{
 		"  workflow_run:",
 		"    workflows: [\"Quality\"]\n    types: [completed]\n    branches: [main]\n",
-		"vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''",
+		"vars.ACT != 'true'",
 		"github.event_name != 'workflow_run'",
 		"github.event.workflow_run.conclusion == 'success'",
 		"github.event.workflow_run.head_branch == 'main'",
@@ -213,7 +221,7 @@ func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
 	for _, want := range []string{
 		"  workflow_run:",
 		"    workflows: [\"Quality\"]\n    types: [completed]\n    branches: [main]\n",
-		"vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''",
+		"vars.ACT != 'true'",
 		"github.event.workflow_run.head_sha == github.sha",
 		"if: fromJSON(steps.images.outputs.archives || '{}')['api'] != null",
 		"if: fromJSON(steps.images.outputs.archives || '{}')['web'] != null",
@@ -223,6 +231,14 @@ func TestBuildImageWorkflowGatesOnRunnersAndSkipsEmptyUploads(t *testing.T) {
 	} {
 		if !strings.Contains(multiText, want) {
 			t.Errorf("multi-image build-image.yaml missing %q\n%s", want, multiText)
+		}
+	}
+	for _, variant := range []struct{ name, body string }{{"single", text}, {"multi", multiText}} {
+		fields := strings.Join(strings.Fields(variant.body), " ")
+		for _, want := range routeChecks {
+			if !strings.Contains(fields, want) {
+				t.Errorf("%s build-image.yaml missing route %q", variant.name, want)
+			}
 		}
 	}
 }

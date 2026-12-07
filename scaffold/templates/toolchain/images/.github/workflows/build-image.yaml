@@ -21,21 +21,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-images-${{ github.ref }}
+  group: >-
+    ${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
+        && format('build-images-release-{0}', github.sha)) || format('build-images-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build images
     if: >-
-      vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''
+      vars.ACT != 'true'
+      && ((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
+          && vars.KEROACK_IMAGE_RELEASE_RUNNER != '')
+          || ((github.ref != 'refs/heads/main' || github.sha != vars.KEROACK_IMAGE_RELEASE_SHA)
+              && vars.KEROACK_IMAGE_RUNNERS != ''))
       && (github.event_name != 'workflow_run'
           || (github.event.workflow_run.conclusion == 'success'
               && github.event.workflow_run.head_branch == 'main'
               && github.event.workflow_run.head_repository.full_name == github.repository
               && github.event.workflow_run.head_sha == github.sha))
-    runs-on: ${{ vars.KEROACK_IMAGE_RUNNERS }}
-    timeout-minutes: 45
+    runs-on: >-
+      ${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
+          && vars.KEROACK_IMAGE_RELEASE_RUNNER) || vars.KEROACK_IMAGE_RUNNERS }}
+    timeout-minutes: >-
+      ${{ fromJSON((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
+          && vars.KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES) || vars.KEROACK_IMAGE_TIMEOUT_MINUTES || '45') }}
     container:
       # The runner image, whose Buildx is the images action's pin.
       image: >-

@@ -2130,6 +2130,13 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 	}
 	sharedAutoAssertJSONValueEqual(t, workflow["permissions"], `{"contents": "read"}`)
 	concurrency := workflow["concurrency"].(map[string]any)
+	wantGroup := strings.Fields(
+		"${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +
+			"&& format('build-images-release-{0}', github.sha)) || format('build-images-{0}', github.ref) }}",
+	)
+	if gotGroup := strings.Fields(fmt.Sprint(concurrency["group"])); !slices.Equal(gotGroup, wantGroup) {
+		t.Fatalf("concurrency group:\ngot:  %v\nwant: %v", gotGroup, wantGroup)
+	}
 	if concurrency["cancel-in-progress"] != true {
 		t.Fatalf("cancel-in-progress = %v, want true", concurrency["cancel-in-progress"])
 	}
@@ -2139,7 +2146,11 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 	}
 	job := jobs["build"].(map[string]any)
 	wantIf := strings.Fields(
-		"vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != '' " +
+		"vars.ACT != 'true' " +
+			"&& ((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +
+			"&& vars.KEROACK_IMAGE_RELEASE_RUNNER != '') " +
+			"|| ((github.ref != 'refs/heads/main' || github.sha != vars.KEROACK_IMAGE_RELEASE_SHA) " +
+			"&& vars.KEROACK_IMAGE_RUNNERS != '')) " +
 			"&& (github.event_name != 'workflow_run' " +
 			"|| (github.event.workflow_run.conclusion == 'success' " +
 			"&& github.event.workflow_run.head_branch == 'main' " +
@@ -2149,8 +2160,19 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 	if gotIf := strings.Fields(fmt.Sprint(job["if"])); !slices.Equal(gotIf, wantIf) {
 		t.Fatalf("job if:\ngot:  %v\nwant: %v", gotIf, wantIf)
 	}
-	if job["runs-on"] != "${{ vars.KEROACK_IMAGE_RUNNERS }}" {
-		t.Fatalf("runs-on = %v", job["runs-on"])
+	wantRunsOn := strings.Fields(
+		"${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +
+			"&& vars.KEROACK_IMAGE_RELEASE_RUNNER) || vars.KEROACK_IMAGE_RUNNERS }}",
+	)
+	if gotRunsOn := strings.Fields(fmt.Sprint(job["runs-on"])); !slices.Equal(gotRunsOn, wantRunsOn) {
+		t.Fatalf("runs-on:\ngot:  %v\nwant: %v", gotRunsOn, wantRunsOn)
+	}
+	wantTimeout := strings.Fields(
+		"${{ fromJSON((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +
+			"&& vars.KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES) || vars.KEROACK_IMAGE_TIMEOUT_MINUTES || '45') }}",
+	)
+	if gotTimeout := strings.Fields(fmt.Sprint(job["timeout-minutes"])); !slices.Equal(gotTimeout, wantTimeout) {
+		t.Fatalf("timeout-minutes:\ngot:  %v\nwant: %v", gotTimeout, wantTimeout)
 	}
 	container := job["container"].(map[string]any)
 	runnerRe := regexp.MustCompile(`^ghcr\.io/actions/actions-runner:2\.338\.2@sha256:[0-9a-f]{64}$`)

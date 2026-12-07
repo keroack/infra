@@ -13,11 +13,12 @@ import (
 )
 
 var (
-	provCatSemverPattern = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	provCatSHA256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	provCatB2Quoted      = regexp.MustCompile(`"b2"`)
-	provCatCntbQuoted    = regexp.MustCompile(`"cntb"`)
-	provCatStripeQuoted  = regexp.MustCompile(`"stripe"`)
+	provCatSemverPattern  = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	provCatSHA256Pattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	provCatB2Quoted       = regexp.MustCompile(`"b2"`)
+	provCatCntbQuoted     = regexp.MustCompile(`"cntb"`)
+	provCatStripeQuoted   = regexp.MustCompile(`"stripe"`)
+	provCatTalosctlQuoted = regexp.MustCompile(`"talosctl"`)
 )
 
 func provCatSlice(t testing.TB, value any, label string) []any {
@@ -687,6 +688,167 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 	registry := infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "registry.toml"))
 	if provCatStripeQuoted.MatchString(registry) {
 		t.Fatalf("registry.toml should not mention \"stripe\"")
+	}
+}
+
+func TestTalosctlCatalogPinsTheOfficialExecutables(t *testing.T) {
+	t.Parallel()
+	raw := infratest.LoadCatalogRaw(t)
+	platforms := []string{"linux-arm64", "linux-x64", "macos-arm64", "macos-x64", "windows-arm64", "windows-x64"}
+	wantCap := map[string]any{
+		"id":               "talosctl",
+		"supplier":         "talosctl",
+		"direct_platforms": provCatAnySlice(platforms),
+	}
+	if !provCatContainsMap(provCatSlice(t, raw["capabilities"], "capabilities"), wantCap) {
+		t.Fatalf("talosctl capability %#v not found", wantCap)
+	}
+	wantRootUnit := map[string]any{"id": "talosctl", "override": true, "exception": "none"}
+	if !provCatContainsMap(provCatSlice(t, raw["root_units"], "root_units"), wantRootUnit) {
+		t.Fatalf("talosctl root unit %#v not found", wantRootUnit)
+	}
+	talosctl := provCatRawByID(t, raw, "packages", "talosctl")
+	if talosctl["strategy"] != "direct-executable" || talosctl["version_policy"] != "exact" || talosctl["pin"] != "1.14.6" {
+		t.Fatalf("talosctl strategy/policy/pin = (%v, %v, %v)", talosctl["strategy"], talosctl["version_policy"], talosctl["pin"])
+	}
+	if !reflect.DeepEqual(talosctl["platforms"], provCatAnySlice(platforms)) {
+		t.Fatalf("talosctl platforms = %#v", talosctl["platforms"])
+	}
+	if !reflect.DeepEqual(talosctl["version_arguments"], provCatPlatformMap(platforms, "exact-pin")) {
+		t.Fatalf("talosctl version_arguments = %#v", talosctl["version_arguments"])
+	}
+	if !reflect.DeepEqual(talosctl["capabilities"], []any{"talosctl"}) {
+		t.Fatalf("talosctl capabilities = %#v", talosctl["capabilities"])
+	}
+	if talosctl["root_unit"] != "talosctl" || talosctl["install_unit"] != "talosctl" {
+		t.Fatalf("talosctl root_unit=%v install_unit=%v", talosctl["root_unit"], talosctl["install_unit"])
+	}
+	wantProbe := map[string]any{
+		"kind":       "command-version",
+		"executable": "talosctl",
+		"expected":   []any{map[string]any{"name": "version", "value": "1.14.6"}},
+	}
+	if !reflect.DeepEqual(talosctl["probe"], wantProbe) {
+		t.Fatalf("talosctl probe = %#v, want %#v", talosctl["probe"], wantProbe)
+	}
+	wantUpstream := []any{
+		map[string]any{
+			"feed": map[string]any{
+				"kind":       "github-releases",
+				"repository": "siderolabs/talos",
+				"tag":        "v{version}",
+			},
+		},
+	}
+	if !reflect.DeepEqual(talosctl["upstream"], wantUpstream) {
+		t.Fatalf("talosctl upstream = %#v, want %#v", talosctl["upstream"], wantUpstream)
+	}
+
+	gotArtifacts := make([]map[string]any, 0)
+	for _, id := range provCatStringSlice(t, talosctl["artifacts"], "talosctl.artifacts") {
+		gotArtifacts = append(gotArtifacts, provCatRawByID(t, raw, "artifacts", id))
+	}
+	wantArtifacts := []map[string]any{
+		{
+			"id":                   "talosctl-linux-arm64",
+			"version":              "1.14.6",
+			"kind":                 "executable",
+			"platform":             "linux-arm64",
+			"architecture":         "arm64",
+			"url":                  "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-linux-arm64",
+			"sha256":               "fd22e0678d783105646d824c23ee45cf7a57f737edae274ca41376d03a4def65",
+			"size":                 float64(111_542_434),
+			"archive":              nil,
+			"archive_root_name":    nil,
+			"archive_root_mode":    nil,
+			"archive_subroot":      nil,
+			"installed_executable": "talosctl",
+		},
+		{
+			"id":                   "talosctl-linux-x64",
+			"version":              "1.14.6",
+			"kind":                 "executable",
+			"platform":             "linux-x64",
+			"architecture":         "x64",
+			"url":                  "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-linux-amd64",
+			"sha256":               "11acde7f7578ffe9cbe6fb8349b34595065f597de0842615982e350b365de987",
+			"size":                 float64(119_058_594),
+			"archive":              nil,
+			"archive_root_name":    nil,
+			"archive_root_mode":    nil,
+			"archive_subroot":      nil,
+			"installed_executable": "talosctl",
+		},
+		{
+			"id":                   "talosctl-macos-arm64",
+			"version":              "1.14.6",
+			"kind":                 "executable",
+			"platform":             "macos-arm64",
+			"architecture":         "arm64",
+			"url":                  "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-darwin-arm64",
+			"sha256":               "dd290798702d60ce8c1f59f4c223d5bdbc9c0638db45a9827d7f6cb4bd4a3f39",
+			"size":                 float64(114_276_754),
+			"archive":              nil,
+			"archive_root_name":    nil,
+			"archive_root_mode":    nil,
+			"archive_subroot":      nil,
+			"installed_executable": "talosctl",
+		},
+		{
+			"id":                   "talosctl-macos-x64",
+			"version":              "1.14.6",
+			"kind":                 "executable",
+			"platform":             "macos-x64",
+			"architecture":         "x64",
+			"url":                  "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-darwin-amd64",
+			"sha256":               "cb460e388de00628d7d42beb6ca037603025195c05115de9ec25442a870aa1ed",
+			"size":                 float64(120_977_392),
+			"archive":              nil,
+			"archive_root_name":    nil,
+			"archive_root_mode":    nil,
+			"archive_subroot":      nil,
+			"installed_executable": "talosctl",
+		},
+		{
+			"id":                   "talosctl-windows-arm64",
+			"version":              "1.14.6",
+			"kind":                 "executable",
+			"platform":             "windows-arm64",
+			"architecture":         "arm64",
+			"url":                  "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-windows-arm64.exe",
+			"sha256":               "a24086ee01502a20a4607492aecf05e3d64204285ff2c44b084655913071ed86",
+			"size":                 float64(109_062_144),
+			"archive":              nil,
+			"archive_root_name":    nil,
+			"archive_root_mode":    nil,
+			"archive_subroot":      nil,
+			"installed_executable": "talosctl.exe",
+		},
+		{
+			"id":                   "talosctl-windows-x64",
+			"version":              "1.14.6",
+			"kind":                 "executable",
+			"platform":             "windows-x64",
+			"architecture":         "x64",
+			"url":                  "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-windows-amd64.exe",
+			"sha256":               "5bd12fdf298fc4bd7bbcdf207d0ca200c620f9c169be31663ebca5f8a81a2d6b",
+			"size":                 float64(118_048_256),
+			"archive":              nil,
+			"archive_root_name":    nil,
+			"archive_root_mode":    nil,
+			"archive_subroot":      nil,
+			"installed_executable": "talosctl.exe",
+		},
+	}
+	if !reflect.DeepEqual(gotArtifacts, wantArtifacts) {
+		t.Fatalf("talosctl artifacts =\n%#v\nwant\n%#v", gotArtifacts, wantArtifacts)
+	}
+	if deps := provCatDependentPackages(t, raw, "talosctl"); len(deps) != 0 {
+		t.Fatalf("unexpected packages depending on talosctl: %v", deps)
+	}
+	registry := infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "registry.toml"))
+	if provCatTalosctlQuoted.MatchString(registry) {
+		t.Fatalf("registry.toml should not mention \"talosctl\"")
 	}
 }
 

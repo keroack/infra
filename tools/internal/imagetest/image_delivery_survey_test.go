@@ -160,6 +160,34 @@ func TestHeavyThePublisherRefusesATableItCannotRead(t *testing.T) {
 			},
 			refusal: imgDelivUnreadableLine(8),
 		},
+		{
+			name: "duplicate source-registry row",
+			change: func(lines []string) []string {
+				return append(slices.Clone(lines), "source-registry a.example.test:18443", "source-registry b.example.test:18443")
+			},
+			refusal: "names source-registry twice: nothing read",
+		},
+		{
+			name: "duplicate restore-peer-registry row",
+			change: func(lines []string) []string {
+				return append(slices.Clone(lines), "restore-peer-registry a.example.test:18443", "restore-peer-registry b.example.test:18443")
+			},
+			refusal: "names restore-peer-registry twice: nothing read",
+		},
+		{
+			name: "invalid source-registry with path",
+			change: func(lines []string) []string {
+				return append(slices.Clone(lines), "source-registry producer.example.test/core")
+			},
+			refusal: imgDelivUnreadableLine(8),
+		},
+		{
+			name: "invalid restore-peer-registry with scheme",
+			change: func(lines []string) []string {
+				return append(slices.Clone(lines), "restore-peer-registry https://peer.example.test:18443")
+			},
+			refusal: imgDelivUnreadableLine(8),
+		},
 	}
 
 	for _, tc := range cases {

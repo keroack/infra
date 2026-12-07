@@ -184,6 +184,11 @@
       "exception": "none"
     },
     {
+      "id": "talosctl",
+      "override": true,
+      "exception": "none"
+    },
+    {
       "id": "uv",
       "override": true,
       "exception": "none"
@@ -2698,6 +2703,96 @@
       "installed_executable": "stripe.exe"
     },
     {
+      "id": "talosctl-linux-arm64",
+      "version": "1.14.6",
+      "kind": "executable",
+      "platform": "linux-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-linux-arm64",
+      "sha256": "fd22e0678d783105646d824c23ee45cf7a57f737edae274ca41376d03a4def65",
+      "size": 111542434,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "talosctl"
+    },
+    {
+      "id": "talosctl-linux-x64",
+      "version": "1.14.6",
+      "kind": "executable",
+      "platform": "linux-x64",
+      "architecture": "x64",
+      "url": "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-linux-amd64",
+      "sha256": "11acde7f7578ffe9cbe6fb8349b34595065f597de0842615982e350b365de987",
+      "size": 119058594,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "talosctl"
+    },
+    {
+      "id": "talosctl-macos-arm64",
+      "version": "1.14.6",
+      "kind": "executable",
+      "platform": "macos-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-darwin-arm64",
+      "sha256": "dd290798702d60ce8c1f59f4c223d5bdbc9c0638db45a9827d7f6cb4bd4a3f39",
+      "size": 114276754,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "talosctl"
+    },
+    {
+      "id": "talosctl-macos-x64",
+      "version": "1.14.6",
+      "kind": "executable",
+      "platform": "macos-x64",
+      "architecture": "x64",
+      "url": "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-darwin-amd64",
+      "sha256": "cb460e388de00628d7d42beb6ca037603025195c05115de9ec25442a870aa1ed",
+      "size": 120977392,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "talosctl"
+    },
+    {
+      "id": "talosctl-windows-arm64",
+      "version": "1.14.6",
+      "kind": "executable",
+      "platform": "windows-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-windows-arm64.exe",
+      "sha256": "a24086ee01502a20a4607492aecf05e3d64204285ff2c44b084655913071ed86",
+      "size": 109062144,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "talosctl.exe"
+    },
+    {
+      "id": "talosctl-windows-x64",
+      "version": "1.14.6",
+      "kind": "executable",
+      "platform": "windows-x64",
+      "architecture": "x64",
+      "url": "https://github.com/siderolabs/talos/releases/download/v1.14.6/talosctl-windows-amd64.exe",
+      "sha256": "5bd12fdf298fc4bd7bbcdf207d0ca200c620f9c169be31663ebca5f8a81a2d6b",
+      "size": 118048256,
+      "archive": null,
+      "archive_root_name": null,
+      "archive_root_mode": null,
+      "archive_subroot": null,
+      "installed_executable": "talosctl.exe"
+    },
+    {
       "id": "uv-linux-arm64",
       "version": "0.13.5",
       "kind": "archive",
@@ -3279,6 +3374,18 @@
         "linux-x64",
         "macos-arm64",
         "macos-x64",
+        "windows-x64"
+      ]
+    },
+    {
+      "id": "talosctl",
+      "supplier": "talosctl",
+      "direct_platforms": [
+        "linux-arm64",
+        "linux-x64",
+        "macos-arm64",
+        "macos-x64",
+        "windows-arm64",
         "windows-x64"
       ]
     },
@@ -8780,6 +8887,151 @@
           "feed": {
             "kind": "github-releases",
             "repository": "stripe/stripe-cli",
+            "tag": "v{version}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "talosctl",
+      "install_unit": "talosctl",
+      "strategy": "direct-executable",
+      "version_policy": "exact",
+      "version_arguments": {
+        "linux-x64": "exact-pin",
+        "macos-arm64": "exact-pin",
+        "windows-x64": "exact-pin",
+        "linux-arm64": "exact-pin",
+        "macos-x64": "exact-pin",
+        "windows-arm64": "exact-pin"
+      },
+      "pin": "1.14.6",
+      "pins": {},
+      "baselines": {},
+      "capabilities": ["talosctl"],
+      "dependencies": [],
+      "platforms": [
+        "linux-arm64",
+        "linux-x64",
+        "macos-arm64",
+        "macos-x64",
+        "windows-arm64",
+        "windows-x64"
+      ],
+      "root_unit": "talosctl",
+      "companion_roots": {},
+      "artifacts": [
+        "talosctl-linux-arm64",
+        "talosctl-linux-x64",
+        "talosctl-macos-arm64",
+        "talosctl-macos-x64",
+        "talosctl-windows-arm64",
+        "talosctl-windows-x64"
+      ],
+      "probe": {
+        "kind": "command-version",
+        "executable": "talosctl",
+        "expected": [
+          {
+            "name": "version",
+            "value": "1.14.6"
+          }
+        ]
+      },
+      "agreements": [],
+      "requirements": {
+        "linux-x64": {
+          "disk_bytes": 268435456,
+          "privilege": "none"
+        },
+        "macos-arm64": {
+          "disk_bytes": 268435456,
+          "privilege": "none"
+        },
+        "windows-x64": {
+          "disk_bytes": 268435456,
+          "privilege": "none"
+        },
+        "linux-arm64": {
+          "disk_bytes": 268435456,
+          "privilege": "none"
+        },
+        "macos-x64": {
+          "disk_bytes": 268435456,
+          "privilege": "none"
+        },
+        "windows-arm64": {
+          "disk_bytes": 268435456,
+          "privilege": "none"
+        }
+      },
+      "platform_bindings": {
+        "linux-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "macos-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "windows-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "linux-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "macos-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "windows-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        }
+      },
+      "upstream": [
+        {
+          "feed": {
+            "kind": "github-releases",
+            "repository": "siderolabs/talos",
             "tag": "v{version}"
           }
         }

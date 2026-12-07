@@ -791,6 +791,472 @@ func TestHeavyARecordRefusedInSurveyFencesItsSiblingsButOtherSetsRestore(t *test
 	}
 }
 
+func TestHeavyRestoreSeedsOnlySelectedCommit(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	for _, commit := range []string{imgDelivC2, imgDelivC3} {
+		root := p.seed("ghcr.io", commit, imgDelivDualIndex(t, "complete"), false)
+		delivery := imgDelivCompactJSONBytes(t, map[string]any{
+			"images": []any{map[string]any{"harbor": imgDelivHarborImage + ":" + commit, "digest": root}},
+		})
+		p.seed("ghcr.io", commit+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil), false)
+	}
+	for _, invalid := range [][]string{{"--restore-commit", imgDelivC3}, {"--restore", "--restore-commit", "abc"}} {
+		if result := p.survey(nil, invalid...); result.ExitCode == 0 || !strings.Contains(result.Stderr, "--restore-commit requires --restore and a full commit SHA") {
+			t.Fatalf("expected an invalid restore selector to be refused: %v, %s", invalid, result.Stderr)
+		}
+	}
+	if calls := p.calls(); len(calls) != 0 {
+		t.Fatalf("invalid selector contacted a registry: %v", calls)
+	}
+	if result := p.survey(nil, "--restore", "--restore-commit", imgDelivC3); result.ExitCode != 0 {
+		t.Fatalf("selected restore survey failed: %s", result.Stderr)
+	}
+	if result := p.importCmd(nil, "--restore"); result.ExitCode != 0 {
+		t.Fatalf("selected restore import failed: %s", result.Stderr)
+	}
+	for _, suffix := range []string{"", ".delivery"} {
+		selected := imgDelivC3 + suffix
+		want, _ := p.tag("ghcr.io", selected)
+		if got, present := p.tag(imgDelivHarbor, selected); !present || got != want {
+			t.Fatalf("restored %s = %q, want %q", selected, got, want)
+		}
+		if _, present := p.tag(imgDelivHarbor, imgDelivC2+suffix); present {
+			t.Fatalf("unselected tag %s was restored", imgDelivC2+suffix)
+		}
+	}
+	for _, call := range p.calls() {
+		if strings.Contains(strings.Join(call, " "), ":"+imgDelivC2) {
+			t.Fatalf("unselected tag was read: %v", call)
+		}
+	}
+}
+
+func TestHeavyScopedRestoreRefusesAnUnavailableImage(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	root := p.seed("ghcr.io", imgDelivC2, imgDelivDualIndex(t, "complete"), false)
+
+	result := p.survey(nil, "--restore", "--restore-commit", imgDelivC3)
+	if result.ExitCode == 0 || !strings.Contains(result.Stderr, "has no readable Harbor image or restorable mirror image") {
+		t.Fatalf("expected the missing scoped image to be refused, got %d: %s", result.ExitCode, result.Stderr)
+	}
+	delivery := imgDelivCompactJSONBytes(t, map[string]any{
+		"images": []any{map[string]any{"harbor": imgDelivHarborImage + ":" + imgDelivC3, "digest": root}},
+	})
+	p.seed("ghcr.io", imgDelivC3+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil), false)
+	if result := p.survey(nil, "--restore", "--restore-commit", imgDelivC3); result.ExitCode == 0 ||
+		!strings.Contains(result.Stderr, "has no readable Harbor image or restorable mirror image") {
+		t.Fatalf("an orphan delivery record must not qualify the selected image, got %d: %s", result.ExitCode, result.Stderr)
+	}
+	if result := p.importCmd(nil, "--restore"); result.ExitCode == 0 || !strings.Contains(result.Stderr, "which has not run") {
+		t.Fatalf("a refused survey must leave nothing to import, got %d: %s", result.ExitCode, result.Stderr)
+	}
+	for _, call := range p.calls() {
+		if len(call) > 0 && call[0] == "copy" {
+			t.Fatalf("orphan delivery record moved data for an unavailable image: %v", call)
+		}
+	}
+	p.seed(imgDelivHarbor, imgDelivC3, imgDelivDualIndex(t, "complete"), false)
+	if result := p.survey(nil, "--restore", "--restore-commit", imgDelivC3); result.ExitCode != 0 {
+		t.Fatalf("a retry with the exact image already in Harbor failed: %s", result.Stderr)
+	}
+}
+
+func TestHeavyScopedRestoreRequiresApprovedDigests(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []struct {
+		name, worker, fault string
+		reuseHarbor         bool
+	}{
+		{name: "all approved", worker: "complete"},
+		{name: "resume from Harbor", worker: "complete", reuseHarbor: true},
+		{name: "missing member", fault: "not available at the approved digest"},
+		{name: "different digest", worker: "root source", fault: "not available at the approved digest"},
+		{name: "failed staging", worker: "child size", fault: "could not stage all approved images"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			const extra = "unapproved"
+			p.writeTable(imgDelivTableOpts{names: []string{imgDelivName, imgDelivWorker, extra}})
+			image := imgDelivDualIndex(t, "complete")
+			root := p.seed("ghcr.io", imgDelivC3, image, false)
+			p.seed("ghcr.io", imgDelivC3, image, false, extra)
+			worker := root
+			if scenario.worker != "" {
+				host := "ghcr.io"
+				if scenario.reuseHarbor {
+					host = imgDelivHarbor
+				}
+				actual := p.seed(host, imgDelivC3, imgDelivDualIndex(t, scenario.worker), false, imgDelivWorker)
+				if scenario.name == "failed staging" {
+					worker = actual
+				}
+			}
+			digests := filepath.Join(p.root, "approved.json")
+			infratest.WriteFile(t, digests, imgDelivCompactJSONBytes(t, map[string]string{imgDelivName: root, imgDelivWorker: worker}), 0o644)
+			result := p.survey(nil, "--restore", "--restore-commit", imgDelivC3, "--restore-digests", digests)
+			if scenario.fault != "" {
+				if result.ExitCode == 0 || !strings.Contains(result.Stderr, scenario.fault) ||
+					!strings.Contains(result.Stderr, imgDelivWorker) {
+					t.Fatalf("wanted %s for %s, got %d: %s", scenario.fault, imgDelivWorker, result.ExitCode, result.Stderr)
+				}
+				if _, err := os.Stat(filepath.Join(p.work, "survey.json")); !os.IsNotExist(err) {
+					t.Fatalf("failed restore left an importable survey: %v", err)
+				}
+				if scenario.name != "failed staging" {
+					for _, call := range p.calls() {
+						if len(call) > 0 && call[0] == "copy" {
+							t.Fatalf("preflight failure copied a registry object: %v", call)
+						}
+					}
+				}
+				return
+			}
+			if result.ExitCode != 0 {
+				t.Fatalf("approved restore survey failed: %s", result.Stderr)
+			}
+			if result := p.importCmd(nil, "--restore"); result.ExitCode != 0 {
+				t.Fatalf("approved restore import failed: %s", result.Stderr)
+			}
+			for _, name := range []string{imgDelivName, imgDelivWorker} {
+				if digest, _ := p.tag(imgDelivHarbor, imgDelivC3, name); digest != root {
+					t.Errorf("restored %s as %s, want %s", name, digest, root)
+				}
+			}
+			if _, found := p.tag(imgDelivHarbor, imgDelivC3, extra); found {
+				t.Error("restore imported an image absent from the approved set")
+			}
+		})
+	}
+}
+
+func TestHeavyScopedRestoreRejectsInvalidDigestSetsBeforeRegistryReads(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	path := filepath.Join(p.root, "approved.json")
+	for _, invalid := range []string{
+		"{}",
+		fmt.Sprintf(`{%q:%q,%q:%q}`, imgDelivName, digest, imgDelivName, digest),
+		fmt.Sprintf(`{"unknown":%q}`, digest),
+		fmt.Sprintf(`{%q:"latest"}`, imgDelivName),
+	} {
+		infratest.WriteText(t, path, invalid)
+		result := p.survey(nil, "--restore", "--restore-commit", imgDelivC3, "--restore-digests", path)
+		if result.ExitCode == 0 || !strings.Contains(result.Stderr, "--restore-digests must be one nonempty JSON object") {
+			t.Fatalf("expected an invalid digest set to be rejected: %d, %s", result.ExitCode, result.Stderr)
+		}
+	}
+	if result := p.survey(nil, "--restore", "--restore-digests", path); result.ExitCode == 0 ||
+		!strings.Contains(result.Stderr, "--restore-digests requires --restore-commit") {
+		t.Fatalf("expected the digest set to require a commit: %d, %s", result.ExitCode, result.Stderr)
+	}
+	if calls := p.calls(); len(calls) > 0 {
+		t.Fatalf("invalid input contacted a registry: %v", calls)
+	}
+}
+
+func TestHeavyRestorePeerRegistryAdmitsDeclaredPeerRecordsOnlyInRestoreMode(t *testing.T) {
+	t.Parallel()
+	const peer = "peer.example.test:18443"
+	const foreign = "foreign.example.test:18443"
+	for _, scenario := range []struct {
+		name           string
+		declarePeer    bool
+		passMode       bool
+		recordHosts    []string
+		wantRecord     bool
+		wantDiagnostic string
+	}{
+		{
+			name:        "declared peer record restores with approved digests",
+			declarePeer: true,
+			recordHosts: []string{peer, peer},
+			wantRecord:  true,
+		},
+		{
+			name:           "undeclared peer record refused",
+			declarePeer:    false,
+			recordHosts:    []string{peer, peer},
+			wantDiagnostic: fmt.Sprintf("its record names %s/%s/%s:%s, which is not a member of", peer, imgDelivProject, imgDelivName, imgDelivC3),
+		},
+		{
+			name:           "foreign peer record refused",
+			declarePeer:    true,
+			recordHosts:    []string{foreign, foreign},
+			wantDiagnostic: fmt.Sprintf("its record names %s/%s/%s:%s, which is not a member of", foreign, imgDelivProject, imgDelivName, imgDelivC3),
+		},
+		{
+			name:           "mixed peer and local record refused",
+			declarePeer:    true,
+			recordHosts:    []string{peer, imgDelivHarbor},
+			wantDiagnostic: fmt.Sprintf("its record names %s/%s/%s:%s, which is not a member of", imgDelivHarbor, imgDelivProject, imgDelivWorker, imgDelivC3),
+		},
+		{
+			name:           "pass mode refuses peer record even when declared",
+			declarePeer:    true,
+			passMode:       true,
+			recordHosts:    []string{peer, peer},
+			wantDiagnostic: fmt.Sprintf("its record names %s/%s/%s:%s, which is not a member of", peer, imgDelivProject, imgDelivName, imgDelivC3),
+		},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			lines := p.tableLines(imgDelivTableOpts{names: []string{imgDelivName, imgDelivWorker}})
+			if scenario.declarePeer {
+				lines = append(lines, "restore-peer-registry "+peer)
+			}
+			infratest.WriteText(t, p.table, strings.Join(lines, "\n")+"\n")
+
+			img := imgDelivDualIndex(t, "complete")
+			root := p.seed("ghcr.io", imgDelivC3, img, false, imgDelivName)
+			workerRoot := p.seed("ghcr.io", imgDelivC3, img, false, imgDelivWorker)
+			p.seed("ghcr.io", imgDelivC2, img, false, imgDelivName)
+
+			delivery := imgDelivCompactJSONBytes(t, map[string]any{
+				"images": []any{
+					map[string]any{"harbor": fmt.Sprintf("%s/%s/%s:%s", scenario.recordHosts[0], imgDelivProject, imgDelivName, imgDelivC3), "digest": root},
+					map[string]any{"harbor": fmt.Sprintf("%s/%s/%s:%s", scenario.recordHosts[1], imgDelivProject, imgDelivWorker, imgDelivC3), "digest": workerRoot},
+				},
+			})
+			record := imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil)
+			wantRecordDigest := p.seed("ghcr.io", imgDelivC3+".delivery", record, false, imgDelivName)
+			p.seed("ghcr.io", imgDelivC3+".delivery", record, false, imgDelivWorker)
+
+			if scenario.passMode {
+				p.seed(imgDelivHarbor, imgDelivC3, img, false, imgDelivName)
+				p.seed(imgDelivHarbor, imgDelivC3, img, false, imgDelivWorker)
+				p.seed(imgDelivHarbor, imgDelivC2, img, false, imgDelivName)
+				p.seed(imgDelivHarbor, imgDelivC3+".delivery", record, true, imgDelivName)
+				p.seed(imgDelivHarbor, imgDelivC3+".delivery", record, true, imgDelivWorker)
+				gh := imgDelivNewOfflineGitHub(t)
+				imgDelivNewBuilds(t, gh, p.root, "none", []imgDelivTargetPair{{imgDelivName, imgDelivName}, {imgDelivWorker, imgDelivWorker}}, "", "").serve(imgDelivC3)
+				imgDelivOfflineDeliveryRoutes(t, p, gh)
+				if res := p.survey(nil); res.ExitCode != 0 {
+					t.Fatalf("pass survey failed: %s", res.Stderr)
+				}
+				p.fetched(gh)
+				start := len(p.calls())
+				outcome := p.imported()
+				if !strings.Contains(strings.Join(imgDelivWords(outcome, "refused"), "\n"), scenario.wantDiagnostic) {
+					t.Fatalf("pass import refused = %v, want %q", imgDelivWords(outcome, "refused"), scenario.wantDiagnostic)
+				}
+				for _, c := range p.writes(start) {
+					if strings.HasSuffix(c[len(c)-1], ".delivery") {
+						t.Fatalf("pass mode wrote peer delivery record: %v", c)
+					}
+				}
+				return
+			}
+
+			digests := filepath.Join(p.root, "approved.json")
+			infratest.WriteFile(t, digests, imgDelivCompactJSONBytes(t, map[string]string{
+				imgDelivName:   root,
+				imgDelivWorker: workerRoot,
+			}), 0o644)
+			if res := p.survey(nil, "--restore", "--restore-commit", imgDelivC3, "--restore-digests", digests); res.ExitCode != 0 {
+				t.Fatalf("scoped restore survey failed: %s", res.Stderr)
+			}
+			res := p.importCmd(nil, "--restore")
+			if scenario.wantRecord {
+				if res.ExitCode != 0 {
+					t.Fatalf("peer restore import failed: %s", res.Stderr)
+				}
+				for _, name := range []string{imgDelivName, imgDelivWorker} {
+					if got, ok := p.tag(imgDelivHarbor, imgDelivC3, name); !ok || got != root {
+						t.Fatalf("restored image %s = %q (%v), want %q", name, got, ok, root)
+					}
+					if got, ok := p.tag(imgDelivHarbor, imgDelivC3+".delivery", name); !ok || got != wantRecordDigest {
+						t.Fatalf("restored delivery record %s = %q (%v), want %q", name, got, ok, wantRecordDigest)
+					}
+				}
+				if _, ok := p.tag(imgDelivHarbor, imgDelivC2, imgDelivName); ok {
+					t.Fatalf("unselected commit %s was restored", imgDelivC2)
+				}
+				for _, call := range p.calls() {
+					if strings.Contains(strings.Join(call, " "), peer) {
+						t.Fatalf("restore contacted peer registry directly instead of mirror: %v", call)
+					}
+				}
+				return
+			}
+			if res.ExitCode == 0 || !strings.Contains(res.Stderr, scenario.wantDiagnostic) {
+				t.Fatalf("expected refusal containing %q, got exit %d:\n%s", scenario.wantDiagnostic, res.ExitCode, res.Stderr)
+			}
+			for _, name := range []string{imgDelivName, imgDelivWorker} {
+				if got, ok := p.tag(imgDelivHarbor, imgDelivC3, name); !ok || got != root {
+					t.Fatalf("approved image %s = %q (%v), want %q", name, got, ok, root)
+				}
+				if _, ok := p.tag(imgDelivHarbor, imgDelivC3+".delivery", name); ok {
+					t.Fatalf("refused peer delivery record was written for %s", name)
+				}
+			}
+		})
+	}
+}
+
+func TestHeavySourceRegistryVerifiesProducerAndEnforcesLocalStaging(t *testing.T) {
+	t.Parallel()
+	const producer = "producer.example.test:18443"
+	const foreign = "other.example.test:18443"
+	const stagePrefix = "core-build-cache/stage"
+
+	for _, scenario := range []struct {
+		name        string
+		staged      bool
+		descRepo    string
+		receiptRepo string
+		stageHost   string
+		wantDeliver bool
+		wantRefusal string
+	}{
+		{
+			name:        "dual archive accepts declared source-registry",
+			descRepo:    fmt.Sprintf("%s/%s/%s", producer, imgDelivProject, imgDelivName),
+			receiptRepo: fmt.Sprintf("%s/%s/%s", producer, imgDelivProject, imgDelivName),
+			wantDeliver: true,
+		},
+		{
+			name:        "dual archive refuses foreign descriptor authority",
+			descRepo:    fmt.Sprintf("%s/%s/%s", foreign, imgDelivProject, imgDelivName),
+			receiptRepo: fmt.Sprintf("%s/%s/%s", foreign, imgDelivProject, imgDelivName),
+			wantRefusal: fmt.Sprintf("outside %s/%s/", producer, imgDelivProject),
+		},
+		{
+			name:        "descriptor targeting build-cache project refused",
+			descRepo:    fmt.Sprintf("%s/core-build-cache/%s", producer, imgDelivName),
+			receiptRepo: fmt.Sprintf("%s/core-build-cache/%s", producer, imgDelivName),
+			wantRefusal: fmt.Sprintf("outside %s/%s/", producer, imgDelivProject),
+		},
+		{
+			name:        "descriptor targeting models project refused",
+			descRepo:    fmt.Sprintf("%s/models/llm", producer),
+			receiptRepo: fmt.Sprintf("%s/models/llm", producer),
+			wantRefusal: fmt.Sprintf("outside %s/%s/", producer, imgDelivProject),
+		},
+		{
+			name:        "dual archive refuses receipt with foreign repository authority",
+			descRepo:    fmt.Sprintf("%s/%s/%s", producer, imgDelivProject, imgDelivName),
+			receiptRepo: fmt.Sprintf("%s/%s/%s", imgDelivHarbor, imgDelivProject, imgDelivName),
+			wantRefusal: "its same-attempt producer receipt does not bind the exact dual archive and both children",
+		},
+		{
+			name:        "staged accepts declared source-registry on local destination stage",
+			staged:      true,
+			descRepo:    fmt.Sprintf("%s/%s/%s", producer, imgDelivProject, imgDelivName),
+			receiptRepo: fmt.Sprintf("%s/%s/%s", producer, imgDelivProject, imgDelivName),
+			stageHost:   imgDelivHarbor,
+			wantDeliver: true,
+		},
+		{
+			name:        "staged refuses peer stage authority",
+			staged:      true,
+			descRepo:    fmt.Sprintf("%s/%s/%s", producer, imgDelivProject, imgDelivName),
+			receiptRepo: fmt.Sprintf("%s/%s/%s", producer, imgDelivProject, imgDelivName),
+			stageHost:   producer,
+			wantRefusal: "its staged producer receipt is invalid or does not match the declared targets",
+		},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			lines := append(p.tableLines(imgDelivTableOpts{}),
+				"profile "+imgDelivName+" dual",
+				"source-registry "+producer,
+			)
+			if scenario.staged {
+				lines = append(lines, "stage "+stagePrefix)
+			}
+			infratest.WriteText(t, p.table, strings.Join(lines, "\n")+"\n")
+
+			gh := imgDelivNewOfflineGitHub(t)
+			builds := imgDelivNewBuilds(t, gh, p.root, "none", nil, "", "")
+			nameDesc := builds.descriptor.(map[string]any)["images"].(map[string]any)[imgDelivName].(map[string]any)
+			nameDesc["repository"] = scenario.descRepo
+			nameDesc["platforms"] = []string{"linux/amd64", "linux/arm64"}
+
+			img := imgDelivDualIndex(t, "complete")
+			wantDigest := imgDelivDigest(img.manifest)
+
+			if scenario.staged {
+				entries := []imgDelivStagedEntry{{imgDelivName, imgDelivName, img, "built", true}}
+				receipt := imgDelivStagedReceiptDoc(t, imgDelivC3, stagePrefix, entries, "v0.34.2")
+				imgEntry := receipt["images"].(map[string]any)[imgDelivName].(map[string]any)
+				imgEntry["repository"] = scenario.receiptRepo
+				recipeSHA := imgEntry["recipe_sha256"].(string)
+				stEntry := receipt["export"].(map[string]any)["staged"].(map[string]any)[imgDelivName].(map[string]any)
+				stEntry["ref"] = fmt.Sprintf("%s/%s/%s/%s:build-v2-%s", scenario.stageHost, stagePrefix, strings.ToLower(imgDelivBuilder), imgDelivName, recipeSHA)
+				imgDelivSeedStagedBlobs(t, p, img, fmt.Sprintf("%s/%s/%s", stagePrefix, strings.ToLower(imgDelivBuilder), imgDelivName), "build-v2-"+recipeSHA)
+				builds.addRun(103, imgDelivC3, imgDelivBuild, 20, nil)
+				builds.addArtifact(103, 1031, imgDelivC3, "images-receipt.json", imgDelivCompactJSONBytes(t, receipt), nil)
+			} else {
+				builds.qualify(103, imgDelivC3, imgDelivBuildOpts{archive: &imgDelivOCIArchiveOpts{rootedImage: &img}})
+				kept := make([]imgDelivArtifactEntry, 0, len(builds.artifacts[103]))
+				for _, e := range builds.artifacts[103] {
+					if e.meta["name"] != "images-receipt.json" {
+						kept = append(kept, e)
+					}
+				}
+				builds.artifacts[103] = kept
+				receipt := imgDelivDualReceipt(t, imgDelivC3, imgDelivName, imgDelivName, img, builds.archives[103])
+				receipt["images"].(map[string]any)[imgDelivName].(map[string]any)["repository"] = scenario.receiptRepo
+				builds.addArtifact(103, 1031, imgDelivC3, "images-receipt.json", imgDelivCompactJSONBytes(t, receipt), nil)
+			}
+
+			builds.serve(imgDelivC3)
+			imgDelivOfflineDeliveryRoutes(t, p, gh)
+
+			if scenario.wantDeliver {
+				res, doc := p.fullPass(gh)
+				if res.ExitCode != 0 {
+					t.Fatalf("fullPass failed: %s", res.Stderr)
+				}
+				imgDelivAssertJSONEqual(t, doc["delivered"], []string{imgDelivBuilder + "@" + imgDelivC3})
+				for _, host := range []string{imgDelivHarbor, "ghcr.io"} {
+					if got, ok := p.tag(host, imgDelivC3, imgDelivName); !ok || got != wantDigest {
+						t.Fatalf("%s image = %q (%v), want %q", host, got, ok, wantDigest)
+					}
+				}
+				// Published delivery record must name the destination Harbor, not source-registry.
+				rec := p.document("fetch")["sets"].([]any)[0].(map[string]any)["record"].(map[string]any)
+				recLayout := rec["layout"].(string)
+				recIdx := infratest.ReadJSONMap(t, filepath.Join(recLayout, "index.json"))
+				recManifest := imgDelivParseJSONMap(t, imgDelivBlobOf(t, recLayout, recIdx["manifests"].([]any)[0].(map[string]any)))
+				deliveryDoc := imgDelivParseJSONMap(t, imgDelivBlobOf(t, recLayout, recManifest["layers"].([]any)[0].(map[string]any)))
+				wantHarborRef := fmt.Sprintf("%s/%s/%s:%s", imgDelivHarbor, imgDelivProject, imgDelivName, imgDelivC3)
+				gotHarborRef := deliveryDoc["images"].([]any)[0].(map[string]any)["harbor"]
+				if gotHarborRef != wantHarborRef {
+					t.Fatalf("delivery record harbor = %v, want %q", gotHarborRef, wantHarborRef)
+				}
+				for _, call := range p.calls() {
+					if strings.Contains(strings.Join(call, " "), producer) {
+						t.Fatalf("delivery contacted source-registry directly: %v", call)
+					}
+				}
+				return
+			}
+
+			if res := p.survey(nil); res.ExitCode != 0 {
+				t.Fatalf("survey failed: %s", res.Stderr)
+			}
+			fetched := p.fetched(gh)
+			imgDelivAssertJSONEqual(t, fetched["sets"], []any{})
+			refusals := strings.Join(imgDelivWords(fetched, "refused"), "\n")
+			if !strings.Contains(refusals, scenario.wantRefusal) {
+				t.Fatalf("fetch refusals = %q, want %q", refusals, scenario.wantRefusal)
+			}
+			for _, call := range p.calls() {
+				if strings.Contains(strings.Join(call, " "), producer) || strings.Contains(strings.Join(call, " "), foreign) {
+					t.Fatalf("refused pass contacted non-destination registry: %v", call)
+				}
+			}
+		})
+	}
+}
+
 // 91. test_matching_record_manifests_need_readable_attachments_for_delivery (Heavy, 6i)
 func TestHeavyMatchingRecordManifestsNeedReadableAttachmentsForDelivery(t *testing.T) {
 	t.Parallel()
@@ -1300,6 +1766,16 @@ func TestHeavyHelpNamesOnlyStepsThePublisherRuns(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"survey", "fetch", "import", "mirror"}) {
 		t.Fatalf("help steps = %v", names)
+	}
+	for _, want := range []string{
+		"--restore-commit SHA",
+		"--restore-digests FILE",
+		"source-registry AUTHORITY",
+		"restore-peer-registry AUTHORITY",
+	} {
+		if !strings.Contains(help.Stdout, want) {
+			t.Fatalf("help missing %q:\n%s", want, help.Stdout)
+		}
 	}
 	for _, step := range names {
 		p.freshPass()

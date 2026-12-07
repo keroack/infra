@@ -398,7 +398,15 @@ consumer APIs. The batch protocol owns `build-v2-RECIPE_SHA256` and
 The images stub runs after `Quality` completes on `main` (`workflow_run`, guarding conclusion,
 branch, repository, and `head_sha == github.sha`) and on `workflow_dispatch`, on the runner set the
 repository variable `KEROACK_IMAGE_RUNNERS` names, in the runner image pinned by digest, whose Buildx is
-the action's pin. It calls the action at the commit the gitlink records: the template names it
+the action's pin. The job defaults to 45 minutes. Set the repository variable
+`KEROACK_IMAGE_TIMEOUT_MINUTES` to a positive integer when the runner needs a different budget.
+To route one release to another registered runner set, set `KEROACK_IMAGE_RELEASE_SHA` to the
+exact commit that will land on `main` and `KEROACK_IMAGE_RELEASE_RUNNER` to the runner set name
+before publishing that commit. `KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES` can give that build its
+own budget. Only the selected commit on `main` uses the alternate runner and concurrency group.
+If the alternate runner name is missing, the selected build is skipped. Other builds keep the
+ordinary runner, budget and concurrency group.
+The job calls the action at the commit the gitlink records: the template names it
 `__INFRA_COMMIT__`, which `project refresh` renders from the gitlink, and its checkout
 initializes no submodule (the action initializes only whole submodules selected by `build_paths`).
 It uploads each exported image's OCI archive (omitted when Harbor LAN staging is active) and the
@@ -478,6 +486,14 @@ completion do not establish that a writer's cached layer implements the recipe.
 The internal resolver's `--allow-http-loopback` is for disposable rehearsal on localhost or
 127.0.0.1 and bypasses ambient HTTP proxies. The production image command leaves it disabled.
 
+Build caches and staging stay strictly regional to the executing region's Harbor. A build reads
+and writes only its own region's `--layer-cache` (`KEROACK_LAYER_CACHE_PROJECT`, companion
+`*-build-cache` projects), `--stage-prefix` (`KEROACK_IMAGE_STAGE_PROJECT`), tool caches, and
+pull-through caches, and never copies or mirrors cache projects or whole Harbor storage buckets
+across regions. An empty region starts cold on a structured `404` cache miss and warms locally
+on subsequent builds. Inter-region registry reads and restores remain limited to approved release
+images, their delivery records, and the readiness canary.
+
 ## Delivery
 
 The estate's publisher delivers what a product's `main` builds. Cluster runs it on management as a
@@ -531,15 +547,18 @@ scheme sets the copy tool's TLS mode at both registries:
 listing. A builder row of the table names a builder repository, its build workflow,
 its checks workflow or `none`, the events it admits (1 to 3 distinct values from `push`,
 `workflow_dispatch`, and `workflow_run`), and the
-names it alone may write. An optional `stage PREFIX` row enables Harbor LAN staging under Harbor's
+names it alone may write. An optional `source-registry AUTHORITY` row sets the
+registry that the builder's descriptor and producer receipts must name. It
+defaults to the Harbor authority in the table. Published images, staging
+reads and credentials use the Harbor destination in the table.
+An optional `stage PREFIX` row enables Harbor LAN staging under Harbor's
 authority: a build run's latest attempt may supply either all unexpired `<target>.oci.tar` archives
 or zero `.oci.tar` artifacts with one live sealed `images-receipt.json` (<= 1 MiB) whose
 `.export.staged` entries `import` verifies atomically before copying directly inside Harbor. A run is bound when GitHub lists it on `main` as a success of the row's
 workflow, by an admitted event, in the builder's own repository; a successful run that fails one of
 these is refused by name. A commit is qualified when every workflow the row names has a bound run
 for it, and its build run's latest attempt holds one unexpired `<target>.oci.tar` for every target
-`.keroack/images.json` declares at that commit, each sent to a name of the builder under Harbor's
-project. The descriptor is read within 1048576 bytes as one JSON object with no repeated key, and
+`.keroack/images.json` declares at that commit, each naming an allowed image in the table's project at the producer registry. The descriptor is read within 1048576 bytes as one JSON object with no repeated key, and
 two targets it sends to one name are refused. A dual declaration and its name’s trusted
 `profile NAME dual` row must agree. When any target declares both platforms, the build run must
 list a unique live receipt and every archive in the same attempt, with valid digests and sizes
@@ -656,16 +675,30 @@ Import rechecks Harbor and checks the tag after the
 copy. A restore whose set was held later in survey or fetch is skipped. The separate incomplete-binding
 fence also skips pass-mode repairs of an attributable refused set; that refusal is not a hold.
 A mirror-only tag needs the operator's explicit two-step restore: `survey --restore`, then
-`import --restore`, in a fresh work directory. It attempts all commit tags before any record
-write. Records follow members whose commit tags serve the expected digests and which an anonymous
-Harbor reader can pull whole by digest, after the manifest checks. Each member must belong to the
-table owner of the name holding the record, at the record tag's commit. A required member that
+`import --restore`, in a fresh work directory. For a regional seed, add `--restore-commit SHA`
+to survey with the full approved build commit. Survey stages only that commit's images and
+delivery records and fails if it finds no readable Harbor image or restorable mirror image
+for the commit. Add `--restore-digests FILE` to require the complete approved set. The file
+contains a nonempty JSON object whose keys are delivery table image names and whose values
+are approved `sha256:…` manifest digests. Survey reads only those repositories and requires
+each approved manifest to be readable at the commit in Harbor or the mirror before copying.
+A conflicting or unreadable Harbor tag, a conflicting mirror tag, or a failed image stage
+leaves no survey to import. Import uses the resulting survey in the same work directory and attempts
+all surveyed commit tags before any record write. Records follow members whose commit tags serve
+the expected digests and which an anonymous Harbor reader can pull whole by digest, after the
+manifest checks. Each member must belong to the table owner of the name holding the record,
+at the record tag's commit. A required member that
 Harbor does not serve at its recorded digest or that an anonymous reader cannot pull prevents
 every record of that set from being restored in the run; other sets continue. The same fence
 applies when survey could not pull a sibling's record. Import verifies each restored record's
 attachments before reporting it restored. A still-correct tag with missing content requires
 operator removal before another restore. Existing tags and read-backs are compared, and a
 conflicting tag is never moved.
+
+An optional `restore-peer-registry AUTHORITY` row admits records from one peer Harbor
+in explicit restore mode. Every member must name the same Harbor, use the table's project
+and satisfy the same ownership, commit and digest checks. Survey reads from the mirror,
+and import checks, writes and reads back the exact record in the destination Harbor.
 
 A restore trusts the mirror's writer. It checks that a record and its members agree and lie
 inside the table; it does not establish that a pass once accepted them.

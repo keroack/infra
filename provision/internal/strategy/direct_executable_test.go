@@ -127,6 +127,7 @@ func TestOptInDirectExecutablesInstallAndPublishOnlyPinnedBytes(t *testing.T) {
 	}{
 		{"docker-compose", "5.7.0", "5.6.0"},
 		{"b2", "5.0.4", "5.0.3"},
+		{"talosctl", "1.14.6", "1.14.5"},
 	} {
 		t.Run(tool.id, func(t *testing.T) {
 			pinned := []byte("synthetic " + tool.id + " " + tool.pin + ", never run")

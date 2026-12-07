@@ -17,7 +17,7 @@ DESCRIPTOR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/descriptor.jq
 readonly DESCRIPTOR
 # Each step's own flags, the credential it alone holds first; --restore takes no value.
 declare -rA STEP_FLAGS=(
-  [survey]='--mirror-authfile --table --work --restore'
+  [survey]='--mirror-authfile --table --work --restore --restore-commit --restore-digests'
   [fetch]='--github-token-file --table --work --github-api'
   [import]='--harbor-authfile --table --work --restore'
   [mirror]='--mirror-authfile --table --work'
@@ -33,6 +33,7 @@ declare -rA STEP_NEEDS=(
 readonly CREDENTIALS=' --mirror-authfile --github-token-file --harbor-authfile '
 readonly TABLE_KEYS=(harbor mirror max-archive-bytes stale-after cluster images builder)
 readonly PROFILE_ROW='^profile ([a-z0-9]+([._-][a-z0-9]+)*) dual$'
+readonly REGISTRY_ROW='^(source-registry|restore-peer-registry) ([a-z0-9.-]+(:[0-9]+)?)$'
 readonly STAGE_ROW='^stage ([a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*)$'
 declare -rA TABLE_PATTERN=(
   [harbor]='^harbor (https?)://([a-z0-9.-]+(:[0-9]+)?) ([a-z0-9]+([._-][a-z0-9]+)*)$'
@@ -306,12 +307,14 @@ function die() {
 
 function usage() {
   printf '%s\n' \
-    'Usage: deliver.sh survey --table FILE --work DIRECTORY --mirror-authfile FILE [--restore]' \
+    'Usage: deliver.sh survey --table FILE --work DIRECTORY --mirror-authfile FILE [--restore [--restore-commit SHA [--restore-digests FILE]]]' \
     '       deliver.sh fetch  --table FILE --work DIRECTORY --github-token-file FILE [--github-api URL]' \
     '       deliver.sh import --table FILE --work DIRECTORY --harbor-authfile FILE [--restore]' \
     '       deliver.sh mirror --table FILE --work DIRECTORY --mirror-authfile FILE' \
     "The delivery table holds one line per key, builder at least once: ${TABLE_KEYS[*]}" \
     'An optional profile NAME dual line selects the dual image profile for a table name.' \
+    'An optional source-registry AUTHORITY line sets the producer registry named in descriptors and receipts.' \
+    'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode.' \
     'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.'
 }
 
@@ -369,18 +372,30 @@ function arguments() {
     ARG["$flag"]="$2"
     shift 2
   done
+  if [[ -v 'ARG[--restore-commit]' && ("$MODE" != restore || ! "${ARG["--restore-commit"]}" =~ ^$COMMIT$) ]]; then
+    die "--restore-commit requires --restore and a full commit SHA"
+  fi
+  if [[ -v 'ARG[--restore-digests]' && ! -v 'ARG[--restore-commit]' ]]; then
+    die "--restore-digests requires --restore-commit"
+  fi
 }
 
 function read_table() {
   local path="$1" line key candidate n=0 name repository mirror="" project="" ev
   local -a names evs
-  local -A seen=() seen_events=()
+  local -A seen=() seen_events=() registries=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     n=$((n + 1)) key=""
     if [[ "$line" =~ $PROFILE_ROW ]]; then
       name="${BASH_REMATCH[1]}"
       [[ ! -v "DUAL[$name]" ]] || die "the delivery table $path names a profile for $name twice: nothing read"
       DUAL["$name"]=1
+      continue
+    fi
+    if [[ "$line" =~ $REGISTRY_ROW ]]; then
+      key="${BASH_REMATCH[1]}"
+      [[ ! -v "registries[$key]" ]] || die "the delivery table $path names $key twice: nothing read"
+      registries["$key"]="${BASH_REMATCH[2]}"
       continue
     fi
     if [[ "$line" =~ $STAGE_ROW ]]; then
@@ -432,6 +447,9 @@ function read_table() {
     [[ -v "OWNER[$name]" ]] || die "the delivery table $path names a profile for unowned $name: nothing read"
   done
   MIRROR="$mirror/$project"
+  BUILD_HARBOR="${registries["source-registry"]:-$HARBOR_AUTHORITY}/$project"
+  RESTORE_PEER_HARBOR="${registries["restore-peer-registry"]:-}"
+  [[ -z "$RESTORE_PEER_HARBOR" ]] || RESTORE_PEER_HARBOR+="/$project"
 }
 
 function prepare() {
@@ -524,7 +542,8 @@ function read_side() { # side name
   LAST="an unreadable tag list"
   jq -e '.Tags // [] | all(.[]; type == "string" and test("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))' \
     "$STEP_DIR/tags.json" > /dev/null 2>&1 || refused_by "$IMAGE"
-  mapfile -t tags < <(jq -r '.Tags // [] | .[]' "$STEP_DIR/tags.json")
+  mapfile -t tags < <(jq -r --arg commit "${ARG["--restore-commit"]:-}" '.Tags[]?
+    | select($commit == "" or . == $commit or . == ($commit + ".delivery"))' "$STEP_DIR/tags.json")
   for tag in "${tags[@]}"; do
     status=0
     copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE:$tag" > "$STEP_DIR/manifest" || status=$?
@@ -613,16 +632,40 @@ function bounded_pull() { # side name tag reference list
 
 # survey (4.1, 6): both registries read, each tag decided, and what import and fetch need pulled.
 function survey() {
-  local name tag harbor mirror hs ms digest
+  local name tag harbor mirror hs ms digest commit="${ARG["--restore-commit"]:-}"
+  local known approved="" file fault missing
   local -a names
   local -A PULLS=([restores]='[]' [records]='[]')
   REPOSITORIES='{}'
-  mapfile -t names < <(jq -rn '$ARGS.positional | sort[]' --args "${!OWNER[@]}")
+  known="$(jq -cn '$ARGS.positional | sort' --args "${!OWNER[@]}")"
+  if [[ -v 'ARG[--restore-digests]' ]]; then
+    file="${ARG["--restore-digests"]}"
+    if [[ ! -f "$file" || ! -r "$file" ]] || ! fault="$(document_fault "$file")" || [[ -n "$fault" ]] ||
+      ! approved="$(jq -ce --argjson known "$known" 'select(length > 0 and all(to_entries[];
+        .key as $name | ($known | index($name)) != null
+        and (.value | type == "string" and test("\\Asha256:[0-9a-f]{64}\\z"))))' "$file")"; then
+      die "--restore-digests must be one nonempty JSON object mapping table image names to SHA-256 digests"
+    fi
+    known="$(jq -c 'keys' <<< "$approved")"
+  fi
+  mapfile -t names < <(jq -r '.[]' <<< "$known")
   for name in "${names[@]}"; do
     REPOSITORIES="$(jq -c --arg name "$name" '.[$name] = {harbor: {}, mirror: {}}' <<< "$REPOSITORIES")"
     read_side harbor "$name"
     read_side mirror "$name"
   done
+  if [[ -n "$approved" ]]; then
+    missing="$(jq -r --arg commit "$commit" --argjson approved "$approved" '
+      . as $repositories | [$approved | to_entries[] | $repositories[.key] as $repo |
+        select((($repo.harbor | has($commit)) and $repo.harbor[$commit] != .value) or
+          ($repo.mirror[$commit] != null and $repo.mirror[$commit] != .value) or
+          ($repo.harbor[$commit] == null and $repo.mirror[$commit] == null)) |
+        "\(.key)@\(.value)"] | join(", ")' <<< "$REPOSITORIES")"
+    [[ -z "$missing" ]] || die "$commit has images not available at the approved digest: $missing"
+  elif [[ -n "$commit" ]] && ! jq -e --arg commit "$commit" 'any(.[]; .harbor[$commit] != null or
+    (.mirror[$commit] != null and (.harbor | has($commit) | not)))' <<< "$REPOSITORIES" > /dev/null; then
+    die "$commit has no readable Harbor image or restorable mirror image in this delivery table"
+  fi
   for name in "${names[@]}"; do
     while IFS=$'\t' read -r tag hs harbor ms mirror; do
       case "$MODE $hs $ms" in
@@ -647,6 +690,14 @@ list it: held, nothing written; an operator restores it into Harbor or deletes i
       | [$tag, ($r.harbor | if has($tag) then (if .[$tag] then "served", .[$tag] else "lost", "-" end) else "absent", "-" end),
          ($r.mirror | if has($tag) then "served", .[$tag] else "absent", "-" end)] | @tsv' <<< "$REPOSITORIES")
   done
+  if [[ -n "$approved" ]]; then
+    missing="$(jq -r --arg commit "$commit" --argjson approved "$approved" --argjson restores "${PULLS[restores]}" '
+      . as $repositories | [$approved | to_entries[] as $image |
+        select($repositories[$image.key].harbor[$commit] != $image.value and
+          (any($restores[]; .name == $image.key and .tag == $commit and .digest == $image.value) | not)) |
+        "\($image.key)@\($image.value)"] | join(", ")' <<< "$REPOSITORIES")"
+    [[ -z "$missing" ]] || die "$commit could not stage all approved images: $missing"
+  fi
   if [[ "$MODE" == pass ]]; then
     while IFS=$'\t' read -r name tag digest; do
       [[ -v "HELD[$(set_of "$name" "$tag")]" ]] || bounded_pull harbor "$name" "$tag" "@$digest" records
@@ -793,11 +844,11 @@ function qualify() { # builder commit
     WHY="$REFUSAL"
     return 0
   fi
-  members="$(jq -c --arg prefix "$HARBOR/" '[.images | to_entries[]
+  members="$(jq -c --arg prefix "$BUILD_HARBOR/" '[.images | to_entries[]
     | {target: .key, repository: .value.repository, name: (.value.repository | ltrimstr($prefix)),
        dual: (.value | has("platforms"))}] | sort_by(.target)' "$ANSWER")"
   # Check each target in target order against repository ownership and its trusted profile.
-  REFUSAL="$(jq -r --arg who "$builder@$commit" --arg builder "$builder" --arg prefix "$HARBOR/" \
+  REFUSAL="$(jq -r --arg who "$builder@$commit" --arg builder "$builder" --arg prefix "$BUILD_HARBOR/" \
     --argjson names "${NAMES_OF[$builder]}" --argjson dual "$(jq -cn '$ARGS.positional' --args "${!DUAL[@]}")" '
     . as $members | first(to_entries[] | .key as $i | .value
       | "\($who) target \(.target): its descriptor sends it to \(.repository), "
@@ -1187,7 +1238,7 @@ and GitHub records $digest: refused"
   if [[ "$transport" == staged ]]; then
     stage_base="${HARBOR_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
     if [[ -z "$receipt_file" ]] || ! document_fault "$receipt_file" ||
-      ! jq -e --arg commit "$commit" --arg harbor "$HARBOR" --arg stage_base "$stage_base" \
+      ! jq -e --arg commit "$commit" --arg build_harbor "$BUILD_HARBOR" --arg stage_base "$stage_base" \
         --argjson members "$(jq -c '.members' <<< "$binding")" '
         def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
         . as $root | ($members | map(.target) | sort) as $targets |
@@ -1204,7 +1255,7 @@ and GitHub records $digest: refused"
           (.dual == true) as $dual |
           $root.images[$m.target] as $img |
           $root.export.staged[$m.target] as $st |
-          ($img | .repository == ($harbor + "/" + $m.name) and .container_client == "remote" and
+          ($img | .repository == ($build_harbor + "/" + $m.name) and .container_client == "remote" and
             (.source == "built" or .source == "reused") and .published == false and
             has("digest") and .digest == null and has("reference") and .reference == null and
             (.recipe_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z")) and
@@ -1276,7 +1327,7 @@ archive ($FAULT): refused"
 $ORG: refused"
         if [[ -z "$REFUSAL" && "$profile" == "$OCI_INDEX" ]]; then
           if ! document_fault "$receipt_file" ||
-            ! jq -e --arg commit "$commit" --arg ref refs/heads/main --arg target "$target" --arg repository "$HARBOR/$name" \
+            ! jq -e --arg commit "$commit" --arg ref refs/heads/main --arg target "$target" --arg repository "$BUILD_HARBOR/$name" \
               --arg root "$ROOT" --arg archive_sha "${digest#sha256:}" --argjson children "$CHILDREN" \
               -f "${DESCRIPTOR%/*}/dual-receipt.jq" "$receipt_file" > /dev/null 2>&1; then
             REFUSAL="$builder@$commit $artifact: its same-attempt producer receipt does not bind the exact dual archive and both children: refused"
@@ -1940,7 +1991,7 @@ function harbor_reader_pull() { # name digest
 
 # Restore records depend on the members they name, grouped by the table, not their author.
 function restore_record_eligible() { # restore entry
-  local name tag digest layout owner commit finding="" member reference expected
+  local name tag digest layout owner commit finding="" member reference expected prefix="$HARBOR/"
   name="$(jq -r .name <<< "$1")" tag="$(jq -r .tag <<< "$1")"
   digest="$(jq -r .digest <<< "$1")" layout="$(jq -r .layout <<< "$1")"
   SET_ID="$name:$tag"
@@ -1954,15 +2005,19 @@ function restore_record_eligible() { # restore entry
     and all(.harbor, .digest; type == "string" and length > 0))' "$RECORDED" > /dev/null; then
     finding="its record has no non-empty images array of members with harbor and digest"
   else
-    # Check the entire document against literal owned destinations before following any member.
-    reference="$(jq -r --arg prefix "$HARBOR/" --arg commit "$commit" --argjson names "${NAMES_OF[$owner]}" '
+    if [[ "$MODE" == restore && -n "$RESTORE_PEER_HARBOR" ]] &&
+      jq -e --arg prefix "$RESTORE_PEER_HARBOR/" '.images[0].harbor | startswith($prefix)' "$RECORDED" > /dev/null; then
+      prefix="$RESTORE_PEER_HARBOR/"
+    fi
+    # Every member must use the same registry and match a literal owned reference.
+    reference="$(jq -r --arg prefix "$prefix" --arg commit "$commit" --argjson names "${NAMES_OF[$owner]}" '
       first(.images[].harbor | . as $reference
         | select(any($names[]; $reference == ($prefix + . + ":" + $commit)) | not)) // ""' "$RECORDED")"
     if [[ -n "$reference" ]]; then
       finding="its record names $reference, which is not a member of $SET_ID in the table"
     else
       while IFS= read -r member; do
-        reference="$(jq -r --arg prefix "$HARBOR/" --arg commit "$commit" --argjson names "${NAMES_OF[$owner]}" '
+        reference="$(jq -r --arg prefix "$prefix" --arg commit "$commit" --argjson names "${NAMES_OF[$owner]}" '
           .harbor as $reference | $names[] | select($reference == ($prefix + . + ":" + $commit))' <<< "$member")"
         expected="$(jq -r .digest <<< "$member")"
         harbor_digest "$HARBOR/$reference:$commit"

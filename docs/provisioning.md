@@ -381,6 +381,12 @@ Kubernetes deployment capabilities. Current upstream artifact gaps restrict:
   receipt, publishes its managed root on `PATH`, and shares the download cache.
   Non-`linux-x64` archives are pinned by their published digests alone.
 
+The Talos CLI (`talosctl`) is available explicitly across all six engine
+platforms with `--capability talosctl` or a part's `tools` table. Each uses the
+release's standalone executable at its exact pin, verified by digest and receipt
+and published on `PATH`. Non-`linux-x64` executables are pinned by their
+published digests alone.
+
 Some capabilities, such as rsync and sqlite3, are the Linux distribution's own
 packages and exist on Linux alone: apt installs a missing one with host
 elevation, and each is ready once its command resolves, whatever its version.
