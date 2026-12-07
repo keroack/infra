@@ -179,6 +179,11 @@
       "exception": "none"
     },
     {
+      "id": "stripe",
+      "override": true,
+      "exception": "none"
+    },
+    {
       "id": "uv",
       "override": true,
       "exception": "none"
@@ -2618,6 +2623,81 @@
       ]
     },
     {
+      "id": "stripe-linux-arm64",
+      "version": "1.56.0",
+      "kind": "archive",
+      "platform": "linux-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_arm64.tar.gz",
+      "sha256": "a79edc6544a4fc22cd67cd1934ef6c6dc1b17f661d40e7284fa4f18dbdfdeb43",
+      "size": 10658642,
+      "archive": "tar-gz",
+      "archive_root_name": "stripe-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "stripe"
+    },
+    {
+      "id": "stripe-linux-x64",
+      "version": "1.56.0",
+      "kind": "archive",
+      "platform": "linux-x64",
+      "architecture": "x64",
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_x86_64.tar.gz",
+      "sha256": "85c1508970251f7d0e99938e3d76a05fb85c6cf7d81237c2e7eb4f13cf2cc367",
+      "size": 11791666,
+      "archive": "tar-gz",
+      "archive_root_name": "stripe-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "stripe"
+    },
+    {
+      "id": "stripe-macos-arm64",
+      "version": "1.56.0",
+      "kind": "archive",
+      "platform": "macos-arm64",
+      "architecture": "arm64",
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_arm64.tar.gz",
+      "sha256": "655c4cf90b99c4aa79175c3ee1a9b59f478b7b74cb57052a5b0c829db7c7e9e7",
+      "size": 11054363,
+      "archive": "tar-gz",
+      "archive_root_name": "stripe-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "stripe"
+    },
+    {
+      "id": "stripe-macos-x64",
+      "version": "1.56.0",
+      "kind": "archive",
+      "platform": "macos-x64",
+      "architecture": "x64",
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_x86_64.tar.gz",
+      "sha256": "f89fb33079f55775c4b36540cf487a6adc5726c463b3c84f7dfda88af61a99b7",
+      "size": 12198513,
+      "archive": "tar-gz",
+      "archive_root_name": "stripe-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "stripe"
+    },
+    {
+      "id": "stripe-windows-x64",
+      "version": "1.56.0",
+      "kind": "archive",
+      "platform": "windows-x64",
+      "architecture": "x64",
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_windows_x86_64.zip",
+      "sha256": "b38efb3d90eb4f2856092ee31e713e0496cc49425f0fc14f9a93c888e40d80bb",
+      "size": 11962992,
+      "archive": "zip",
+      "archive_root_name": "stripe-release",
+      "archive_root_mode": "synthetic",
+      "archive_subroot": null,
+      "installed_executable": "stripe.exe"
+    },
+    {
       "id": "uv-linux-arm64",
       "version": "0.13.5",
       "kind": "archive",
@@ -3190,6 +3270,17 @@
       "id": "strace",
       "supplier": "strace",
       "direct_platforms": ["linux-arm64", "linux-x64"]
+    },
+    {
+      "id": "stripe",
+      "supplier": "stripe",
+      "direct_platforms": [
+        "linux-arm64",
+        "linux-x64",
+        "macos-arm64",
+        "macos-x64",
+        "windows-x64"
+      ]
     },
     {
       "id": "tofu",
@@ -8565,6 +8656,134 @@
           "disk_destinations": ["linux-apt"]
         }
       }
+    },
+    {
+      "id": "stripe",
+      "install_unit": "stripe",
+      "strategy": "direct-archive",
+      "version_policy": "exact",
+      "version_arguments": {
+        "linux-arm64": "exact-pin",
+        "linux-x64": "exact-pin",
+        "macos-arm64": "exact-pin",
+        "macos-x64": "exact-pin",
+        "windows-x64": "exact-pin"
+      },
+      "pin": "1.56.0",
+      "pins": {},
+      "baselines": {},
+      "capabilities": ["stripe"],
+      "dependencies": [],
+      "platforms": [
+        "linux-arm64",
+        "linux-x64",
+        "macos-arm64",
+        "macos-x64",
+        "windows-x64"
+      ],
+      "root_unit": "stripe",
+      "companion_roots": {},
+      "artifacts": [
+        "stripe-linux-arm64",
+        "stripe-linux-x64",
+        "stripe-macos-arm64",
+        "stripe-macos-x64",
+        "stripe-windows-x64"
+      ],
+      "probe": {
+        "kind": "file-identity",
+        "executable": "stripe",
+        "expected": [
+          {
+            "name": "version",
+            "value": "1.56.0"
+          }
+        ]
+      },
+      "agreements": [],
+      "requirements": {
+        "linux-arm64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "linux-x64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "macos-arm64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "macos-x64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        },
+        "windows-x64": {
+          "disk_bytes": 134217728,
+          "privilege": "none"
+        }
+      },
+      "platform_bindings": {
+        "linux-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "linux-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "macos-arm64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "macos-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        },
+        "windows-x64": {
+          "backend": "managed-direct",
+          "install_ids": [],
+          "observe_id": null,
+          "installer_profile": "none",
+          "install_scope": "none",
+          "environment_activation": "none",
+          "docker_apt_repository": null,
+          "disk_destinations": ["managed-root"]
+        }
+      },
+      "upstream": [
+        {
+          "feed": {
+            "kind": "github-releases",
+            "repository": "stripe/stripe-cli",
+            "tag": "v{version}"
+          }
+        }
+      ]
     },
     {
       "id": "uv",

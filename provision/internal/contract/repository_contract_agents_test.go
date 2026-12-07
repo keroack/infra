@@ -64,6 +64,8 @@ var repoConSkills = map[string]bool{
 	"playwright-cli":                            true,
 	"pydantic-models-py":                        true,
 	"screenshot":                                true,
+	"stripe-best-practices":                     true,
+	"stripe-docs":                               true,
 	"sync-upstream-skills":                      false,
 	"troubleshooting":                           true,
 }
@@ -552,7 +554,15 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 		t.Fatalf("claimed skills = %v, want %v", repoConMapKeysSorted(claimedSet), repoConMapKeysSorted(repoConSkills))
 	}
 
-	wantUniversal := []string{"draft-goal", "grill-me", "grilling", "playwright-cli", "sync-upstream-skills"}
+	wantUniversal := []string{
+		"draft-goal",
+		"grill-me",
+		"grilling",
+		"playwright-cli",
+		"stripe-best-practices",
+		"stripe-docs",
+		"sync-upstream-skills",
+	}
 	gotUniversal := slices.Clone(reg.Links["universal"].Skills)
 	slices.Sort(gotUniversal)
 	if !slices.Equal(gotUniversal, wantUniversal) {

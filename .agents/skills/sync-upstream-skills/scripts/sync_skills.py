@@ -19,6 +19,7 @@ KNOWN_SOURCES: dict[str, str] = {
     "microsoft": "https://github.com/microsoft/skills.git",
     "playwright": "https://github.com/microsoft/playwright-cli.git",
     "playwright-cli": "https://github.com/microsoft/playwright-cli.git",
+    "stripe": "https://github.com/stripe/ai.git",
 }
 DEFAULT_UPSTREAM_URL = KNOWN_SOURCES["flutter"]
 DEFAULT_UPSTREAM_REF = "main"
@@ -143,12 +144,16 @@ def ensure_openai_metadata(skill_path: Path, skill_name: str, description: str) 
 
 def discover_skills(source_dir: Path) -> dict[str, Path]:
     discovered: dict[str, Path] = {}
-    for skill_file in source_dir.rglob("SKILL.md"):
+    skill_files = sorted(
+        source_dir.rglob("SKILL.md"),
+        key=lambda p: (len(p.relative_to(source_dir).parts), p.relative_to(source_dir).parts),
+    )
+    for skill_file in skill_files:
         parts = skill_file.relative_to(source_dir).parts
         if any(part == ".git" for part in parts):
             continue
         skill_dir = skill_file.parent
-        discovered[skill_dir.name] = skill_dir
+        discovered.setdefault(skill_dir.name, skill_dir)
     return discovered
 
 

@@ -17,6 +17,7 @@ var (
 	provCatSHA256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	provCatB2Quoted      = regexp.MustCompile(`"b2"`)
 	provCatCntbQuoted    = regexp.MustCompile(`"cntb"`)
+	provCatStripeQuoted  = regexp.MustCompile(`"stripe"`)
 )
 
 func provCatSlice(t testing.TB, value any, label string) []any {
@@ -540,6 +541,152 @@ func TestCntbCatalogPinsTheOfficialArchives(t *testing.T) {
 	registry := infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "registry.toml"))
 	if provCatCntbQuoted.MatchString(registry) {
 		t.Fatalf("registry.toml should not mention \"cntb\"")
+	}
+}
+
+func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
+	t.Parallel()
+	raw := infratest.LoadCatalogRaw(t)
+	platforms := []string{"linux-arm64", "linux-x64", "macos-arm64", "macos-x64", "windows-x64"}
+	wantCap := map[string]any{
+		"id":               "stripe",
+		"supplier":         "stripe",
+		"direct_platforms": provCatAnySlice(platforms),
+	}
+	if !provCatContainsMap(provCatSlice(t, raw["capabilities"], "capabilities"), wantCap) {
+		t.Fatalf("stripe capability %#v not found", wantCap)
+	}
+	wantRootUnit := map[string]any{"id": "stripe", "override": true, "exception": "none"}
+	if !provCatContainsMap(provCatSlice(t, raw["root_units"], "root_units"), wantRootUnit) {
+		t.Fatalf("stripe root unit %#v not found", wantRootUnit)
+	}
+	stripe := provCatRawByID(t, raw, "packages", "stripe")
+	if stripe["strategy"] != "direct-archive" || stripe["version_policy"] != "exact" || stripe["pin"] != "1.56.0" {
+		t.Fatalf("stripe strategy/policy/pin = (%v, %v, %v)", stripe["strategy"], stripe["version_policy"], stripe["pin"])
+	}
+	if !reflect.DeepEqual(stripe["platforms"], provCatAnySlice(platforms)) {
+		t.Fatalf("stripe platforms = %#v", stripe["platforms"])
+	}
+	if !reflect.DeepEqual(stripe["version_arguments"], provCatPlatformMap(platforms, "exact-pin")) {
+		t.Fatalf("stripe version_arguments = %#v", stripe["version_arguments"])
+	}
+	if !reflect.DeepEqual(stripe["capabilities"], []any{"stripe"}) {
+		t.Fatalf("stripe capabilities = %#v", stripe["capabilities"])
+	}
+	if stripe["root_unit"] != "stripe" || stripe["install_unit"] != "stripe" {
+		t.Fatalf("stripe root_unit=%v install_unit=%v", stripe["root_unit"], stripe["install_unit"])
+	}
+	wantProbe := map[string]any{
+		"kind":       "file-identity",
+		"executable": "stripe",
+		"expected":   []any{map[string]any{"name": "version", "value": "1.56.0"}},
+	}
+	if !reflect.DeepEqual(stripe["probe"], wantProbe) {
+		t.Fatalf("stripe probe = %#v, want %#v", stripe["probe"], wantProbe)
+	}
+	wantUpstream := []any{
+		map[string]any{
+			"feed": map[string]any{
+				"kind":       "github-releases",
+				"repository": "stripe/stripe-cli",
+				"tag":        "v{version}",
+			},
+		},
+	}
+	if !reflect.DeepEqual(stripe["upstream"], wantUpstream) {
+		t.Fatalf("stripe upstream = %#v, want %#v", stripe["upstream"], wantUpstream)
+	}
+
+	gotArtifacts := make([]map[string]any, 0)
+	for _, id := range provCatStringSlice(t, stripe["artifacts"], "stripe.artifacts") {
+		gotArtifacts = append(gotArtifacts, provCatRawByID(t, raw, "artifacts", id))
+	}
+	wantArtifacts := []map[string]any{
+		{
+			"id":                   "stripe-linux-arm64",
+			"version":              "1.56.0",
+			"kind":                 "archive",
+			"platform":             "linux-arm64",
+			"architecture":         "arm64",
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_arm64.tar.gz",
+			"sha256":               "a79edc6544a4fc22cd67cd1934ef6c6dc1b17f661d40e7284fa4f18dbdfdeb43",
+			"size":                 float64(10_658_642),
+			"archive":              "tar-gz",
+			"archive_root_name":    "stripe-release",
+			"archive_root_mode":    "synthetic",
+			"archive_subroot":      nil,
+			"installed_executable": "stripe",
+		},
+		{
+			"id":                   "stripe-linux-x64",
+			"version":              "1.56.0",
+			"kind":                 "archive",
+			"platform":             "linux-x64",
+			"architecture":         "x64",
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_x86_64.tar.gz",
+			"sha256":               "85c1508970251f7d0e99938e3d76a05fb85c6cf7d81237c2e7eb4f13cf2cc367",
+			"size":                 float64(11_791_666),
+			"archive":              "tar-gz",
+			"archive_root_name":    "stripe-release",
+			"archive_root_mode":    "synthetic",
+			"archive_subroot":      nil,
+			"installed_executable": "stripe",
+		},
+		{
+			"id":                   "stripe-macos-arm64",
+			"version":              "1.56.0",
+			"kind":                 "archive",
+			"platform":             "macos-arm64",
+			"architecture":         "arm64",
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_arm64.tar.gz",
+			"sha256":               "655c4cf90b99c4aa79175c3ee1a9b59f478b7b74cb57052a5b0c829db7c7e9e7",
+			"size":                 float64(11_054_363),
+			"archive":              "tar-gz",
+			"archive_root_name":    "stripe-release",
+			"archive_root_mode":    "synthetic",
+			"archive_subroot":      nil,
+			"installed_executable": "stripe",
+		},
+		{
+			"id":                   "stripe-macos-x64",
+			"version":              "1.56.0",
+			"kind":                 "archive",
+			"platform":             "macos-x64",
+			"architecture":         "x64",
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_x86_64.tar.gz",
+			"sha256":               "f89fb33079f55775c4b36540cf487a6adc5726c463b3c84f7dfda88af61a99b7",
+			"size":                 float64(12_198_513),
+			"archive":              "tar-gz",
+			"archive_root_name":    "stripe-release",
+			"archive_root_mode":    "synthetic",
+			"archive_subroot":      nil,
+			"installed_executable": "stripe",
+		},
+		{
+			"id":                   "stripe-windows-x64",
+			"version":              "1.56.0",
+			"kind":                 "archive",
+			"platform":             "windows-x64",
+			"architecture":         "x64",
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_windows_x86_64.zip",
+			"sha256":               "b38efb3d90eb4f2856092ee31e713e0496cc49425f0fc14f9a93c888e40d80bb",
+			"size":                 float64(11_962_992),
+			"archive":              "zip",
+			"archive_root_name":    "stripe-release",
+			"archive_root_mode":    "synthetic",
+			"archive_subroot":      nil,
+			"installed_executable": "stripe.exe",
+		},
+	}
+	if !reflect.DeepEqual(gotArtifacts, wantArtifacts) {
+		t.Fatalf("stripe artifacts =\n%#v\nwant\n%#v", gotArtifacts, wantArtifacts)
+	}
+	if deps := provCatDependentPackages(t, raw, "stripe"); len(deps) != 0 {
+		t.Fatalf("unexpected packages depending on stripe: %v", deps)
+	}
+	registry := infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "registry.toml"))
+	if provCatStripeQuoted.MatchString(registry) {
+		t.Fatalf("registry.toml should not mention \"stripe\"")
 	}
 }
 

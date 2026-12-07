@@ -375,6 +375,11 @@ Kubernetes deployment capabilities. Current upstream artifact gaps restrict:
   table. Each uses its verified official archive and file-identity receipt,
   publishes its managed root on `PATH`, and shares the download cache.
   Non-`linux-x64` archives are pinned by their published digests alone.
+- Stripe CLI (`stripe`) to Linux x64, Linux ARM64, macOS x64, macOS ARM64, and
+  Windows x64, available explicitly with `--capability stripe` or a part's
+  `tools` table. Each uses its verified official archive and file-identity
+  receipt, publishes its managed root on `PATH`, and shares the download cache.
+  Non-`linux-x64` archives are pinned by their published digests alone.
 
 Some capabilities, such as rsync and sqlite3, are the Linux distribution's own
 packages and exist on Linux alone: apt installs a missing one with host

@@ -1330,7 +1330,10 @@ reserved = [
 # *.dart. Only Flutter applications build for Android and the Web, so their skills sit there.
 [links.universal]
 rules = ["bash", "powershell", "python", "python-uv"]
-skills = ["draft-goal", "grill-me", "grilling", "playwright-cli", "sync-upstream-skills"]
+skills = [
+  "draft-goal", "grill-me", "grilling", "playwright-cli", "stripe-best-practices", "stripe-docs",
+  "sync-upstream-skills",
+]
 
 [links.service]
 skills = ["fastapi-router-py", "pydantic-models-py"]

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Sync Upstream Skills
 
-Synchronize external agent skills from upstream sources (such as `flutter/agent-plugins`, `microsoft/skills`, or `microsoft/playwright-cli`) into `keroack/infra`.
+Synchronize external agent skills from upstream sources (such as `flutter/agent-plugins`, `microsoft/skills`, `microsoft/playwright-cli`, or `stripe/ai`) into `keroack/infra`.
 This skill is strictly user-invoked (`disable-model-invocation: true`). Never execute it autonomously.
 
 ## Workflow
@@ -16,6 +16,7 @@ This skill is strictly user-invoked (`disable-model-invocation: true`). Never ex
   - `flutter`: `https://github.com/flutter/agent-plugins.git` (default)
   - `microsoft`: `https://github.com/microsoft/skills.git`
   - `playwright`: `https://github.com/microsoft/playwright-cli.git` (also aliased as `playwright-cli`)
+  - `stripe`: `https://github.com/stripe/ai.git`
 - Arbitrary Git repository URLs, GitHub tree URLs (such as `https://github.com/microsoft/playwright-cli/tree/main/skills/playwright-cli`), or local directory paths are supported.
 - When a GitHub tree URL is provided, the script automatically parses the repository clone URL, branch ref, and targets the specific skill path.
 - Verify working tree status before changes. Preserve unrelated unstaged edits.
@@ -27,7 +28,7 @@ uv run --locked python .agents/skills/sync-upstream-skills/scripts/sync_skills.p
 ```
 
 Options:
-- `--source <preset_url_or_path>`: Source preset (`flutter`, `microsoft`, `playwright`, `playwright-cli`), git URL, GitHub tree URL, or directory path (default: `flutter`).
+- `--source <preset_url_or_path>`: Source preset (`flutter`, `microsoft`, `playwright`, `playwright-cli`, `stripe`), git URL, GitHub tree URL, or directory path (default: `flutter`).
 - `--ref <git_ref>`: Target git branch, tag, or commit SHA (default: `main`).
 - `--skill <name>`: Sync one specific skill by name (repeatable).
 - `--all`: Sync all discovered upstream skills, including new skills not yet in the repository.

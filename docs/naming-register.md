@@ -91,6 +91,7 @@ names, job ids and required-check names keep their established spellings.
 | sccache        | sccache binary; Rust's compiler cache                          |
 | sqlite3        | distribution sqlite3, installed through the package manager    |
 | strace         | distribution strace for Linux syscall tracing                  |
+| stripe         | Stripe CLI binary                                              |
 | uv             | uv binary                                                      |
 | yq             | yq binary                                                      |
 
@@ -140,6 +141,7 @@ equal its package:
 | rust           | `rust`                                            |
 | sccache        | `sccache`                                         |
 | sqlite3        | `sqlite3` on Linux                                |
+| stripe         | `stripe` on Linux, macOS, and Windows x64         |
 | tofu           | `opentofu` on Linux x64                           |
 | uv             | `uv`                                              |
 | visual-studio  | `flutter-native`; positional operation on Windows |
@@ -186,6 +188,7 @@ but the suppliers of the capabilities the machine configuration's `provision.hos
 | ripgrep        | ripgrep root                 |
 | rustup         | RUSTUP_HOME, owned by `rust` |
 | sccache        | sccache root                 |
+| stripe         | Stripe CLI root              |
 | uv             | uv root                      |
 | yq             | yq root                      |
 
@@ -232,7 +235,8 @@ Artifact IDs are `{package-or-component}-{platform}`. Current IDs:
 `rustup-linux-arm64`, `rustup-linux-x64`, `rustup-macos-arm64`, `rustup-macos-x64`,
 `rustup-windows-arm64`, `rustup-windows-x64`, `sccache-linux-arm64`, `sccache-linux-x64`,
 `sccache-macos-arm64`, `sccache-macos-x64`, `sccache-windows-arm64`, `sccache-windows-x64`,
-`uv-linux-arm64`, `uv-linux-x64`,
+`stripe-linux-arm64`, `stripe-linux-x64`, `stripe-macos-arm64`, `stripe-macos-x64`,
+`stripe-windows-x64`, `uv-linux-arm64`, `uv-linux-x64`,
 `uv-macos-arm64`, `uv-macos-x64`, `uv-windows-arm64`, `uv-windows-x64`, `yq-linux-arm64`,
 `yq-linux-x64`, `yq-macos-arm64`, `yq-macos-x64`, `yq-windows-arm64`, `yq-windows-x64`.
 

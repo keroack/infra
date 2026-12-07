@@ -69,6 +69,8 @@ var (
 		"grill-me",
 		"grilling",
 		"playwright-cli",
+		"stripe-best-practices",
+		"stripe-docs",
 		"sync-upstream-skills",
 	}
 	scafPythonServiceSkillNames = []string{"fastapi-router-py", "pydantic-models-py"}

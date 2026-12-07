@@ -1,0 +1,8 @@
+interface:
+  display_name: "Stripe Docs"
+  short_description: "Use when the user or agent needs to read, search, or look up Stripe documenta..."
+  default_prompt: >-
+    Use $stripe-docs to perform stripe-docs tasks.
+
+policy:
+  allow_implicit_invocation: true

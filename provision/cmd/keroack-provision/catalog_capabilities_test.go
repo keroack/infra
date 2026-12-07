@@ -198,6 +198,7 @@ func TestHeavyConsumerToolResolvesToExactManagedPackage(t *testing.T) {
 		{"b2", "b2"},
 		{"cntb", "cntb"},
 		{"helm", "helm"},
+		{"stripe", "stripe"},
 		{"tofu", "opentofu"},
 		{"docker-compose", "docker-compose"},
 	}
@@ -245,6 +246,8 @@ func TestHeavyOptInToolsRefuseVersionOtherThanPin(t *testing.T) {
 		{"b2", "5.0.4", "latest"},
 		{"cntb", "1.7", "1.6"},
 		{"cntb", "1.7", "latest"},
+		{"stripe", "1.56.0", "1.55.0"},
+		{"stripe", "1.56.0", "latest"},
 	}
 	repoRoot := infratest.RepoRoot(t)
 	for _, tc := range cases {
@@ -329,6 +332,7 @@ func TestHeavyConsumerToolRefusesUnsupportedPlatformsBeforeRuntimeSideEffects(t 
 	}{
 		{"b2", "b2", []string{"macos-x64", "macos-arm64", "windows-arm64"}},
 		{"cntb", "cntb", []string{"windows-arm64"}},
+		{"stripe", "stripe", []string{"windows-arm64"}},
 		{"helm", "helm", append([]string{"linux-arm64"}, provCatBeyondLinux...)},
 		{"tofu", "opentofu", append([]string{"linux-arm64"}, provCatBeyondLinux...)},
 		{"docker-compose", "docker-compose", slices.Clone(provCatBeyondLinux)},
@@ -497,6 +501,67 @@ func TestHeavyCntbCachedArchiveInstallsWithFileIdentityAndPublishesPath(t *testi
 	refused := infratest.TryEngine(t, env, repoRoot, "--infra", synthetic, "verify", "--capability", "cntb")
 	if refused.ExitCode == 0 {
 		t.Fatalf("expected verify to fail when cntb is non-executable")
+	}
+}
+
+func TestHeavyStripeCachedArchiveInstallsWithFileIdentityAndPublishesPath(t *testing.T) {
+	provCatRequireLinuxX64(t)
+	raw := infratest.LoadCatalogRaw(t)
+	stripeArt := provCatRawArtifact(t, raw, "stripe-linux-x64")
+	env := provCatEnv(t)
+	payload := []byte("synthetic stripe executable; must never be invoked\n")
+	archiveBytes := infratest.BuildTarGzBytes(t,
+		infratest.ArchiveEntry{Name: "stripe", Body: payload, Mode: 0o755},
+	)
+	digest := infratest.BytesSHA256(archiveBytes)
+	stripeArt["sha256"] = digest
+	stripeArt["url"] = "https://stripe.invalid/stripe_1.56.0_linux_x86_64.tar.gz"
+	synthetic := provCatWriteSyntheticCatalog(t, filepath.Join(t.TempDir(), "synthetic infra"), raw)
+	cachePath := filepath.Join(env["KEROACK_DOWNLOAD_CACHE"], "stripe-linux-x64-"+digest)
+	infratest.WriteFile(t, cachePath, archiveBytes, 0o644)
+	repoRoot := infratest.RepoRoot(t)
+
+	infratest.RunEngine(t, env, repoRoot, "--infra", synthetic, "install", "--capability", "stripe", "--elevation", "never")
+
+	pin := provCatRawPackage(t, raw, "stripe")["pin"].(string)
+	root := filepath.Join(env["XDG_DATA_HOME"], "keroack", "packages", "stripe", pin)
+	executable := filepath.Join(root, "stripe")
+	gotPayload, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatalf("read %s: %v", executable, err)
+	}
+	if !bytes.Equal(gotPayload, payload) {
+		t.Fatalf("stripe payload mismatch")
+	}
+	info, err := os.Stat(executable)
+	if err != nil {
+		t.Fatalf("stat %s: %v", executable, err)
+	}
+	if info.Mode().Perm()&0o111 != 0o111 {
+		t.Fatalf("stripe mode = %o, want executable bits 0111", info.Mode().Perm())
+	}
+	receipt := infratest.ReadText(t, filepath.Join(root, ".keroack-receipts", "stripe"))
+	if !strings.Contains(receipt, fmt.Sprintf("version:%s\n", pin)) {
+		t.Fatalf("receipt missing version:%s: %q", pin, receipt)
+	}
+	if !strings.Contains(receipt, fmt.Sprintf("artifact:stripe-linux-x64:%s\n", digest)) {
+		t.Fatalf("receipt missing artifact digest: %q", receipt)
+	}
+	if got := provCatSplitLines(infratest.ReadText(t, env["GITHUB_PATH"])); !slices.Equal(got, []string{root}) {
+		t.Fatalf("GITHUB_PATH = %v, want [%s]", got, root)
+	}
+	infratest.RunEngine(t, env, repoRoot, "--infra", synthetic, "verify", "--capability", "stripe")
+	activated := provCatDecodeJSON(t, infratest.RunEngine(t, env, repoRoot, "--infra", synthetic, "env", "--format", "json").Stdout)
+	if !reflect.DeepEqual(activated["paths"], []any{root}) {
+		t.Fatalf("env paths = %#v, want [%s]", activated["paths"], root)
+	}
+
+	if err := os.Chmod(executable, 0o644); err != nil {
+		t.Fatalf("chmod 0644: %v", err)
+	}
+	refused := infratest.TryEngine(t, env, repoRoot, "--infra", synthetic, "verify", "--capability", "stripe")
+	if refused.ExitCode == 0 {
+		t.Fatalf("expected verify to fail when stripe is non-executable")
 	}
 }
 

@@ -1,0 +1,8 @@
+interface:
+  display_name: "Stripe Best Practices"
+  short_description: "Guides Stripe integration decisions across development and test environment p..."
+  default_prompt: >-
+    Use $stripe-best-practices to perform stripe-best-practices tasks.
+
+policy:
+  allow_implicit_invocation: true
