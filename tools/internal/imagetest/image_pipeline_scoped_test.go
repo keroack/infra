@@ -465,6 +465,7 @@ func TestHeavyScopedHostedArchiveBindsTheWorkflowBeforeExport(t *testing.T) {
 	step := fmt.Sprintf("      - name: Prepare sibling image source\n        uses: %s\n", actionName)
 	anchor := "      - name: Build the declared images\n"
 	workflow := strings.ReplaceAll(infratest.ReadText(t, templatePath), "__INFRA_COMMIT__", infraPin)
+	workflow = strings.ReplaceAll(workflow, "__ARC_RUNNER__", "ubuntu-24.04-2c-3g")
 	infratest.WriteText(t, workflowPath, strings.Replace(workflow, anchor, step+anchor, 1))
 
 	bakePath := filepath.Join(checkout, "docker-bake.json")

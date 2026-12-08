@@ -1,10 +1,10 @@
 name: Build images
 
-# Infra owns this stub (its docs/consumer-contract.md). On the runner set the repository variable
-# KEROACK_IMAGE_RUNNERS names, Infra's images action, at the commit the gitlink records, builds
-# the declared image into an OCI archive; the run keeps it and its receipt for a day, and the
-# estate's publisher takes them from there. An admitted build may receive the cache-only robot.
-# The estate publisher holds the image-publisher credential. Local CI skips it.
+# Infra owns this stub (its docs/consumer-contract.md). When repository variable KEROACK_ARC_ENABLED
+# is 'true', Infra's images action, at the commit the gitlink records, builds the declared image on
+# the hardware-labeled ARC runner into an OCI archive; the run keeps it and its receipt for a day,
+# and the estate's publisher takes them from there. An admitted build may receive the cache-only
+# robot. The estate publisher holds the image-publisher credential. Local CI skips it.
 on:
   workflow_run:  # zizmor: ignore[dangerous-triggers] checks out github.sha; guards main, repo, conclusion, head_sha
     workflows: ["Quality"]
@@ -31,18 +31,13 @@ jobs:
     name: Build images
     if: >-
       vars.ACT != 'true'
-      && ((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
-          && vars.KEROACK_IMAGE_RELEASE_RUNNER != '')
-          || ((github.ref != 'refs/heads/main' || github.sha != vars.KEROACK_IMAGE_RELEASE_SHA)
-              && vars.KEROACK_IMAGE_RUNNERS != ''))
+      && vars.KEROACK_ARC_ENABLED == 'true'
       && (github.event_name != 'workflow_run'
           || (github.event.workflow_run.conclusion == 'success'
               && github.event.workflow_run.head_branch == 'main'
               && github.event.workflow_run.head_repository.full_name == github.repository
               && github.event.workflow_run.head_sha == github.sha))
-    runs-on: >-
-      ${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
-          && vars.KEROACK_IMAGE_RELEASE_RUNNER) || vars.KEROACK_IMAGE_RUNNERS }}
+    runs-on: __ARC_RUNNER__
     timeout-minutes: >-
       ${{ fromJSON((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
           && vars.KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES) || vars.KEROACK_IMAGE_TIMEOUT_MINUTES || '45') }}

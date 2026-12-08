@@ -370,6 +370,42 @@ func TestHeavyBakeRejectsInvalidCIDescriptor(t *testing.T) {
 			name:    "unknown-top-level-field",
 			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "extra": 1, "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
 		},
+		{
+			name:    "runner-empty",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": "", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-null",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": nil, "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-non-string",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": 42, "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-regional",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": "keroack-yqb1-ci-small", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-small",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": "ubuntu-24.04-small", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-arch",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": "ubuntu-24.04-2c-3g-amd64", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-leading-zero",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": "ubuntu-24.04-02c-3g", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-trailing-newline",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": "ubuntu-24.04-2c-3g\n", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
+		{
+			name:    "runner-unescaped-dot",
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "runner": "ubuntu-24x04-2c-3g", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}}}},
+		},
 	}
 
 	for _, tc := range cases {
@@ -390,6 +426,30 @@ func TestHeavyBakeRejectsInvalidCIDescriptor(t *testing.T) {
 				t.Fatalf("expected no buildx/docker calls, got %+v", calls)
 			}
 		})
+	}
+}
+
+func TestHeavyBakeAcceptsValidHardwareRunnerInCIDescriptor(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo := filepath.Join(tmpDir, "repo")
+	bakeActSampleCIRepo(t, repo, true)
+	descPath := filepath.Join(repo, ".keroack", "ci.json")
+	desc := infratest.ReadJSONMap(t, descPath)
+	desc["runner"] = "ubuntu-24.04-4c-8g"
+	infratest.WriteText(t, descPath, bakeActMarshalJSON(t, desc))
+
+	res, calls, outputs := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME": "workflow_dispatch",
+		"TARGETS":           "lint",
+	}, false)
+	if res.ExitCode != 0 {
+		t.Fatalf("expected valid runner in ci.json to succeed, exit=%d stderr=%s", res.ExitCode, res.Stderr)
+	}
+	if !maps.Equal(outputs, map[string]string{"selected": "lint", "skipped": "false"}) {
+		t.Fatalf("outputs = %v, want selected=lint skipped=false", outputs)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("len(calls) = %d, want 1", len(calls))
 	}
 }
 

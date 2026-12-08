@@ -283,6 +283,7 @@ func setupConRender(t testing.TB, reg *setupConRegistry, relative, root string) 
 		return infratest.RunEngine(t, nil, "", "project", "pre-commit", "--root", root).Stdout
 	default:
 		text := infratest.ReadText(t, filepath.Join(infratest.RepoRoot(t), filepath.FromSlash(reg.template(t, relative))))
+		text = strings.ReplaceAll(text, "__ARC_RUNNER__", "ubuntu-24.04-2c-3g")
 		if !strings.Contains(text, "__INFRA_COMMIT__") {
 			return text
 		}

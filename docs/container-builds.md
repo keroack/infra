@@ -27,7 +27,10 @@ image, preventing deterministic output. Build backends resolve within
 uv's build isolation; pin them with `[tool.uv] build-constraint-dependencies`. The
 ignore file beside it is the project's.
 
-The descriptor selects exactly one `bake_file`. Its image keys select concrete
+The descriptor selects exactly one `bake_file`, and may set a top-level `"runner"` hardware label
+matching `^ubuntu-24\.04-[1-9][0-9]*c-[1-9][0-9]*g$` (default `ubuntu-24.04-2c-3g`), which
+`setup.sh refresh` renders into `.github/workflows/build-image.yaml`'s literal `runs-on:` without
+affecting `recipe_sha256` or target `platforms`. Its image keys select concrete
 Bake targets; each image declares an untagged `repository` and nonempty
 `build_paths`. An image may name its own `version`, a committed file at or beneath one
 of its string `build_paths`, whose version its tags carry, as each component of a
@@ -396,16 +399,16 @@ consumer APIs. The batch protocol owns `build-v2-RECIPE_SHA256` and
 `cache-v2-SHA256(TARGET:REF)` identities.
 
 The images stub runs after `Quality` completes on `main` (`workflow_run`, guarding conclusion,
-branch, repository, and `head_sha == github.sha`) and on `workflow_dispatch`, on the runner set the
-repository variable `KEROACK_IMAGE_RUNNERS` names, in the runner image pinned by digest, whose Buildx is
-the action's pin. The job defaults to 45 minutes. Set the repository variable
-`KEROACK_IMAGE_TIMEOUT_MINUTES` to a positive integer when the runner needs a different budget.
-To route one release to another registered runner set, set `KEROACK_IMAGE_RELEASE_SHA` to the
-exact commit that will land on `main` and `KEROACK_IMAGE_RELEASE_RUNNER` to the runner set name
-before publishing that commit. `KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES` can give that build its
-own budget. Only the selected commit on `main` uses the alternate runner and concurrency group.
-If the alternate runner name is missing, the selected build is skipped. Other builds keep the
-ordinary runner, budget and concurrency group.
+branch, repository, and `head_sha == github.sha`) and on `workflow_dispatch` when repository
+variable `KEROACK_ARC_ENABLED` is `'true'`, on the literal hardware-labeled ARC runner rendered
+from `.keroack/images.json`'s optional `"runner"` field (`^ubuntu-24\.04-[1-9][0-9]*c-[1-9][0-9]*g$`,
+default `ubuntu-24.04-2c-3g`), in the runner image pinned by digest, whose Buildx is the action's
+pin. The job defaults to 45 minutes. Set the repository variable `KEROACK_IMAGE_TIMEOUT_MINUTES` to
+a positive integer when the runner needs a different budget. To isolate one release commit on `main`
+in its own concurrency group or give it a separate timeout budget, set `KEROACK_IMAGE_RELEASE_SHA`
+to the exact commit that will land on `main` (and optionally `KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES`)
+before publishing that commit; both ordinary and registered release builds run on the same rendered
+literal hardware runner label.
 The job calls the action at the commit the gitlink records: the template names it
 `__INFRA_COMMIT__`, which `project refresh` renders from the gitlink, and its checkout
 initializes no submodule (the action initializes only whole submodules selected by `build_paths`).

@@ -32,6 +32,7 @@ var GeneratedStarters = []string{
 // when callers request the minimal pre-commit/scaffolding surface.
 var IsolatedSourcePaths = []string{
 	".yamllint.yaml",
+	".github/actionlint.yaml",
 	".github/zizmor.yml",
 	"tools/cmd/project/run-sdk.sh",
 	"install.sh",

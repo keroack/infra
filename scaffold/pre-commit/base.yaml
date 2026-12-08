@@ -103,6 +103,7 @@ repos:
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # v1.7.12
     hooks:
       - id: actionlint
+        args: [-config-file, "{infra}/.github/actionlint.yaml"]
         files: ^(scaffold/templates/(base|starter/[^/]+|toolchain/[^/]+)/)?\.github/workflows/.*\.ya?ml$
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit

@@ -75,9 +75,13 @@ func TestRefreshRendersMatchTheirGoldenFiles(t *testing.T) {
 					for _, pattern := range []string{filepath.Join(templates, "*", name), filepath.Join(templates, "*", "*", name)} {
 						candidates, _ := filepath.Glob(pattern)
 						for _, candidate := range candidates {
-							if data, err := os.ReadFile(candidate); err == nil && bytes.Equal(bytes.ReplaceAll(data, []byte("__INFRA_COMMIT__"), []byte(pin)), file.data) {
-								relative, _ := filepath.Rel(templates, candidate)
-								sources = append(sources, strings.TrimSuffix(filepath.ToSlash(relative), "/"+name))
+							if data, err := os.ReadFile(candidate); err == nil {
+								rendered := bytes.ReplaceAll(data, []byte("__INFRA_COMMIT__"), []byte(pin))
+								rendered = bytes.ReplaceAll(rendered, []byte(arcRunnerToken), []byte(defaultARCRunner))
+								if bytes.Equal(rendered, file.data) {
+									relative, _ := filepath.Rel(templates, candidate)
+									sources = append(sources, strings.TrimSuffix(filepath.ToSlash(relative), "/"+name))
+								}
 							}
 						}
 					}

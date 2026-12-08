@@ -2147,10 +2147,7 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 	job := jobs["build"].(map[string]any)
 	wantIf := strings.Fields(
 		"vars.ACT != 'true' " +
-			"&& ((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +
-			"&& vars.KEROACK_IMAGE_RELEASE_RUNNER != '') " +
-			"|| ((github.ref != 'refs/heads/main' || github.sha != vars.KEROACK_IMAGE_RELEASE_SHA) " +
-			"&& vars.KEROACK_IMAGE_RUNNERS != '')) " +
+			"&& vars.KEROACK_ARC_ENABLED == 'true' " +
 			"&& (github.event_name != 'workflow_run' " +
 			"|| (github.event.workflow_run.conclusion == 'success' " +
 			"&& github.event.workflow_run.head_branch == 'main' " +
@@ -2160,12 +2157,8 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 	if gotIf := strings.Fields(fmt.Sprint(job["if"])); !slices.Equal(gotIf, wantIf) {
 		t.Fatalf("job if:\ngot:  %v\nwant: %v", gotIf, wantIf)
 	}
-	wantRunsOn := strings.Fields(
-		"${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +
-			"&& vars.KEROACK_IMAGE_RELEASE_RUNNER) || vars.KEROACK_IMAGE_RUNNERS }}",
-	)
-	if gotRunsOn := strings.Fields(fmt.Sprint(job["runs-on"])); !slices.Equal(gotRunsOn, wantRunsOn) {
-		t.Fatalf("runs-on:\ngot:  %v\nwant: %v", gotRunsOn, wantRunsOn)
+	if gotRunsOn := fmt.Sprint(job["runs-on"]); gotRunsOn != "__ARC_RUNNER__" {
+		t.Fatalf("runs-on = %q, want %q", gotRunsOn, "__ARC_RUNNER__")
 	}
 	wantTimeout := strings.Fields(
 		"${{ fromJSON((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +

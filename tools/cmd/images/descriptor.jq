@@ -15,8 +15,11 @@ def scoped:
 def repository:
   type == "string" and test("^[a-z0-9][a-z0-9._:/-]*$") and
   (test("://|//|\\.\\.|/$|:([^/]+)$") | not);
-if type == "object" and only(["schema", "bake_file", "images"]) and
+def arc_runner:
+  type == "string" and test("\\Aubuntu-24\\.04-[1-9][0-9]*c-[1-9][0-9]*g\\z");
+if type == "object" and only(["schema", "bake_file", "runner", "images"]) and
   .schema == 1 and (.bake_file | path) and
+  (if has("runner") then (.runner | arc_runner) else true end) and
   (.images | type == "object" and length > 0 and
     all(to_entries[];
       (.key | test("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,47}$")) and

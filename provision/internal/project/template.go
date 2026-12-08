@@ -155,6 +155,12 @@ func layerTemplates(selected source, layers []string, marker *Marker, reserved [
 				return nil, fmt.Errorf("template path %s contains an unresolved token", item.target)
 			}
 			var err error
+			if _, isWorkflow := workflowRunnerDescriptors[target]; isWorkflow {
+				file.data, err = renderARCRunner(file.data, defaultARCRunner)
+				if err != nil {
+					return nil, fmt.Errorf("template source %s %w", item.name, err)
+				}
+			}
 			file.data, err = renderTemplate(file.data, tokens, toolchain, platforms, editable)
 			if err != nil {
 				return nil, fmt.Errorf("template source %s %w", item.name, err)

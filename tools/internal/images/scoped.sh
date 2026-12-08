@@ -242,8 +242,10 @@ function scoped_git_tree() {
 }
 
 function scoped_workflow() {
-  local pin="$1" sources="$2" targets_text="${3:-}" line source target anchors=0 actions=0
+  local pin="$1" sources="$2" targets_text="${3:-}" runner="${4:-ubuntu-24.04-2c-3g}" line source target anchors=0 actions=0 runners=0
   local dispatches=0 action_inputs=0 uploads=0 in_upload=false upload_uses="" multi=false
+  [[ "$runner" =~ ^ubuntu-24\.04-[1-9][0-9]*c-[1-9][0-9]*g$ ]] ||
+    scoped_die "Invalid ARC runner: $runner"
   local -a target_list=()
   if [[ -n "$targets_text" ]]; then
     while IFS= read -r target; do
@@ -292,6 +294,9 @@ function scoped_workflow() {
       in_upload=true
       continue
     fi
+    if [[ "$line" == *__ARC_RUNNER__* ]]; then
+      runners=$((runners + 1))
+    fi
     if [[ "$line" == '        uses: keroack/infra/.github/actions/images@__INFRA_COMMIT__' ]]; then
       actions=$((actions + 1))
     fi
@@ -302,13 +307,15 @@ function scoped_workflow() {
         printf '      - name: Prepare sibling image source\n        uses: %s\n' "$source"
       done <<< "$sources"
     fi
-    printf '%s\n' "${line/__INFRA_COMMIT__/$pin}"
+    line="${line//__INFRA_COMMIT__/$pin}"
+    line="${line//__ARC_RUNNER__/$runner}"
+    printf '%s\n' "$line"
     if [[ "$multi" == true && "$line" == '          verify-reproducibility: '* ]]; then
       action_inputs=$((action_inputs + 1))
       printf '          targets: ${{ inputs.targets }}\n'
     fi
   done
-  [[ "$anchors:$actions" == 1:1 ]] || scoped_die "Invalid scoped image workflow template."
+  [[ "$anchors:$actions:$runners" == 1:1:1 ]] || scoped_die "Invalid scoped image workflow template."
   if [[ "$multi" == true ]]; then
     [[ "$dispatches:$action_inputs:$uploads:$in_upload" == 1:1:1:false && -n "$upload_uses" ]] ||
       scoped_die "Invalid scoped image workflow template."
@@ -390,7 +397,7 @@ function scoped_actions() {
 
 # Called from refresh with the selected Infra scripts and the captured stage inventory.
 function scoped_render_index() {
-  local schema="$1" template="$2" pin="$3" descriptor inputs parent child tree commit checkout sources="" targets
+  local schema="$1" template="$2" pin="$3" descriptor inputs parent child tree commit checkout sources="" targets runner
   scoped_git_view index
   [[ "${SCOPED_MODE[$SCOPED_INFRA]:-}" == 160000 && "$pin" == "${SCOPED_OID[$SCOPED_INFRA]}" ]] ||
     scoped_die "The staged Infra gitlink changed while resolving the image workflow."
@@ -405,8 +412,9 @@ function scoped_render_index() {
     done < <(scoped_jq -r '.[][] | [.gitlink,.commit,.path,.tree] | @tsv' <<< "$inputs")
     sources="$(scoped_jq -c '[.[][]]' <<< "$inputs" | scoped_actions)"
   fi
+  runner="$(scoped_jq -r '.runner // "ubuntu-24.04-2c-3g"' <<< "$descriptor")"
   targets="$(scoped_jq -r '.images | keys[]' <<< "$descriptor")"
-  scoped_workflow "$pin" "$sources" "$targets" <<< "${template%$'\n'}"
+  scoped_workflow "$pin" "$sources" "$targets" "$runner" <<< "${template%$'\n'}"
 }
 
 # act has a normal checkout. Materialize only the declared parents; full
@@ -486,10 +494,12 @@ function scoped_action_store() {
       scoped_die "The admitted workflow is not a committed regular file."
       ;;
   esac
-  local targets
-  targets="$(scoped_git cat-file blob "${SCOPED_OID[$descriptor]}" | scoped_jq -r '.images | keys[]')" || return 1
+  local descriptor_blob targets runner
+  descriptor_blob="$(scoped_git cat-file blob "${SCOPED_OID[$descriptor]}")" || return 1
+  targets="$(scoped_jq -r '.images | keys[]' <<< "$descriptor_blob")" || return 1
+  runner="$(scoped_jq -r '.runner // "ubuntu-24.04-2c-3g"' <<< "$descriptor_blob")" || return 1
   expected="$(scoped_git cat-file blob "${SCOPED_OID[$SCOPED_WORKFLOW]}" | scoped_git hash-object --stdin)" || return 1
-  [[ "$expected" == "$(scoped_workflow "$pin" "$sources" "$targets" < "$infra/$SCOPED_TEMPLATE" | scoped_git hash-object --stdin)" ]] ||
+  [[ "$expected" == "$(scoped_workflow "$pin" "$sources" "$targets" "$runner" < "$infra/$SCOPED_TEMPLATE" | scoped_git hash-object --stdin)" ]] ||
     scoped_die "The admitted workflow differs from the exact pinned image workflow."
   printf '%s/_actions\n' "$work"
 }

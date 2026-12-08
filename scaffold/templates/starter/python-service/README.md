@@ -65,8 +65,9 @@ After `.keroack/images.json` is committed, `bash setup.sh refresh` brings
 `.github/workflows/build-image.yaml`, which invokes the shared image pipeline. Named targets
 build independently.
 
-Before enabling builds, set the repository variable `KEROACK_IMAGE_RUNNERS` to the estate's
-runner set for this repository. The canonical flow, including the identical local
+Before enabling builds, set the repository variable `KEROACK_ARC_ENABLED` to `true` (and
+optionally declare `"runner"` in `.keroack/images.json` when the build needs a non-default
+hardware size beyond `ubuntu-24.04-2c-3g`). The canonical flow, including the identical local
 sequence, is documented in `third_party/keroack/infra/docs/container-builds.md`.
 The same descriptor supports local host/container builds and credential-isolated
 act execution.

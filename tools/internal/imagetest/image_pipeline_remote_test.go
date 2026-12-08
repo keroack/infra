@@ -345,6 +345,64 @@ func TestHeavyDualOptInIsExactAndRemoteOnly(t *testing.T) {
 	}
 }
 
+func TestHeavyImageDescriptorRunnerValidation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		runner any
+		valid  bool
+	}{
+		{name: "default-shape", runner: "ubuntu-24.04-2c-3g", valid: true},
+		{name: "large-hardware", runner: "ubuntu-24.04-12c-16g", valid: true},
+		{name: "empty", runner: "", valid: false},
+		{name: "null", runner: nil, valid: false},
+		{name: "non-string", runner: 8, valid: false},
+		{name: "regional-small", runner: "keroack-yqb1-ci-small", valid: false},
+		{name: "regional-product-large", runner: "keroack-yqb1-jaaas-large", valid: false},
+		{name: "small-label", runner: "ubuntu-24.04-small", valid: false},
+		{name: "large-label", runner: "ubuntu-24.04-large", valid: false},
+		{name: "with-arch", runner: "ubuntu-24.04-2c-3g-amd64", valid: false},
+		{name: "leading-zero-cores", runner: "ubuntu-24.04-02c-3g", valid: false},
+		{name: "zero-ram", runner: "ubuntu-24.04-2c-0g", valid: false},
+		{name: "trailing-newline", runner: "ubuntu-24.04-2c-3g\n", valid: false},
+		{name: "unescaped-dot", runner: "ubuntu-24x04-2c-3g", valid: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			repository := imgPipeImageFixture(t, tmp)
+			env := imgPipeDockerFixture(t, tmp)
+			baseline := imgPipePlan(t, repository, env)
+			baselineSHA := imgPipeMapAt(t, imgPipeMapAt(t, baseline, "images"), "api")["recipe_sha256"]
+
+			descPath := filepath.Join(repository, ".keroack", "images.json")
+			desc := infratest.ReadJSONMap(t, descPath)
+			desc["runner"] = tc.runner
+			infratest.WriteJSON(t, descPath, desc)
+			infratest.GitCommitAll(t, repository, "set image descriptor runner")
+
+			res := imgPipeInvoke(t, repository, env, "plan")
+			if !tc.valid {
+				if res.ExitCode == 0 {
+					t.Fatalf("expected invalid runner %#v to fail, got exit 0", tc.runner)
+				}
+				if !strings.Contains(res.Stderr, "Invalid image descriptor") {
+					t.Fatalf("stderr = %q, want Invalid image descriptor", res.Stderr)
+				}
+				return
+			}
+			if res.ExitCode != 0 {
+				t.Fatalf("expected valid runner %#v to succeed, stderr:\n%s", tc.runner, res.Stderr)
+			}
+			gotSHA := imgPipeMapAt(t, imgPipeMapAt(t, imgPipeUnmarshalJSONMap(t, res.Stdout), "images"), "api")["recipe_sha256"]
+			if gotSHA != baselineSHA {
+				t.Fatalf("runner changed recipe_sha256: got %v, want %v", gotSHA, baselineSHA)
+			}
+		})
+	}
+}
+
 func TestHeavyAnImageTagsWithItsOwnVersionFileAmongItsBuildPaths(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()

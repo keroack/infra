@@ -735,6 +735,25 @@ func TestPreCommitMypyCoversProductionCodeAndTests(t *testing.T) {
 	}
 }
 
+func TestPreCommitActionlintUsesPinnedConfigFile(t *testing.T) {
+	t.Parallel()
+	rootCfg := infratest.ReadYAML[map[string]any](t, infratest.RepoPath(t, ".pre-commit-config.yaml"))
+	rootHook := preCommitSingleHook(t, rootCfg, "actionlint")
+	if !reflect.DeepEqual(rootHook["args"], []any{"-config-file", ".github/actionlint.yaml"}) {
+		t.Fatalf("root actionlint args = %#v, want [-config-file .github/actionlint.yaml]", rootHook["args"])
+	}
+	consumerCfg := preCommitParseYAMLMap(t, preCommitRenderToolchainInProcess(t, "python"))
+	consumerHook := preCommitSingleHook(t, consumerCfg, "actionlint")
+	if !reflect.DeepEqual(consumerHook["args"], []any{"-config-file", "third_party/keroack/infra/.github/actionlint.yaml"}) {
+		t.Fatalf("consumer actionlint args = %#v, want [-config-file third_party/keroack/infra/.github/actionlint.yaml]", consumerHook["args"])
+	}
+	actionlintCfg := infratest.ReadYAML[map[string]any](t, infratest.RepoPath(t, ".github", "actionlint.yaml"))
+	paths, ok := actionlintCfg["paths"].(map[string]any)
+	if !ok || paths[".github/workflows/*.yaml"] == nil || paths["scaffold/templates/toolchain/*/.github/workflows/*.yaml"] == nil {
+		t.Fatalf("unexpected .github/actionlint.yaml paths: %#v", actionlintCfg["paths"])
+	}
+}
+
 func TestHeavyPreCommitActionlintLintsEveryWorkflowScaffoldRenders(t *testing.T) {
 	cfg := infratest.ReadYAML[map[string]any](t, infratest.RepoPath(t, ".pre-commit-config.yaml"))
 	hook := preCommitSingleHook(t, cfg, "actionlint")

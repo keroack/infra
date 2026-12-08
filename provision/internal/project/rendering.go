@@ -139,6 +139,16 @@ func resolvedCatalog(root string, selected source, registry *Registry, marker *M
 		if target == imageWorkflow && marker.imageWorkflow != nil {
 			file.data = marker.imageWorkflow
 		}
+		if descriptor, ok := workflowRunnerDescriptors[target]; ok && !initial && !(target == imageWorkflow && marker.imageWorkflow != nil) {
+			runner, err := readDescriptorRunner(root, descriptor)
+			if err != nil {
+				return nil, err
+			}
+			file.data, err = renderARCRunner(file.data, runner)
+			if err != nil {
+				return nil, err
+			}
+		}
 		var suffix []byte
 		if target == ".envrc" {
 			if path, err := PhysicalFile(root, target); err == nil {

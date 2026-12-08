@@ -203,6 +203,7 @@ func TestHeavyRefreshLeavesAServicesRecipeToItsProject(t *testing.T) {
 	}
 	// Each project pins the images action at the Infra commit it was created from.
 	template = bytes.ReplaceAll(template, []byte("__INFRA_COMMIT__"), []byte(refreshGit(t, source, "rev-parse", "HEAD")))
+	template = bytes.ReplaceAll(template, []byte("__ARC_RUNNER__"), []byte("ubuntu-24.04-2c-3g"))
 	if kept, err := os.ReadFile(workflow); err != nil || !bytes.Equal(kept, template) {
 		t.Fatalf("refresh rendered another workflow than its template: %q, %v", kept, err)
 	}
@@ -429,7 +430,7 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 	if status, out, stderr := creationRun(t, source, root, "go-module"); status != 0 {
 		t.Fatalf("create: %d %s %s", status, out, stderr)
 	}
-	const descriptor = `{"schema":1,"bake_file":"docker-bake.json","images":{"core":{"repository":"registry.example.invalid/p/core","build_paths":["services/core/Dockerfile"],"platforms":["linux/amd64","linux/arm64"]},"automation":{"repository":"registry.example.invalid/p/automation","build_paths":["services/automation/Dockerfile"],"platforms":["linux/amd64","linux/arm64"]},"browser":{"repository":"registry.example.invalid/p/browser","build_paths":["services/browser/Dockerfile"]}}}`
+	const descriptor = `{"schema":1,"bake_file":"docker-bake.json","runner":"ubuntu-24.04-4c-8g","images":{"core":{"repository":"registry.example.invalid/p/core","build_paths":["services/core/Dockerfile"],"platforms":["linux/amd64","linux/arm64"]},"automation":{"repository":"registry.example.invalid/p/automation","build_paths":["services/automation/Dockerfile"],"platforms":["linux/amd64","linux/arm64"]},"browser":{"repository":"registry.example.invalid/p/browser","build_paths":["services/browser/Dockerfile"]}}}`
 	refreshWrite(t, root, ".keroack/images.json", descriptor)
 	refreshGit(t, root, "add", ".keroack/images.json")
 	refreshGit(t, root, "commit", "-qm", "declare three images")
@@ -445,6 +446,7 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 	for _, want := range []string{
 		"workflow_dispatch:\n    inputs:\n      targets:",
 		"      verify_reproducibility:\n",
+		"    runs-on: ubuntu-24.04-4c-8g\n",
 		"        with:\n          verify-reproducibility: ${{ inputs.verify_reproducibility == true }}\n          targets: ${{ inputs.targets }}\n",
 		"- name: Upload the automation image archive\n",
 		"if: fromJSON(steps.images.outputs.archives || '{}')['automation'] != null\n",
@@ -465,9 +467,9 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 		t.Fatalf("multi-image upload steps are not sorted deterministically:\n%s", text)
 	}
 	bashRender := exec.Command("bash", "-euo", "pipefail", "-c",
-		`source "$1"; scoped_workflow "$2" "" "$3" < "$4"`, "scoped-workflow",
+		`source "$1"; scoped_workflow "$2" "" "$3" "$4" < "$5"`, "scoped-workflow",
 		filepath.Join(source, "tools/internal/images/scoped.sh"),
-		refreshGit(t, source, "rev-parse", "HEAD"), "automation\nbrowser\ncore",
+		refreshGit(t, source, "rev-parse", "HEAD"), "automation\nbrowser\ncore", "ubuntu-24.04-4c-8g",
 		filepath.Join(source, "scaffold/templates/toolchain/images", workflow))
 	bashRender.Env = append(os.Environ(), "BASH_ENV=")
 	if other, err := bashRender.CombinedOutput(); err != nil || !bytes.Equal(other, rendered) {
@@ -477,6 +479,12 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 	if status, out, stderr := refreshRun(t, source, root); status != 0 {
 		t.Fatalf("multi-image refresh --check failed: %d %s %s", status, out, stderr)
 	}
+	// Malformed runner in multi-image non-scoped descriptor must fail refresh.
+	refreshWrite(t, root, ".keroack/images.json", strings.Replace(descriptor, "ubuntu-24.04-4c-8g", "keroack-yqb1-jaaas-large", 1))
+	if status, out, stderr := refreshApply(t, source, root); status == 0 {
+		t.Fatalf("refresh accepted invalid runner in multi-image descriptor: %s %s", out, stderr)
+	}
+	refreshWrite(t, root, ".keroack/images.json", descriptor)
 
 	// Parity with Bash scoped_workflow when a multi-image descriptor also uses scoped siblings.
 	sibling := t.TempDir()
@@ -488,7 +496,7 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 	refreshGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "--name", "acme/sdk", sibling, parent)
 	refreshGit(t, root, "config", "-f", ".gitmodules", "submodule.acme/sdk.url", "https://github.com/acme/sdk.git")
 	tree := refreshGit(t, sibling, "rev-parse", "HEAD:contracts/product")
-	scopedDesc := fmt.Sprintf(`{"schema":1,"bake_file":"docker-bake.json","images":{"core":{"repository":"registry.example.invalid/p/core","build_paths":["services/core/Dockerfile",{"gitlink":%q,"directories":[{"path":"contracts/product","tree":%q}]}]},"browser":{"repository":"registry.example.invalid/p/browser","build_paths":["services/browser/Dockerfile"]}}}`, parent, tree)
+	scopedDesc := fmt.Sprintf(`{"schema":1,"bake_file":"docker-bake.json","runner":"ubuntu-24.04-12c-16g","images":{"core":{"repository":"registry.example.invalid/p/core","build_paths":["services/core/Dockerfile",{"gitlink":%q,"directories":[{"path":"contracts/product","tree":%q}]}]},"browser":{"repository":"registry.example.invalid/p/browser","build_paths":["services/browser/Dockerfile"]}}}`, parent, tree)
 	refreshWrite(t, root, ".keroack/images.json", scopedDesc)
 	refreshGit(t, root, "add", ".gitmodules", ".keroack/images.json")
 	if status, out, stderr := refreshApply(t, source, root); status != 0 {
@@ -503,6 +511,7 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 	for _, want := range []string{
 		"uses: acme/sdk/.github/actions/source@" + pin + "\n",
 		"      verify_reproducibility:\n",
+		"    runs-on: ubuntu-24.04-12c-16g\n",
 		"        with:\n          verify-reproducibility: ${{ inputs.verify_reproducibility == true }}\n          targets: ${{ inputs.targets }}\n",
 		"- name: Upload the browser image archive\n",
 		"- name: Upload the core image archive\n",
@@ -511,6 +520,12 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 		if !strings.Contains(scopedText, want) {
 			t.Fatalf("scoped multi-image workflow missing %q:\n%s", want, scopedText)
 		}
+	}
+	// Malformed runner in scoped descriptor must fail refresh via descriptor.jq.
+	refreshWrite(t, root, ".keroack/images.json", strings.Replace(scopedDesc, "ubuntu-24.04-12c-16g", "ubuntu-24.04-large", 1))
+	refreshGit(t, root, "add", ".keroack/images.json")
+	if status, out, stderr := refreshApply(t, source, root); status == 0 {
+		t.Fatalf("refresh accepted invalid runner in scoped descriptor: %s %s", out, stderr)
 	}
 }
 

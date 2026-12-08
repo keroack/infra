@@ -450,8 +450,11 @@ func gitActPrepareApplicationConsumer(t testing.TB, checkout, starter, platforms
 	infratest.Git(t, checkout, "config", "-f", ".gitmodules", "submodule.keroack/infra.url", "https://github.com/keroack/infra.git")
 
 	rendered := strings.ReplaceAll(
-		infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "toolchain", "bake", ".github", "workflows", "quality.yaml")),
-		"__INFRA_COMMIT__", pin,
+		strings.ReplaceAll(
+			infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "toolchain", "bake", ".github", "workflows", "quality.yaml")),
+			"__INFRA_COMMIT__", pin,
+		),
+		"__ARC_RUNNER__", "ubuntu-24.04-2c-3g",
 	)
 	infratest.WriteText(t, filepath.Join(checkout, ".github", "workflows", "quality.yaml"), rendered)
 	infratest.WriteText(t, filepath.Join(checkout, ".keroack", "project.toml"), "[project]\nschema = 1\nname = \"example-app\"\n")

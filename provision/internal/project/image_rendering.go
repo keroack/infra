@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -13,11 +14,64 @@ import (
 )
 
 const (
-	qualityWorkflow = ".github/workflows/quality.yaml"
-	imageWorkflow   = ".github/workflows/build-image.yaml"
+	qualityWorkflow  = ".github/workflows/quality.yaml"
+	imageWorkflow    = ".github/workflows/build-image.yaml"
+	arcRunnerToken   = "__ARC_RUNNER__"
+	defaultARCRunner = "ubuntu-24.04-2c-3g"
 )
 
-var imageTargetPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,47}$`)
+var (
+	imageTargetPattern        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,47}$`)
+	arcRunnerPattern          = regexp.MustCompile(`^ubuntu-24\.04-[1-9][0-9]*c-[1-9][0-9]*g$`)
+	workflowRunnerDescriptors = map[string]string{
+		qualityWorkflow: ciDescriptor,
+		imageWorkflow:   imageDescriptor,
+	}
+)
+
+func parseARCRunner(descriptorPath string, data []byte) (string, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return "", fmt.Errorf("%s: %w", descriptorPath, err)
+	}
+	if raw == nil {
+		return "", fmt.Errorf("%s: expected JSON object", descriptorPath)
+	}
+	value, ok := raw["runner"]
+	if !ok {
+		return defaultARCRunner, nil
+	}
+	var runner string
+	if err := json.Unmarshal(value, &runner); err != nil || !arcRunnerPattern.MatchString(runner) {
+		return "", fmt.Errorf("%s: invalid runner %s: must match %s", descriptorPath, bytes.TrimSpace(value), arcRunnerPattern.String())
+	}
+	return runner, nil
+}
+
+func readDescriptorRunner(root, descriptorPath string) (string, error) {
+	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(descriptorPath))); os.IsNotExist(err) {
+		return defaultARCRunner, nil
+	}
+	path, err := PhysicalFile(root, descriptorPath)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return parseARCRunner(descriptorPath, data)
+}
+
+func renderARCRunner(data []byte, runner string) ([]byte, error) {
+	if !arcRunnerPattern.MatchString(runner) {
+		return nil, fmt.Errorf("invalid ARC runner %q: must match %s", runner, arcRunnerPattern.String())
+	}
+	if bytes.Count(data, []byte(arcRunnerToken)) != 1 {
+		return nil, fmt.Errorf("workflow template must contain exactly one %s token", arcRunnerToken)
+	}
+	return bytes.ReplaceAll(data, []byte(arcRunnerToken), []byte(runner)), nil
+}
 
 func imageStageEntry(inventory []byte, name string) (mode, oid string) {
 	for record := range bytes.SplitSeq(inventory, []byte{0}) {
@@ -38,22 +92,22 @@ type stageImageDescriptor struct {
 	}
 }
 
-func readStagedImageDescriptor(root string, git []string) (inventory []byte, descriptor stageImageDescriptor, ok bool, err error) {
+func readStagedImageDescriptor(root string, git []string) (inventory, blob []byte, descriptor stageImageDescriptor, ok bool, err error) {
 	inventory, err = readGit(root, git, "ls-files", "--stage", "-z")
 	if err != nil {
-		return nil, descriptor, false, err
+		return nil, nil, descriptor, false, err
 	}
 	mode, oid := imageStageEntry(inventory, imageDescriptor)
 	if mode != "100644" && mode != "100755" {
-		return inventory, descriptor, false, nil
+		return inventory, nil, descriptor, false, nil
 	}
-	blob, err := readGit(root, git, "cat-file", "blob", oid)
+	blob, err = readGit(root, git, "cat-file", "blob", oid)
 	if err != nil {
-		return nil, descriptor, false, err
+		return nil, nil, descriptor, false, err
 	}
 	// Legacy rendering accepts descriptor presence without validating its contents.
 	_ = json.Unmarshal(blob, &descriptor)
-	return inventory, descriptor, true, nil
+	return inventory, blob, descriptor, true, nil
 }
 
 func multiImageTargets(descriptor stageImageDescriptor) []string {
@@ -73,7 +127,7 @@ func multiImageTargets(descriptor stageImageDescriptor) []string {
 // Multi-image repositories without scoped siblings render per-target archive uploads
 // natively without requiring jq or stage-zero workflow staging.
 func scopedImageWorkflow(root string, git []string, selected source) (data []byte, drift bool, err error) {
-	inventory, descriptor, ok, err := readStagedImageDescriptor(root, git)
+	inventory, blob, descriptor, ok, err := readStagedImageDescriptor(root, git)
 	if err != nil || !ok {
 		return nil, false, err
 	}
@@ -85,19 +139,32 @@ func scopedImageWorkflow(root string, git []string, selected source) (data []byt
 		}
 	}
 	if targets := multiImageTargets(descriptor); len(targets) > 0 {
-		workflow, err := renderMultiImageWorkflow(selected, targets)
+		var runner string
+		if _, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(imageDescriptor))); os.IsNotExist(statErr) {
+			runner, err = parseARCRunner(imageDescriptor, blob)
+		} else {
+			runner, err = readDescriptorRunner(root, imageDescriptor)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		workflow, err := renderMultiImageWorkflow(selected, targets, runner)
 		return workflow, false, err
 	}
 	return nil, false, nil
 }
 
-func renderMultiImageWorkflow(selected source, targets []string) ([]byte, error) {
+func renderMultiImageWorkflow(selected source, targets []string, runner string) ([]byte, error) {
 	template, err := selected.read("scaffold/templates/toolchain/images/" + imageWorkflow)
 	if err != nil {
 		return nil, fmt.Errorf("pinned Infra image workflow template: %w", err)
 	}
+	renderedTemplate, err := renderARCRunner(template.data, runner)
+	if err != nil {
+		return nil, err
+	}
 	pin := selected.revision()
-	lines := strings.Split(strings.TrimSuffix(string(template.data), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(string(renderedTemplate), "\n"), "\n")
 	var out strings.Builder
 	dispatches, actions, uploads := 0, 0, 0
 	inUpload, uploadUses := false, ""

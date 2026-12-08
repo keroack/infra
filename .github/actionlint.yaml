@@ -1,0 +1,10 @@
+# Native actionlint configuration read through the pinned Infra.
+paths:
+  .github/workflows/*.yaml:
+    ignore:
+      # Regionless hardware-labeled ARC runners rendered from .keroack/{ci,images}.json.
+      - '^label "ubuntu-24\.04-[1-9][0-9]*c-[1-9][0-9]*g" is unknown\.'
+  scaffold/templates/toolchain/*/.github/workflows/*.yaml:
+    ignore:
+      # Template placeholder rendered to a hardware-labeled ARC runner by project refresh.
+      - '^label "__ARC_RUNNER__" is unknown\.'
