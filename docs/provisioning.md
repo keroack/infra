@@ -430,7 +430,10 @@ are refused. Case aliases and ambiguous unit owners are rejected.
 
 An occupied default version address must have the same package, unit, platform
 and managed payload identity. A changed artifact or component policy at the same
-version is a preserved conflict; use a disjoint exact override for that catalog.
+version is a preserved conflict. Use disjoint exact overrides for that catalog.
+A rustup update at the same Rust version needs both `--root cargo=…` and
+`--root rustup=…`. Android tool updates at the same NDK version need
+`--root android=…`.
 Same-identity repair retains staged verification and rollback. Selected roots
 must not overlap, including Windows case aliases.
 

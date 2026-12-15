@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "buildx": "0.38.1",
-  "nerdctl": "2.4.1",
-  "buildkit": "moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c",
-  "skopeo": "quay.io/containers/skopeo:v1.24.1-immutable@sha256:624827441117604d93ee87fa47fe003d1649f20c12eeaa5672fd19a86df5ead3",
+  "buildx": "0.39.1",
+  "nerdctl": "2.4.4",
+  "buildkit": "moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c",
+  "skopeo": "quay.io/containers/skopeo:v1.25.1-immutable@sha256:0df8ebc073f05514f9fb4d8a991886549d2d449f5c98597163bd0a013d5baf0d",
   "jq": "ghcr.io/jqlang/jq:1.8.2@sha256:b9c68867e5766576263a222e91db3de422d802069c7af70440e667a95344e486",
   "platform": "linux/amd64",
   "layer_cache_decoder": {

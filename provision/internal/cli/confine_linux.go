@@ -277,7 +277,7 @@ func withholdWrites(writable []string) error {
 		return fmt.Errorf("Landlock is unavailable here: %w", errno)
 	}
 	handled := handledRights(int(abi))
-	attributes := unix.LandlockRulesetAttr{Access_fs: handled}
+	attributes := unix.LandlockRulesetAttr{Handled_access_fs: handled}
 	ruleset, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attributes)),
 		unsafe.Sizeof(attributes), 0)
 	if errno != 0 {

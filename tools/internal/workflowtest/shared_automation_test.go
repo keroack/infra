@@ -49,7 +49,7 @@ var sharedAutoPriorOutput = []byte("prior=é=kept")
 
 // sharedAutoRunnerImageBuildx maps each runner image tag to the Buildx version it ships.
 var sharedAutoRunnerImageBuildx = map[string]string{
-	"2.338.2": "0.38.1",
+	"2.339.0": "0.39.1",
 }
 
 // sharedAutoCleanEnv builds a FullEnv map matching no_ambient_cache_bindings
@@ -2168,7 +2168,7 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 		t.Fatalf("timeout-minutes:\ngot:  %v\nwant: %v", gotTimeout, wantTimeout)
 	}
 	container := job["container"].(map[string]any)
-	runnerRe := regexp.MustCompile(`^ghcr\.io/actions/actions-runner:2\.338\.2@sha256:[0-9a-f]{64}$`)
+	runnerRe := regexp.MustCompile(`^ghcr\.io/actions/actions-runner:2\.339\.0@sha256:[0-9a-f]{64}$`)
 	if !runnerRe.MatchString(fmt.Sprint(container["image"])) {
 		t.Fatalf("container image %q does not match pinned pattern", container["image"])
 	}

@@ -19,10 +19,9 @@ Riverpod providers hold state and `go_router` owns routes; `flutter gen-l10n` re
 localizations, which no cache keeps. The analyzer fails a `default:` in a switch over an enum
 (`no_default_cases`); it does not see a `_` pattern, so name each variant.
 
-When the project selects the Web, run the guarded Chrome command on Ubuntu. At Flutter 3.47,
-the prescribed `--platform chrome` backend is deprecated and its Windows CanvasKit path can
-hang. The ordinary `-d/--device-id chrome` selector does not select that backend for widget
-tests and can leave them on the VM, producing a false green. Flutter
+When the project selects the Web, run the guarded Chrome command on Ubuntu. Flutter 3.50
+deprecates the `--platform chrome` backend. The ordinary `-d/--device-id chrome` selector
+can leave widget tests on the VM, producing a false green. Flutter
 [issue #162798](https://github.com/flutter/flutter/issues/162798) documents the Windows
 Chrome-test hang. Recheck only for an intentional Flutter upgrade or changed official
 guidance.

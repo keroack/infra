@@ -415,10 +415,9 @@ own-job = "bash provision/packages.sh act config --root . --write > /dev/null &&
 own-lane = "bash provision/packages.sh act config --root . --write > /dev/null && git act --json workflow_dispatch -W .github/workflows/quality.yaml --job {job} --matrix id:{lane} --env KEROACK_LANE={lane}"
 native-lane = "{pinned}bash {infra}/provision/packages.sh project run --root . --lane {lane}"
 
-# A project that tracks .keroack/ci.json declares BuildKit Bake checks, whatever its parts are:
-# it develops with Docker (for local `docker buildx bake` checks).
+# Local Quality runs the Bake checks declared in .keroack/ci.json through git act.
 [project.ci]
-capabilities = ["docker"]
+capabilities = ["act", "docker"]
 
 # A project that tracks .keroack/images.json declares the images it builds, whatever its parts
 # are: Infra owns its image workflow, and it develops with act and Docker. Its descriptor, bake

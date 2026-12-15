@@ -273,7 +273,9 @@ function main() {
     exit 0
   fi
 
-  ensure_infra_submodule
+  if [[ "$(jq -r '.infra_checkout' <<< "$descriptor")" != false ]]; then
+    ensure_infra_submodule
+  fi
 
   local backend
   backend="$(select_backend)"

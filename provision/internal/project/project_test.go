@@ -1489,12 +1489,14 @@ func TestContractRegistryFollowsItsSchema(t *testing.T) {
 	// What it provisions is named as the schema's names are: the engine refuses the capability
 	// names of [project.images] the schema refuses.
 	shipped := images["capabilities"]
+	const imageHeader = "\n[project.images]\n"
+	prefix, body, _ := strings.Cut(string(must(os.ReadFile(registryPath))), imageHeader)
 	for _, name := range []string{"Docker", ""} {
 		images["capabilities"] = []any{name}
 		if compileSchema(t, schema).Validate(instance) == nil {
 			t.Errorf("the registry's schema admits [project.images] with the capability %q", name)
 		}
-		text := strings.Replace(string(must(os.ReadFile(registryPath))), `capabilities = ["act", "docker"]`, fmt.Sprintf("capabilities = [%q]", name), 1)
+		text := prefix + imageHeader + strings.Replace(body, `capabilities = ["act", "docker"]`, fmt.Sprintf("capabilities = [%q]", name), 1)
 		if _, err := ReadRegistry(strings.NewReader(text)); err == nil || !strings.Contains(err.Error(), "[project.images] names an invalid capability") {
 			t.Errorf("the engine admits [project.images] with the capability %q: %v", name, err)
 		}

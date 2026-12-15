@@ -1,10 +1,10 @@
-# syntax=docker/dockerfile:1.28.0@sha256:bb22d9815c728170f72750f4e5b0d672e06176142e1d602c7e66c050100b7e5b
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # project create renders this recipe once; from then on it is the project's own, and
 # `bash setup.sh refresh` leaves it alone. The project's docker-bake.json names what the image runs: the ENTRYPOINT
 # argument, one of its console scripts. The image holds the locked dependencies and the
 # project's own packages, its path dependencies included, built as wheels, run as non-root.
-ARG PYTHON_IMAGE=docker.io/library/python:3.14.9-slim-trixie@sha256:35caba83af2fe6da9a5d922f9b0156f21d1246a48278c58a08bd253303ba42e8
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff
+ARG PYTHON_IMAGE=docker.io/library/python:3.14.11-slim-trixie@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027
 
 FROM ${UV_IMAGE} AS uv
 

@@ -24,8 +24,8 @@ for private vulnerability reporting.
   does not create. Provisioning installs direnv and hooks it into every shell the
   platform serves. Open a new shell after the first install so the interactive hook
   is active.
-- Dart 3.13 when validating the Dart terminal-application scaffold.
-- Flutter 3.47 when validating the Flutter application scaffold.
+- Dart 3.14 when validating the Dart terminal-application scaffold.
+- Flutter 3.50 when validating the Flutter application scaffold.
 - A container client supported by the selected image action. Docker and nerdctl
   are preferred; other suitable clients are permitted where the tool supports them.
 - Kustomize when rendering a generated service deployment.

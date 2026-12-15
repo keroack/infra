@@ -37,7 +37,7 @@ func TestCatalogOutdatedReportsEachRecordedVersion(t *testing.T) {
 	for _, entry := range report.Entries {
 		kinds[entry.Kind]++
 		if entry.Kind == "snapshot" {
-			if entry.ID != "apt_snapshot" || entry.Pin != "20261119T000000Z" || entry.Status != "held" || entry.Lag == nil || entry.Error != "" || entry.Newest != "" {
+			if entry.ID != "apt_snapshot" || entry.Pin != "20261215T000000Z" || entry.Status != "held" || entry.Lag == nil || entry.Error != "" || entry.Newest != "" {
 				t.Errorf("checkpoint hold: %+v", entry)
 			}
 			continue

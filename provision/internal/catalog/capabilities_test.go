@@ -199,7 +199,7 @@ func TestDockerComposeCatalogPinsTheOfficialLinuxExecutables(t *testing.T) {
 		t.Fatalf("docker-compose root unit %#v not found", wantRootUnit)
 	}
 	compose := provCatRawByID(t, raw, "packages", "docker-compose")
-	if compose["strategy"] != "direct-executable" || compose["version_policy"] != "exact" || compose["pin"] != "5.7.0" {
+	if compose["strategy"] != "direct-executable" || compose["version_policy"] != "exact" || compose["pin"] != "5.8.1" {
 		t.Fatalf("docker-compose strategy/policy/pin = (%v, %v, %v)", compose["strategy"], compose["version_policy"], compose["pin"])
 	}
 	if !reflect.DeepEqual(compose["platforms"], provCatAnySlice(platforms)) {
@@ -217,7 +217,7 @@ func TestDockerComposeCatalogPinsTheOfficialLinuxExecutables(t *testing.T) {
 	wantProbe := map[string]any{
 		"kind":       "command-version",
 		"executable": "docker-compose",
-		"expected":   []any{map[string]any{"name": "version", "value": "5.7.0"}},
+		"expected":   []any{map[string]any{"name": "version", "value": "5.8.1"}},
 	}
 	if !reflect.DeepEqual(compose["probe"], wantProbe) {
 		t.Fatalf("docker-compose probe = %#v, want %#v", compose["probe"], wantProbe)
@@ -242,13 +242,13 @@ func TestDockerComposeCatalogPinsTheOfficialLinuxExecutables(t *testing.T) {
 	wantArtifacts := []map[string]any{
 		{
 			"id":                   "docker-compose-linux-arm64",
-			"version":              "5.7.0",
+			"version":              "5.8.1",
 			"kind":                 "executable",
 			"platform":             "linux-arm64",
 			"architecture":         "arm64",
-			"url":                  "https://github.com/docker/compose/releases/download/v5.7.0/docker-compose-linux-aarch64",
-			"sha256":               "15861535d14e26555736b49376c95e14bfd94285366c8446bfac7156a972e76f",
-			"size":                 float64(31_996_098),
+			"url":                  "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-aarch64",
+			"sha256":               "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce",
+			"size":                 float64(31_400_799),
 			"archive":              nil,
 			"archive_root_name":    nil,
 			"archive_root_mode":    nil,
@@ -257,13 +257,13 @@ func TestDockerComposeCatalogPinsTheOfficialLinuxExecutables(t *testing.T) {
 		},
 		{
 			"id":                   "docker-compose-linux-x64",
-			"version":              "5.7.0",
+			"version":              "5.8.1",
 			"kind":                 "executable",
 			"platform":             "linux-x64",
 			"architecture":         "x64",
-			"url":                  "https://github.com/docker/compose/releases/download/v5.7.0/docker-compose-linux-x86_64",
-			"sha256":               "7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2",
-			"size":                 float64(34_125_466),
+			"url":                  "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64",
+			"sha256":               "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359",
+			"size":                 float64(33_692_701),
 			"archive":              nil,
 			"archive_root_name":    nil,
 			"archive_root_mode":    nil,
@@ -562,7 +562,7 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 		t.Fatalf("stripe root unit %#v not found", wantRootUnit)
 	}
 	stripe := provCatRawByID(t, raw, "packages", "stripe")
-	if stripe["strategy"] != "direct-archive" || stripe["version_policy"] != "exact" || stripe["pin"] != "1.56.0" {
+	if stripe["strategy"] != "direct-archive" || stripe["version_policy"] != "exact" || stripe["pin"] != "1.56.4" {
 		t.Fatalf("stripe strategy/policy/pin = (%v, %v, %v)", stripe["strategy"], stripe["version_policy"], stripe["pin"])
 	}
 	if !reflect.DeepEqual(stripe["platforms"], provCatAnySlice(platforms)) {
@@ -580,7 +580,7 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 	wantProbe := map[string]any{
 		"kind":       "file-identity",
 		"executable": "stripe",
-		"expected":   []any{map[string]any{"name": "version", "value": "1.56.0"}},
+		"expected":   []any{map[string]any{"name": "version", "value": "1.56.4"}},
 	}
 	if !reflect.DeepEqual(stripe["probe"], wantProbe) {
 		t.Fatalf("stripe probe = %#v, want %#v", stripe["probe"], wantProbe)
@@ -605,13 +605,13 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 	wantArtifacts := []map[string]any{
 		{
 			"id":                   "stripe-linux-arm64",
-			"version":              "1.56.0",
+			"version":              "1.56.4",
 			"kind":                 "archive",
 			"platform":             "linux-arm64",
 			"architecture":         "arm64",
-			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_arm64.tar.gz",
-			"sha256":               "a79edc6544a4fc22cd67cd1934ef6c6dc1b17f661d40e7284fa4f18dbdfdeb43",
-			"size":                 float64(10_658_642),
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_linux_arm64.tar.gz",
+			"sha256":               "a7966622ed19969ba999fbac08b9a510b5a52cb36e2a8a7c7bb97b23b7174a33",
+			"size":                 float64(10_750_863),
 			"archive":              "tar-gz",
 			"archive_root_name":    "stripe-release",
 			"archive_root_mode":    "synthetic",
@@ -620,13 +620,13 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 		},
 		{
 			"id":                   "stripe-linux-x64",
-			"version":              "1.56.0",
+			"version":              "1.56.4",
 			"kind":                 "archive",
 			"platform":             "linux-x64",
 			"architecture":         "x64",
-			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_x86_64.tar.gz",
-			"sha256":               "85c1508970251f7d0e99938e3d76a05fb85c6cf7d81237c2e7eb4f13cf2cc367",
-			"size":                 float64(11_791_666),
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_linux_x86_64.tar.gz",
+			"sha256":               "d0e3f0d3dcdd079cf5aa50358bac476da40d990b52b33bde7c714ee876abac2b",
+			"size":                 float64(11_890_815),
 			"archive":              "tar-gz",
 			"archive_root_name":    "stripe-release",
 			"archive_root_mode":    "synthetic",
@@ -635,13 +635,13 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 		},
 		{
 			"id":                   "stripe-macos-arm64",
-			"version":              "1.56.0",
+			"version":              "1.56.4",
 			"kind":                 "archive",
 			"platform":             "macos-arm64",
 			"architecture":         "arm64",
-			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_arm64.tar.gz",
-			"sha256":               "655c4cf90b99c4aa79175c3ee1a9b59f478b7b74cb57052a5b0c829db7c7e9e7",
-			"size":                 float64(11_054_363),
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_mac-os_arm64.tar.gz",
+			"sha256":               "01aabb110cf1e3e547cf3f35e0c332a4a2e7df469775c3c52628adcae4bf5f2a",
+			"size":                 float64(11_158_211),
 			"archive":              "tar-gz",
 			"archive_root_name":    "stripe-release",
 			"archive_root_mode":    "synthetic",
@@ -650,13 +650,13 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 		},
 		{
 			"id":                   "stripe-macos-x64",
-			"version":              "1.56.0",
+			"version":              "1.56.4",
 			"kind":                 "archive",
 			"platform":             "macos-x64",
 			"architecture":         "x64",
-			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_x86_64.tar.gz",
-			"sha256":               "f89fb33079f55775c4b36540cf487a6adc5726c463b3c84f7dfda88af61a99b7",
-			"size":                 float64(12_198_513),
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_mac-os_x86_64.tar.gz",
+			"sha256":               "bef034e71e328084da587d62247e2afc29ca3dd3743e548018954f96077b7dd7",
+			"size":                 float64(12_311_303),
 			"archive":              "tar-gz",
 			"archive_root_name":    "stripe-release",
 			"archive_root_mode":    "synthetic",
@@ -665,13 +665,13 @@ func TestStripeCatalogPinsTheOfficialArchives(t *testing.T) {
 		},
 		{
 			"id":                   "stripe-windows-x64",
-			"version":              "1.56.0",
+			"version":              "1.56.4",
 			"kind":                 "archive",
 			"platform":             "windows-x64",
 			"architecture":         "x64",
-			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_windows_x86_64.zip",
-			"sha256":               "b38efb3d90eb4f2856092ee31e713e0496cc49425f0fc14f9a93c888e40d80bb",
-			"size":                 float64(11_962_992),
+			"url":                  "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_windows_x86_64.zip",
+			"sha256":               "e27545a08d4cbf89985f3e44131ec8d4a2fef949d946be8528189b7b512c8bb6",
+			"size":                 float64(12_063_988),
 			"archive":              "zip",
 			"archive_root_name":    "stripe-release",
 			"archive_root_mode":    "synthetic",
@@ -737,6 +737,10 @@ func TestTalosctlCatalogPinsTheOfficialExecutables(t *testing.T) {
 				"kind":       "github-releases",
 				"repository": "siderolabs/talos",
 				"tag":        "v{version}",
+			},
+			"lag": map[string]any{
+				"reason": "Cluster requires talosctl to match the exact Talos node version",
+				"event":  "Cluster updates its Talos node version",
 			},
 		},
 	}

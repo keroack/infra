@@ -2,7 +2,7 @@ name: Quality
 
 # Infra owns this stub (its docs/consumer-contract.md): path-scoped BuildKit Bake checks declared
 # in .keroack/ci.json run on ARC for private repos and public main, and on ubuntu-24.04 for public
-# non-main branches and pull requests. Local CI skips it.
+# non-main branches and pull requests. act uses the bound checkout on its local runner.
 on:
   push:
     branches: [main]
@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 45
     container:
       image: >-
-        ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+        ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
     steps:
       - name: Check out repository
         id: checkout
@@ -54,17 +54,20 @@ jobs:
     name: Bake checks (hosted)
     if: >-
       vars.ACT != 'true' && (!github.event.repository.private && github.ref != 'refs/heads/main')
+      || vars.ACT == 'true' && github.repository_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Check out repository
         id: checkout
+        if: vars.ACT != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
       - name: Run Bake checks
+        if: vars.ACT != 'true' || hashFiles('.keroack/ci.json') != ''
         id: bake
         shell: bash
         env:

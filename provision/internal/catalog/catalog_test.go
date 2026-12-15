@@ -149,7 +149,7 @@ func TestLoadRealCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Lag{Reason: "The act prerequisite image's Ubuntu package set advances only with native runner qualification.", Event: "a newer snapshot passes native act prerequisite-image and runner qualification"}
-	if cat.AptSnapshot != "20261119T000000Z" || snapshot.AptSnapshotLag == nil || *snapshot.AptSnapshotLag != want {
+	if cat.AptSnapshot != "20261215T000000Z" || snapshot.AptSnapshotLag == nil || *snapshot.AptSnapshotLag != want {
 		t.Fatalf("snapshot %q, lag %+v; want selected checkpoint and qualification hold", cat.AptSnapshot, snapshot.AptSnapshotLag)
 	}
 	if _, ok := cat.Platforms["linux-x64"]; !ok {
@@ -395,36 +395,36 @@ func TestRealCatalogLinuxX64MeasuredInstallBounds(t *testing.T) {
 	cat := loadRepoCatalog(t)
 	const platform = "linux-x64"
 	const smallTools = "the small-tools trial of 16 November 2026"
-	const pythonTrace = "the Python trace recovered on 17 November 2026"
+	const decemberTrial = "the isolated Linux x64 install of 15 December 2026"
 	for _, row := range []struct {
 		id, version string
 		peak        int64
 		receipt     string
 	}{
-		{"act", "0.2.89", 37_609_472, smallTools},
+		{"act", "0.2.99", 39_034_880, decemberTrial},
 		{"android", "30.0.16248370", 4_155_691_008, "the Android cold install of 18 November 2026"},
-		{"android-cli", "1.1.16717390", 93_138_944, smallTools},
-		{"buf", "1.75.0", 46_841_856, smallTools},
-		{"dart", "3.13.7", 1_150_787_584, smallTools},
+		{"android-cli", "1.1.17205650", 66_195_456, decemberTrial},
+		{"buf", "1.76.0", 50_626_560, decemberTrial},
+		{"dart", "3.14.4", 1_283_858_432, decemberTrial},
 		{"direnv", "2.38.2", 15_527_936, smallTools},
-		{"flutter", "3.47.8", 5_822_197_760, "the Flutter cold install of 17 November 2026"},
-		{"gh", "2.103.2", 72_265_728, smallTools},
+		{"flutter", "3.50.3", 5_732_327_424, decemberTrial},
+		{"gh", "2.107.0", 73_248_768, decemberTrial},
 		{"gitleaks", "8.30.1", 38_543_360, smallTools},
-		{"go", "1.27.3", 437_063_680, smallTools},
-		{"golangci-lint", "2.15.0", 72_908_800, smallTools},
-		{"jdk", "25.0.4.1+1", 599_961_600, smallTools},
+		{"go", "1.27.5", 437_870_592, decemberTrial},
+		{"golangci-lint", "2.16.0", 64_483_328, decemberTrial},
+		{"helm", "4.3.3", 107_167_744, decemberTrial},
+		{"jdk", "25.0.5.1+2", 600_182_784, decemberTrial},
 		{"jq", "1.8.2", 2_338_816, smallTools},
 		{"kind", "0.33.0", 10_608_640, smallTools},
-		{"kubectl", "1.37.3", 61_964_288, smallTools},
-		{"node", "26.12.1", 308_649_984, smallTools},
+		{"kubectl", "1.37.4", 61_992_960, decemberTrial},
+		{"node", "26.15.0", 312_778_752, decemberTrial},
 		{"opentofu", "1.13.11", 184_573_952, smallTools},
-		// The recovered trace was accepted after the installed-tree comparison failed.
-		{"python", "3.14.9", 149_594_112, pythonTrace},
-		{"ripgrep", "15.2.0", 10_444_800, smallTools},
-		{"rust", "1.100.1", 944_898_048, "toolchain homes and local mirror trial"},
-		{"sccache", "0.19.0", 41_824_256, smallTools},
-		{"uv", "0.13.5", 71_376_896, smallTools},
-		{"yq", "4.54.1", 14_241_792, smallTools},
+		{"python", "3.14.11", 138_661_888, decemberTrial},
+		{"ripgrep", "16.0.0", 9_019_392, decemberTrial},
+		{"rust", "1.100.1", 966_451_200, decemberTrial},
+		{"sccache", "0.21.0", 74_715_136, decemberTrial},
+		{"uv", "0.13.15", 75_612_160, decemberTrial},
+		{"yq", "4.55.1", 15_601_664, decemberTrial},
 	} {
 		t.Run(row.id, func(t *testing.T) {
 			pkg := cat.Packages[row.id]

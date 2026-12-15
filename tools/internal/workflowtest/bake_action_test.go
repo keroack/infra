@@ -952,11 +952,11 @@ func TestHeavyBakeHandlesBloblessCloneRenameAndNonASCIIPathsWithoutPromisorFetch
 	}
 }
 
-func TestHeavyBakeInitializesOnlyPublicInfraSubmoduleWhenUninitialized(t *testing.T) {
-	tmpDir := t.TempDir()
-	repo := filepath.Join(tmpDir, "repo")
+func bakeActSubmodules(t *testing.T, tmpDir string) (repo, pin, before, subLog string) {
+	t.Helper()
+	repo = filepath.Join(tmpDir, "repo")
 	bakeActSampleCIRepo(t, repo, true)
-	pin := strings.Repeat("b", 40)
+	pin = strings.Repeat("b", 40)
 	privatePin := strings.Repeat("c", 40)
 	infratest.WriteText(t, filepath.Join(repo, ".gitmodules"),
 		"[submodule \"keroack/infra\"]\n"+
@@ -973,14 +973,14 @@ func TestHeavyBakeInitializesOnlyPublicInfraSubmoduleWhenUninitialized(t *testin
 			t.Fatalf("mkdir submodule dir %s: %v", sub, err)
 		}
 	}
-	before := infratest.GitCommitAll(t, repo, "register infra and private submodules")
+	before = infratest.GitCommitAll(t, repo, "register infra and private submodules")
 
 	// Fake git shim intercepts ONLY `submodule update` so no real network call runs.
 	shimBin := filepath.Join(tmpDir, "stubs")
 	if err := os.MkdirAll(shimBin, 0o755); err != nil {
 		t.Fatalf("mkdir stubs: %v", err)
 	}
-	subLog := filepath.Join(tmpDir, "submodule-calls.jsonl")
+	subLog = filepath.Join(tmpDir, "submodule-calls.jsonl")
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatalf("git not found: %v", err)
@@ -1031,6 +1031,33 @@ fi
 exec "$REAL_GIT" "$@"
 `, infratest.ShellQuote(realGit), infratest.ShellQuote(jqPath), infratest.ShellQuote(subLog), infratest.ShellQuote(pin))
 	infratest.WriteStub(t, shimBin, "git", gitShimScript)
+	return repo, pin, before, subLog
+}
+
+func TestBakeWithoutInfraCheckoutStillRequiresTheActionPin(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo, pin, _, subLog := bakeActSubmodules(t, tmpDir)
+	path := filepath.Join(repo, ".keroack", "ci.json")
+	const descriptor = `{"schema":1,"bake_file":"docker-bake.json","checks":{"core-ci":{"paths":["."]}},"infra_checkout":%s}`
+	infratest.WriteText(t, path, fmt.Sprintf(descriptor, "false"))
+	env := map[string]string{"ACTION_REF": pin}
+	res, calls, outputs := bakeActRun(t, repo, tmpDir, env, false)
+	if res.ExitCode != 0 || len(calls) != 1 || outputs["selected"] != "core-ci" {
+		t.Fatalf("expected core-ci to run without Infra, got %v, %d calls, stderr %s", outputs, len(calls), res.Stderr)
+	}
+	if _, err := os.Stat(subLog); !os.IsNotExist(err) {
+		t.Fatalf("expected no submodule updates, stat returned %v", err)
+	}
+	badPin, _, _ := bakeActRun(t, repo, tmpDir, map[string]string{"ACTION_REF": strings.Repeat("c", 40)}, false)
+	infratest.AssertFailure(t, badPin, 1, "pin the action to the gitlink")
+	infratest.WriteText(t, path, fmt.Sprintf(descriptor, `"false"`))
+	badType, _, _ := bakeActRun(t, repo, tmpDir, env, false)
+	infratest.AssertFailure(t, badType, 1, "Invalid CI descriptor")
+}
+
+func TestHeavyBakeInitializesOnlyPublicInfraSubmoduleWhenUninitialized(t *testing.T) {
+	tmpDir := t.TempDir()
+	repo, _, before, subLog := bakeActSubmodules(t, tmpDir)
 
 	// Zero-change push skips Bake and must NOT initialize the submodule.
 	infratest.WriteText(t, filepath.Join(repo, "README.md"), "unrelated\n")

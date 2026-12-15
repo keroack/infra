@@ -25,7 +25,7 @@ import (
 
 // verified is the toolchain, the catalog's Go that builds this engine, whose go/types keeps its
 // error codes where code reads them and numbers them as unresolved does; any other refuses.
-var verified = "go1.27.3"
+var verified = "go1.27.5"
 
 // unresolved are the codes, internal/types/errors' numbers, of a name, imported name, field or
 // method a package uses that neither it nor its imports declare: MissingLitField,

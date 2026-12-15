@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/keroack/infra/provision/internal/catalog"
@@ -66,164 +67,33 @@ func (p *Production) Environment(packages []catalog.Package, platformID string, 
 	if err := add(&result.WatchFiles, watchSeen, rootState); err != nil {
 		return engine.Environment{}, err
 	}
-packageLoop:
-	for _, pkg := range packages {
-		binding, supported := pkg.PlatformBindings[platformID]
-		if !supported || runtimeAdmission(pkg, platformID, "runtime") != nil {
-			continue
-		}
-		if pkg.RootUnit == nil {
-			if pkg.ID == "docker" {
-				if executable := p.dockerUserCLI(platformID); executable != "" {
-					if err := add(&result.WatchFiles, watchSeen, executable); err != nil {
-						return engine.Environment{}, err
-					}
-					if err := validatePhysicalAncestors(executable); err == nil {
-						if info, err := os.Lstat(executable); err == nil && info.Mode().IsRegular() {
-							if err := add(&result.Paths, pathSeen, filepath.Dir(executable)); err != nil {
-								return engine.Environment{}, err
-							}
-						}
-					}
-				}
-				continue
+	// Verify independent package contents in parallel, keeping the number of open
+	// roots bounded. Merge in selection order so a slow check never changes PATH.
+	checks := make([]packageActivation, len(packages))
+	var workers sync.WaitGroup
+	jobs := make(chan int)
+	for range min(len(packages), 4) {
+		workers.Go(func() {
+			for i := range jobs {
+				checks[i] = p.packageActivation(packages[i], platformID, roots)
 			}
-			if binding.EnvironmentActivation != catalog.ActivationMacOSGNUToolchain {
-				continue
-			}
-			paths, envErr := p.environmentMacOSGNUPaths(binding)
-			if envErr != nil {
-				continue
-			}
-			for _, path := range paths {
-				if err := add(&result.Paths, pathSeen, path); err != nil {
-					return engine.Environment{}, err
-				}
-				if err := add(&result.WatchFiles, watchSeen, path); err != nil {
-					return engine.Environment{}, err
-				}
-			}
-			continue
+		})
+	}
+	for i := range packages {
+		jobs <- i
+	}
+	close(jobs)
+	workers.Wait()
+	for i, check := range checks {
+		if check.wrapperChecked {
+			result.ManagedSccache = check.guarded
 		}
-		root, rootErr := p.Layout.packageRoot(p.Catalog, pkg, platformID, roots)
-		if rootErr != nil {
-			if binding.EnvironmentActivation == catalog.ActivationRustcWrapper {
-				result.ManagedSccache = nil
-			}
-			continue
-		}
-		if binding.EnvironmentActivation == catalog.ActivationRustcWrapper {
-			if _, err := os.Lstat(root); !os.IsNotExist(err) {
-				result.ManagedSccache = nil
-			}
-		}
-		if err := add(&result.WatchFiles, watchSeen, root); err != nil {
-			return engine.Environment{}, err
-		}
-		receipt := p.packageReceiptPath(root, pkg.ID)
-		if pkg.Strategy == catalog.StrategyDirectExecutable {
-			receipt = filepath.Join(root, "receipt")
-		}
-		if err := add(&result.WatchFiles, watchSeen, receipt); err != nil {
-			return engine.Environment{}, err
-		}
-		for _, unit := range pkg.CompanionRoots[platformID] {
-			companion := pkg
-			companion.ID = unit
-			companion.RootUnit = &unit
-			companionRoot, companionErr := p.Layout.packageRoot(p.Catalog, companion, platformID, roots)
-			if companionErr == nil {
-				if err := add(&result.WatchFiles, watchSeen, companionRoot); err != nil {
-					return engine.Environment{}, err
-				}
-				owner, ownerErr := readOwner(companionRoot, pkg.ID, unit, platformID)
-				if ownerErr != nil || owner.Identity != desiredManagedIdentity(p, pkg, platformID) {
-					continue packageLoop
-				}
-			} else {
-				continue packageLoop
-			}
-		}
-		for _, path := range p.environmentWatchPaths(pkg, platformID, roots, root) {
+		for _, path := range check.watches {
 			if err := add(&result.WatchFiles, watchSeen, path); err != nil {
 				return engine.Environment{}, err
 			}
 		}
-		for _, path := range p.environmentIdentityWatchPaths(pkg, platformID, roots, root) {
-			if err := add(&result.WatchFiles, watchSeen, path); err != nil {
-				return engine.Environment{}, err
-			}
-		}
-		var variables [][2]string
-		var paths []string
-		if owner, ownerErr := readOwner(root, pkg.ID, *pkg.RootUnit, platformID); ownerErr != nil || owner.Identity != desiredManagedIdentity(p, pkg, platformID) {
-			continue
-		}
-		if pkg.ID == "python" {
-			if archivePublicationIncomplete(root) || !receiptMatches(receipt, "python:"+packageVersion(pkg, platformID)+"\n") {
-				continue
-			}
-			uv, ok := p.Catalog.Packages["uv"]
-			if !ok {
-				continue
-			}
-			uvRoot, uvRootErr := p.Layout.packageRoot(p.Catalog, uv, platformID, roots)
-			if uvRootErr != nil || !p.passiveEnvironmentReady(uv, platformID, roots, uvRoot) {
-				continue
-			}
-			python := p.environmentPythonExecutable(pkg, platformID, roots, root)
-			if python == "" {
-				continue
-			}
-			if err := add(&result.WatchFiles, watchSeen, python); err != nil {
-				return engine.Environment{}, err
-			}
-			variables = append([][2]string{{"UV_PYTHON_INSTALL_DIR", root}, {"UV_PYTHON", python}}, p.cacheVariable("PYTHONPYCACHEPREFIX")...)
-			paths = []string{filepath.Dir(python)}
-		} else if binding.EnvironmentActivation == catalog.ActivationRustcWrapper {
-			if !p.passiveEnvironmentReady(pkg, platformID, roots, root) {
-				continue
-			}
-			environment, err := p.Sccache.Describe(p, pkg, platformID, roots, root)
-			for _, path := range environment.WatchFiles {
-				if err := add(&result.WatchFiles, watchSeen, path); err != nil {
-					return engine.Environment{}, err
-				}
-			}
-			if err != nil {
-				continue
-			}
-			variables = [][2]string{{"RUSTC_WRAPPER", environment.Wrapper}}
-			paths, root = []string{filepath.Dir(environment.Wrapper)}, environment.Root
-			result.ManagedSccache = environment.Guarded
-		} else {
-			if !p.passiveEnvironmentReady(pkg, platformID, roots, root) {
-				continue
-			}
-			var envErr error
-			variables, paths, _, envErr = p.environmentFor(pkg, platformID, roots, root)
-			if envErr != nil {
-				continue
-			}
-		}
-		pathsReady := true
-		for _, path := range paths {
-			if (binding.EnvironmentActivation == catalog.ActivationNodeDirect && path == p.npmGlobalBin(platformID)) || (pkg.ID == "rust" && path == filepath.Join(p.Layout.State, "user-data", "cargo", "bin")) {
-				if err := validatePhysicalAncestors(path); err != nil {
-					pathsReady = false
-					break
-				}
-				continue
-			}
-			if !environmentPathReady(path, root) {
-				pathsReady = false
-				break
-			}
-		}
-		if !pathsReady {
-			continue
-		}
-		for _, pair := range variables {
+		for _, pair := range check.variables {
 			if _, ok := environmentVariableNames[pair[0]]; !ok {
 				return engine.Environment{}, fmt.Errorf("unsupported package environment variable: %s", pair[0])
 			}
@@ -238,16 +108,13 @@ packageLoop:
 			}
 		}
 		first := len(result.Paths)
-		for _, path := range paths {
+		for _, path := range check.paths {
 			if err := add(&result.Paths, pathSeen, path); err != nil {
-				return engine.Environment{}, err
-			}
-			if err := add(&result.WatchFiles, watchSeen, path); err != nil {
 				return engine.Environment{}, err
 			}
 		}
 		if first < len(result.Paths) {
-			pathGroups[pkg.ID] = [2]int{first, len(result.Paths)}
+			pathGroups[packages[i].ID] = [2]int{first, len(result.Paths)}
 		}
 	}
 	// Flutter supplies Dart when both SDK path groups have passed admission.
@@ -259,6 +126,120 @@ packageLoop:
 			paths[dart[1]:flutter[0]], paths[dart[0]:dart[1]], paths[flutter[1]:])
 	}
 	return result, nil
+}
+
+type packageActivation struct {
+	variables      [][2]string
+	paths, watches []string
+	wrapperChecked bool
+	guarded        *engine.ManagedSccache
+}
+
+func (p *Production) packageActivation(pkg catalog.Package, platformID string, roots map[string]string) (out packageActivation) {
+	binding, supported := pkg.PlatformBindings[platformID]
+	if !supported || runtimeAdmission(pkg, platformID, "runtime") != nil {
+		return out
+	}
+	if pkg.RootUnit == nil {
+		if pkg.ID == "docker" {
+			if executable := p.dockerUserCLI(platformID); executable != "" {
+				out.watches = append(out.watches, executable)
+				if err := validatePhysicalAncestors(executable); err == nil {
+					if info, err := os.Lstat(executable); err == nil && info.Mode().IsRegular() {
+						out.paths = []string{filepath.Dir(executable)}
+					}
+				}
+			}
+		} else if binding.EnvironmentActivation == catalog.ActivationMacOSGNUToolchain {
+			if paths, err := p.environmentMacOSGNUPaths(binding); err == nil {
+				out.paths, out.watches = paths, paths
+			}
+		}
+		return out
+	}
+	root, rootErr := p.Layout.packageRoot(p.Catalog, pkg, platformID, roots)
+	if rootErr != nil {
+		out.wrapperChecked = binding.EnvironmentActivation == catalog.ActivationRustcWrapper
+		return out
+	}
+	if binding.EnvironmentActivation == catalog.ActivationRustcWrapper {
+		_, err := os.Lstat(root)
+		out.wrapperChecked = !os.IsNotExist(err)
+	}
+	receipt := p.packageReceiptPath(root, pkg.ID)
+	if pkg.Strategy == catalog.StrategyDirectExecutable {
+		receipt = filepath.Join(root, "receipt")
+	}
+	out.watches = append(out.watches, root, receipt)
+	for _, unit := range pkg.CompanionRoots[platformID] {
+		companion := pkg
+		companion.ID = unit
+		companion.RootUnit = &unit
+		companionRoot, err := p.Layout.packageRoot(p.Catalog, companion, platformID, roots)
+		if err != nil {
+			return out
+		}
+		out.watches = append(out.watches, companionRoot)
+		if owner, err := readOwner(companionRoot, pkg.ID, unit, platformID); err != nil || owner.Identity != desiredManagedIdentity(p, pkg, platformID) {
+			return out
+		}
+	}
+	out.watches = append(out.watches, p.environmentWatchPaths(pkg, platformID, roots, root)...)
+	out.watches = append(out.watches, p.environmentIdentityWatchPaths(pkg, platformID, roots, root)...)
+	if owner, err := readOwner(root, pkg.ID, *pkg.RootUnit, platformID); err != nil || owner.Identity != desiredManagedIdentity(p, pkg, platformID) {
+		return out
+	}
+	var variables [][2]string
+	var paths []string
+	if pkg.ID == "python" {
+		if archivePublicationIncomplete(root) || !receiptMatches(receipt, "python:"+packageVersion(pkg, platformID)+"\n") {
+			return out
+		}
+		uv, ok := p.Catalog.Packages["uv"]
+		if !ok {
+			return out
+		}
+		uvRoot, err := p.Layout.packageRoot(p.Catalog, uv, platformID, roots)
+		if err != nil || !p.passiveEnvironmentReady(uv, platformID, roots, uvRoot) {
+			return out
+		}
+		python := p.environmentPythonExecutable(pkg, platformID, roots, root)
+		if python == "" {
+			return out
+		}
+		out.watches = append(out.watches, python)
+		variables = append([][2]string{{"UV_PYTHON_INSTALL_DIR", root}, {"UV_PYTHON", python}}, p.cacheVariable("PYTHONPYCACHEPREFIX")...)
+		paths = []string{filepath.Dir(python)}
+	} else if !p.passiveEnvironmentReady(pkg, platformID, roots, root) {
+		return out
+	} else if binding.EnvironmentActivation == catalog.ActivationRustcWrapper {
+		environment, err := p.Sccache.Describe(p, pkg, platformID, roots, root)
+		out.watches = append(out.watches, environment.WatchFiles...)
+		if err != nil {
+			return out
+		}
+		variables = [][2]string{{"RUSTC_WRAPPER", environment.Wrapper}}
+		paths, root = []string{filepath.Dir(environment.Wrapper)}, environment.Root
+		out.wrapperChecked, out.guarded = true, environment.Guarded
+	} else {
+		var err error
+		variables, paths, _, err = p.environmentFor(pkg, platformID, roots, root)
+		if err != nil {
+			return out
+		}
+	}
+	for _, path := range paths {
+		if (binding.EnvironmentActivation == catalog.ActivationNodeDirect && path == p.npmGlobalBin(platformID)) || (pkg.ID == "rust" && path == filepath.Join(p.Layout.State, "user-data", "cargo", "bin")) {
+			if err := validatePhysicalAncestors(path); err != nil {
+				return out
+			}
+		} else if !environmentPathReady(path, root) {
+			return out
+		}
+	}
+	out.watches = append(out.watches, paths...)
+	out.paths, out.variables = paths, variables
+	return out
 }
 
 func environmentPathReady(path, root string) bool {

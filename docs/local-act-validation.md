@@ -1,8 +1,8 @@
 # Local CI with act
 
-Local CI is plain [act](https://github.com/nektos/act) running a repository's committed
-workflows on Linux/amd64. It supplements hosted CI; it cannot prove native platforms, devices,
-signing, terminal lifecycle, accessibility, publication, or hosted services.
+Local CI uses [act](https://github.com/nektos/act) to run the checkout's workflows on
+Linux/amd64. It supplements hosted CI. It cannot prove native platforms, devices, signing,
+terminal lifecycle, accessibility, publication, or hosted services.
 
 ## Configuration
 
@@ -20,10 +20,11 @@ written, a bare `act` in any repository runs what act can run for the event.
 Jobs that run hosted only test `vars.ACT`, which the file sets,
 because a job's condition cannot read `env.ACT`.
 
-The file pins every job to the catalog's runner image, or to the prerequisites image below,
-for `ubuntu-24.04` and `ubuntu-latest`; it binds the checkout, never pulls, runs one job at a
-time, removes containers, gives jobs no `.env`, `.secrets`, `.vars` or `.input` file and an
-empty `GITHUB_TOKEN`, and keeps act's action sources and cache server in the `act` family.
+For `ubuntu-24.04` and `ubuntu-latest`, act uses the catalog's runner or the prerequisites
+image below with `--pull=false`. It binds the checkout, runs one job at a time, removes
+containers and keeps action sources and the cache server in the `act` family. The configuration
+sets an empty `GITHUB_TOKEN` and disables loading inputs from `.env`, `.secrets`, `.vars` and
+`.input`. Files in the bound checkout remain visible to jobs.
 
 Jobs take their caches from the engine's `cache env --for container`, as every consumer of
 the machine's caches does: each family mounted at the host's own path, as the checkout is, so
@@ -66,6 +67,10 @@ current settings.
 
 ## One checkout: `git act`
 
+Use a trusted checkout with a tracked `.keroack/ci.json` and access to the local Docker
+daemon. In a consumer, prefix `provision/packages.sh` with `third_party/keroack/infra/`.
+For projects without a CI descriptor, use [project lanes](#project-lanes) directly.
+
 ```sh
 bash provision/packages.sh act config --root . --write   # setup.sh development does this
 git act workflow_dispatch -W .github/workflows/quality.yaml
@@ -102,8 +107,8 @@ with only those variables and the ones act and a self-hosted job need (`HOME`, `
 `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY` and `DOCKER_API_VERSION`, the
 `SSH_AUTH_SOCK` an `ssh://` daemon's connection uses, the user systemd's `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, and
 the orchestrator runner's job marker environment variable, by which it stops what a check leaves),
-each where the caller sets it. A run's trigger
-selects the plan's lanes (the README's Test modes): a dispatch is a candidate unless
+each where the caller sets it. For workflows that use project lanes, a run's trigger
+selects the plan's lanes (the README's Test modes). A dispatch is a candidate unless
 `KEROACK_TRIGGER` names another (`candidate`, `landing`, `weekly` or `release`),
 `KEROACK_LANE` names one lane that runs alone, `KEROACK_IMPACT_MAP` names a map within the
 checkout, which jobs bind at its own path, that selections read and recordings update, and
@@ -119,17 +124,10 @@ containers run beneath it, where its CPU accounting counts them. A checkout's jo
 checkout label holding the full SHA-256 of the checkout's physical root in hex, by which a
 coordinator finds the containers its checkout's runs left.
 
-act's exit status is the run's. act v0.2.89's
-[job executor cleanup](https://github.com/nektos/act/blob/v0.2.89/pkg/runner/job_executor.go)
-has a fixed one-minute deadline, which a loaded Docker daemon can exceed after successful
-jobs; a plan's commands run act with `--json`, by which a caller tells that failure from a
-failed job. act keeps one result for a whole matrix (`setJobResult`), so once a lane fails every
-later lane's `jobResult` reads `failure`: a lane's own result is its `Run the lane` step's
-`stepResult`, and the run's is the aggregate job's.
-
-`--offline`, or the machine's `cache.offline`, renders jobs with no network (`--network
-none`), act's cached actions and each tool's offline switch; `cache.root` places every family
-beneath a directory.
+A caller can use `git act --json` to distinguish a failed step from failed job cleanup.
+`--offline` or `cache.offline` sets `--network none` for job containers and selects cached
+actions and each tool's offline mode. A BuildKit daemon reached through the Docker socket
+has its own network and cache. A cold build can still fetch dependencies.
 
 act's state lives in the `act` family, per repository keyed by its physical Git common
 directory: `servers/<key>/` holds the local cache server, the empty policy file and the
@@ -177,31 +175,34 @@ daemon with the CLI described in
 
 ## The quality stub
 
-Act's job limit does not reach matrix children, so the
-plan sets `max_parallel` to 1 under act: act reads `strategy.max-parallel` without evaluating
-its expression and runs a matrix with an unreadable limit one job at a time, while hosted
-runs take the plan's value. Under act the plan keeps `quality`, the Dart Linux target or the
-selected Flutter Android, Linux and Web targets, and each component's lane, and reports
-selected iOS, macOS and Windows targets as deferred to native hosts. A lane's light tests run
-in a network namespace of their own (`keroack-provision confine`), which needs the
-`--cap-add SYS_ADMIN` and `--security-opt apparmor=unconfined` the rendered configuration gives
-job containers: Docker's `docker-default` AppArmor profile refuses the confinement's mounts
-whatever the capability, and a host without AppArmor ignores the option. A job already holds the
-Docker socket act binds into it, which is the machine's root, so this gives it no reach it
-lacks. The marker's
-`hooks.pre-sync` file runs before locked synchronization and `hooks.post-sync` after it, as in
-[development](../README.md#scaffold-a-project). The aggregate succeeds only when planning and
-every planned lane succeed; a local pass is separate from the hosted `Project checks`
-context. A `host` lane, for tests that need the machine's own services such as its user systemd,
-runs on runner `keroack-host`, which the rendered configuration maps to act's `-self-hosted`
-platform: its job runs on the machine, outside a container, so only the machine its tests need
-runs it. act gives such a job an empty workspace of its own, where it skips the checkout it
-binds, so the `host-lane` job links it to `KEROACK_CHECKOUT` and validates the initialized
-`third_party/keroack/infra` submodule directly without re-initializing Infra, handing the engine the
-checkout's physical root. The job inherits act's environment, the variables `git act` keeps of its
-caller's, and runs as the same user,
-which isolates no file of the user's; its Python project environment lies in its own
-`RUNNER_TEMP`, apart from another clone's host job.
+`git act` sets `vars.ACT=true`. With no `github.repository_id`, Quality runs
+`checks-hosted` in the local `ubuntu-24.04` container. It skips `actions/checkout` and
+uses the current working tree through `--bind`, including local edits. The container
+can write to the checkout and controls the host Docker daemon through its socket.
+The configuration grants `--cap-add SYS_ADMIN` and `--security-opt apparmor=unconfined`
+for test confinement. Keep credentials out of the checkout and its submodules.
+Even ignored files are visible.
+
+The job needs Docker socket access and the [Buildx plugin](#images-and-system-packages)
+in the runner image. Infra runs `bash .github/actions/bake/bake.sh`. Consumers run the
+same action from the validated local Infra submodule. Its pin must match the gitlink
+in `HEAD`. Even with `infra_checkout` set to false, `git act` needs the clean initialized
+submodule to resolve that action. The local job needs no GitHub token, ARC credentials
+or Harbor cache credentials.
+
+Dispatch runs all checks in `.keroack/ci.json`. To narrow it, append
+`--input targets="TARGET1 TARGET2"` with declared target names. Bake uses cache-only
+outputs. Check the log for **Run Bake checks** and the requested Buildx targets.
+Without a descriptor, act skips the Bake step and can exit successfully without running
+any checks. The ARC job and the `Project checks` aggregate skip locally. Only GitHub
+reports that required check.
+
+## Project lanes
+
+Quality selects Bake targets. To run a project lane on the host, use
+`bash provision/packages.sh project plan --root . --execution host` to find its ID,
+then `bash provision/packages.sh project run --root . --lane ID` with the same
+consumer prefix as above. See [Test modes](../README.md#test-modes).
 
 Flutter quality runs VM tests alone, retaining their concurrency of four. With Web selected,
 each Chrome entry (`test-light-web-shard-<n>`, a Flutter test component's

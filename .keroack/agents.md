@@ -1,4 +1,4 @@
-Dart 3.13 and Flutter 3.47 validate the application templates.
+Dart 3.14 and Flutter 3.50 validate the application templates.
 
 ## Repository map
 

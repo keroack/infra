@@ -16,9 +16,8 @@ paths:
 Apply to Flutter manifests, locks, and localization files (`pubspec.yaml`,
 `pubspec.lock`, `analysis_options.yaml`, `build.yaml`, `l10n.yaml`, and `*.arb`).
 
-- Verified repository pins always take precedence. For unpinned greenfield
-  Flutter work, use Flutter 3.47 and language version 3.13; do not mix it
-  with a separately selected Dart SDK.
+- Verified repository pins always take precedence. For new Flutter projects
+  without a pin, use Flutter 3.50 and its bundled Dart 3.14 SDK.
 - A dependency change is a mutation: `flutter pub get`, keep the lockfile.
   `flutter pub get --enforce-lockfile` verifies. Without `--no-pub`,
   `flutter analyze` and `flutter test` mutate via `pub get`. There is no

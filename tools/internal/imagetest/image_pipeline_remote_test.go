@@ -20,9 +20,9 @@ func TestHeavyRemoteBuildxPinRequiresASingleVersionString(t *testing.T) {
 		name      string
 		documents string
 	}{
-		{name: "multiple-documents", documents: "{\"buildx\":\"0.38.\"}\n{\"buildx\":\"1\"}"},
-		{name: "non-string", documents: `{"buildx":38}`},
-		{name: "trailing-newline", documents: `{"buildx":"0.38.1\n"}`},
+		{name: "multiple-documents", documents: "{\"buildx\":\"0.39.\"}\n{\"buildx\":\"1\"}"},
+		{name: "non-string", documents: `{"buildx":39}`},
+		{name: "trailing-newline", documents: `{"buildx":"0.39.1\n"}`},
 		{name: "empty", documents: ""},
 	}
 	for _, tc := range cases {

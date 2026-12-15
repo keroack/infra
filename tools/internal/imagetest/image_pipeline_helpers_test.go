@@ -105,7 +105,7 @@ var imgPipeCompileStub = sync.OnceValue(func() imgPipeStubBuildResult {
 	if runtime.GOOS != "windows" {
 		_ = os.Chmod(dir, 0o755)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module imgpipestub\n\ngo 1.27.3\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module imgpipestub\n\ngo 1.27.5\n"), 0o644); err != nil {
 		return imgPipeStubBuildResult{err: fmt.Errorf("write stub go.mod: %w", err)}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(imgPipeStubSource), 0o644); err != nil {
@@ -1208,7 +1208,7 @@ func runDocker(args []string) {
 	}
 
 	if len(args) >= 2 && args[0] == "buildx" && args[1] == "version" {
-		fmt.Println("github.com/docker/buildx v0.38.1 fixture")
+		fmt.Println("github.com/docker/buildx v0.39.1 fixture")
 	} else if len(args) >= 2 && args[0] == "buildx" && args[1] == "bake" {
 		recipe := readJSONFile(argAfter(args, "--file"))
 		if slices.Contains(args, "--print") {
@@ -1379,7 +1379,7 @@ func runNerdctl(client string, args []string) {
 	}
 	if client == "buildx" {
 		if len(args) == 1 && args[0] == "version" {
-			fmt.Println("github.com/docker/buildx v0.38.1 fixture")
+			fmt.Println("github.com/docker/buildx v0.39.1 fixture")
 		} else if len(args) >= 1 && args[0] == "bake" {
 			recipe := readJSONFile(argAfter(args, "--file"))
 			if slices.Contains(args, "--print") {
@@ -1441,7 +1441,7 @@ func runNerdctl(client string, args []string) {
 	if len(args) == 1 && args[0] == "--version" {
 		ver := os.Getenv("FAKE_NERDCTL_VERSION")
 		if ver == "" {
-			ver = "2.4.1"
+			ver = "2.4.4"
 		}
 		fmt.Println("nerdctl version " + ver)
 		finish(0)
@@ -1524,7 +1524,7 @@ func runRemote(client string, args []string) {
 		finish(95)
 	}
 	if len(args) == 1 && args[0] == "version" {
-		fmt.Println("github.com/docker/buildx v0.38.1 fixture")
+		fmt.Println("github.com/docker/buildx v0.39.1 fixture")
 	} else if len(args) >= 1 && args[0] == "bake" {
 		recipe := readJSONFile(argAfter(args, "--file"))
 		if slices.Contains(args, "--print") {
@@ -1791,7 +1791,7 @@ func runStagedBuildx(client string, args []string) {
 		os.Exit(code)
 	}
 	if len(args) == 1 && args[0] == "version" {
-		fmt.Println("github.com/docker/buildx v0.38.1 fixture")
+		fmt.Println("github.com/docker/buildx v0.39.1 fixture")
 	} else if len(args) >= 1 && args[0] == "create" {
 		// ok
 	} else if len(args) >= 1 && args[0] == "inspect" && slices.Contains(args, "--bootstrap") {

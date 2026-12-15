@@ -194,6 +194,18 @@ func TestDetectionReadsTrackedFilesOnly(t *testing.T) {
 	}
 }
 
+func TestTrackedBakeChecksProvisionLocalCI(t *testing.T) {
+	root := trackedProject(t, map[string]string{
+		".keroack/project.toml": marker(),
+		"go.mod":                "module demo\n",
+		ciDescriptor:            `{"schema":1,"bake_file":"docker-bake.json","checks":{"ci":{"paths":["."]}}}`,
+	})
+	tools := planned(t, root).Development.Capabilities
+	if !slices.Contains(tools, "act") || !slices.Contains(tools, "docker") {
+		t.Errorf("development capabilities = %v, want act and Docker for local Bake checks", tools)
+	}
+}
+
 // A project that tracks its image descriptor declares images, whatever its parts are: Infra
 // owns its image workflow and it develops with act and Docker. No recipe is Infra's: a bake
 // target or a Dockerfile brings nothing, and neither does a descriptor Git does not track.

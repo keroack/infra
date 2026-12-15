@@ -49,7 +49,7 @@ A missing or invalid version clears the export with a diagnostic while venv
 activation continues. Noninteractive commands must use explicit `uv run` or
 tool invocations.
 
-Development provisions Dart 3.13 from the managed Flutter SDK, validates
+Development provisions standalone Dart 3.14, validates
 required regular lock/configuration files, uses exact managed Python for
 `uv sync --locked`, runs `dart pub get --enforce-lockfile`, and installs
 pre-commit hooks. Lock resolution does not silently update project pins.

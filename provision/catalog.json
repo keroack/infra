@@ -1,6 +1,6 @@
 {
   "schema": 5,
-  "apt_snapshot": "20261119T000000Z",
+  "apt_snapshot": "20261215T000000Z",
   "apt_snapshot_lag": {
     "reason": "The act prerequisite image's Ubuntu package set advances only with native runner qualification.",
     "event": "a newer snapshot passes native act prerequisite-image and runner qualification"
@@ -251,13 +251,13 @@
   "artifacts": [
     {
       "id": "act-linux-arm64",
-      "version": "0.2.89",
+      "version": "0.2.99",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/nektos/act/releases/download/v0.2.89/act_Linux_arm64.tar.gz",
-      "sha256": "daa8679ba9615a74d2d0cec321dc593f21948a2a11bb65862b063d8b930f4bcb",
-      "size": 7453153,
+      "url": "https://github.com/nektos/act/releases/download/v0.2.99/act_Linux_arm64.tar.gz",
+      "sha256": "e7544abd0d74a06fd63a158a45c0f935c54a3f8759bf4c615034b1eb66d3a950",
+      "size": 7662460,
       "archive": "tar-gz",
       "archive_root_name": "act-release",
       "archive_root_mode": "synthetic",
@@ -266,13 +266,13 @@
     },
     {
       "id": "act-linux-x64",
-      "version": "0.2.89",
+      "version": "0.2.99",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/nektos/act/releases/download/v0.2.89/act_Linux_x86_64.tar.gz",
-      "sha256": "0191d6f1f3b716b5c55820032605d05fc3c1cdbf581ebeff655019e5dd1524c0",
-      "size": 8200078,
+      "url": "https://github.com/nektos/act/releases/download/v0.2.99/act_Linux_x86_64.tar.gz",
+      "sha256": "244abf6b011257ae959be907d618a8243863991020190c9107e151b545e32cdd",
+      "size": 8491994,
       "archive": "tar-gz",
       "archive_root_name": "act-release",
       "archive_root_mode": "synthetic",
@@ -281,13 +281,13 @@
     },
     {
       "id": "act-macos-arm64",
-      "version": "0.2.89",
+      "version": "0.2.99",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/nektos/act/releases/download/v0.2.89/act_Darwin_arm64.tar.gz",
-      "sha256": "48ae218af96725f7635a66de2b87e1e346893b02add0f16b92f560296b2151fc",
-      "size": 7721831,
+      "url": "https://github.com/nektos/act/releases/download/v0.2.99/act_Darwin_arm64.tar.gz",
+      "sha256": "53e650238211e6af86458c252e896dac30497eb16fecf08dd7fef4d9ce6eec5b",
+      "size": 7941896,
       "archive": "tar-gz",
       "archive_root_name": "act-release",
       "archive_root_mode": "synthetic",
@@ -296,13 +296,13 @@
     },
     {
       "id": "act-macos-x64",
-      "version": "0.2.89",
+      "version": "0.2.99",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/nektos/act/releases/download/v0.2.89/act_Darwin_x86_64.tar.gz",
-      "sha256": "41b31488e7c254baec31cce12c7dade3e35973b8a31b9486206ad43f233d814e",
-      "size": 8313052,
+      "url": "https://github.com/nektos/act/releases/download/v0.2.99/act_Darwin_x86_64.tar.gz",
+      "sha256": "67129cc527906cad2cbfe90fbae73d0fc9c077d481c8fea2da874c94e0500203",
+      "size": 8599380,
       "archive": "tar-gz",
       "archive_root_name": "act-release",
       "archive_root_mode": "synthetic",
@@ -311,13 +311,13 @@
     },
     {
       "id": "act-windows-arm64",
-      "version": "0.2.89",
+      "version": "0.2.99",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/nektos/act/releases/download/v0.2.89/act_Windows_arm64.zip",
-      "sha256": "bb8121d304c3a78ba172cc45b789fd2555e7638a15b0da12d7057319159409d7",
-      "size": 7531033,
+      "url": "https://github.com/nektos/act/releases/download/v0.2.99/act_Windows_arm64.zip",
+      "sha256": "61da54b51aa3bbb4597665d3b42b814ee3b7dce2b3c5462e261a8f62592d709c",
+      "size": 7738181,
       "archive": "zip",
       "archive_root_name": "act-release",
       "archive_root_mode": "synthetic",
@@ -326,13 +326,13 @@
     },
     {
       "id": "act-windows-x64",
-      "version": "0.2.89",
+      "version": "0.2.99",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/nektos/act/releases/download/v0.2.89/act_Windows_x86_64.zip",
-      "sha256": "0f8cf866ad7e32421a219fc551a0a0ea5d12ead464de12ebfeafd334a5973b50",
-      "size": 8415005,
+      "url": "https://github.com/nektos/act/releases/download/v0.2.99/act_Windows_x86_64.zip",
+      "sha256": "f65de87205f8a45bf73d8fc63819cab65f60195f1e815a4c472e944af723d6a6",
+      "size": 8704367,
       "archive": "zip",
       "archive_root_name": "act-release",
       "archive_root_mode": "synthetic",
@@ -341,13 +341,13 @@
     },
     {
       "id": "android-cli-linux-x64",
-      "version": "1.1.16717390",
+      "version": "1.1.17205650",
       "kind": "executable",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/cli/1.1.16717390/linux_x86_64/android-cli",
-      "sha256": "b34ed0baeeffa2aaee2720d82491b975835696e2e56840449078bec885436564",
-      "size": 93072760,
+      "url": "https://dl.google.com/android/cli/1.1.17205650/linux_x86_64/android-cli",
+      "sha256": "b212fd14721f4d8eb384da72901230546bc67277a211eb1f41ef32f964896981",
+      "size": 66115536,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -356,13 +356,13 @@
     },
     {
       "id": "android-cli-macos-arm64",
-      "version": "1.1.16717390",
+      "version": "1.1.17205650",
       "kind": "executable",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://dl.google.com/android/cli/1.1.16717390/darwin_arm64/android-cli",
-      "sha256": "e9c6e19f5ed8142e2897e0b68b476e1768633e5740aa54bfc234767cc26401fe",
-      "size": 89599728,
+      "url": "https://dl.google.com/android/cli/1.1.17205650/darwin_arm64/android-cli",
+      "sha256": "7e0dd284b4f0e61d715d87e33905f77ab9a04a2b2567cf12f0f56a99e48aa9f6",
+      "size": 62454064,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -371,13 +371,13 @@
     },
     {
       "id": "android-cli-macos-x64",
-      "version": "1.1.16717390",
+      "version": "1.1.17205650",
       "kind": "executable",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/cli/1.1.16717390/darwin_x86_64/android-cli",
-      "sha256": "4f102562a8d7aca32ffe59fd9002d05ec0964675edf17e7ac3e4c70546f30dd9",
-      "size": 91123248,
+      "url": "https://dl.google.com/android/cli/1.1.17205650/darwin_x86_64/android-cli",
+      "sha256": "09960a7623e002e259445c4fda5c17fa61cec2875f635869b5f225ba61597575",
+      "size": 63915808,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -386,13 +386,13 @@
     },
     {
       "id": "android-cli-windows-x64",
-      "version": "1.1.16717390",
+      "version": "1.1.17205650",
       "kind": "executable",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/cli/1.1.16717390/windows_x86_64/android-cli.exe",
-      "sha256": "e461a361540882a759031dd94ad4814b0ba109183cdfdf18013b639539a9af7b",
-      "size": 89823384,
+      "url": "https://dl.google.com/android/cli/1.1.17205650/windows_x86_64/android-cli.exe",
+      "sha256": "9ee3c5314655b8b52b4f3599be63a46ba84f8d5aa0f11c768178415c052378f1",
+      "size": 62952088,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -401,13 +401,13 @@
     },
     {
       "id": "android-command-line-linux-x64",
-      "version": "16111833",
+      "version": "17093898",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip",
-      "sha256": "0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8",
-      "size": 181052239,
+      "url": "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip",
+      "sha256": "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3",
+      "size": 172115615,
       "archive": "zip",
       "archive_root_name": "cmdline-tools",
       "archive_root_mode": "implicit",
@@ -416,13 +416,13 @@
     },
     {
       "id": "android-command-line-macos-arm64",
-      "version": "16111833",
+      "version": "17093898",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://dl.google.com/android/repository/commandlinetools-mac_arm64-16111833_latest.zip",
-      "sha256": "58da8f215781cc0208743e88b65ae259780c55e7eb40e50373d377cf369232d6",
-      "size": 155384151,
+      "url": "https://dl.google.com/android/repository/commandlinetools-mac_arm64-17093898_latest.zip",
+      "sha256": "ad8b5eb52d4c3138caa7cc23533d6ac2fb2768276c4c2ccf903965e89a39bb9a",
+      "size": 148818148,
       "archive": "zip",
       "archive_root_name": "cmdline-tools",
       "archive_root_mode": "implicit",
@@ -431,13 +431,13 @@
     },
     {
       "id": "android-command-line-macos-x64",
-      "version": "16111833",
+      "version": "17093898",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/repository/commandlinetools-mac_x86_64-16111833_latest.zip",
-      "sha256": "7e601c04e7173754b3d051a87bb4c3a8243c65a9d7bfa9356ed6499fb8953fa3",
-      "size": 155582504,
+      "url": "https://dl.google.com/android/repository/commandlinetools-mac_x86_64-17093898_latest.zip",
+      "sha256": "68fff08b9029a454da85def3ecba2063853e59ec68895734ab64bee222d83bda",
+      "size": 149016571,
       "archive": "zip",
       "archive_root_name": "cmdline-tools",
       "archive_root_mode": "implicit",
@@ -446,13 +446,13 @@
     },
     {
       "id": "android-command-line-windows-x64",
-      "version": "16111833",
+      "version": "17093898",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/repository/commandlinetools-win-16111833_latest.zip",
-      "sha256": "e5885e2e59038c0778a85fc19f01de7ce7c567c105553f7617b936b1e0e87b2b",
-      "size": 154957218,
+      "url": "https://dl.google.com/android/repository/commandlinetools-win-17093898_latest.zip",
+      "sha256": "38b020bc7228564ced7ca5657410569f2528e1a64d4987d9a3eb5ca19c2fdf4a",
+      "size": 148405829,
       "archive": "zip",
       "archive_root_name": "cmdline-tools",
       "archive_root_mode": "implicit",
@@ -461,13 +461,13 @@
     },
     {
       "id": "android-platform-tools-linux-x64",
-      "version": "37.0.1",
+      "version": "37.0.3",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip",
-      "sha256": "d230f13842f60f782a8645f9c813f8f845bf36089ea7289f28c48f17979313f1",
-      "size": 9054187,
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip",
+      "sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+      "size": 9571024,
       "archive": "zip",
       "archive_root_name": "platform-tools",
       "archive_root_mode": "implicit",
@@ -476,13 +476,13 @@
     },
     {
       "id": "android-platform-tools-macos-arm64",
-      "version": "37.0.1",
+      "version": "37.0.3",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-darwin.zip",
-      "sha256": "ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d",
-      "size": 16110554,
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip",
+      "sha256": "df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6",
+      "size": 16597626,
       "archive": "zip",
       "archive_root_name": "platform-tools",
       "archive_root_mode": "implicit",
@@ -491,13 +491,13 @@
     },
     {
       "id": "android-platform-tools-macos-x64",
-      "version": "37.0.1",
+      "version": "37.0.3",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-darwin.zip",
-      "sha256": "ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d",
-      "size": 16110554,
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip",
+      "sha256": "df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6",
+      "size": 16597626,
       "archive": "zip",
       "archive_root_name": "platform-tools",
       "archive_root_mode": "implicit",
@@ -506,13 +506,13 @@
     },
     {
       "id": "android-platform-tools-windows-x64",
-      "version": "37.0.1",
+      "version": "37.0.3",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.1-win.zip",
-      "sha256": "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99",
-      "size": 8044989,
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip",
+      "sha256": "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
+      "size": 8188601,
       "archive": "zip",
       "archive_root_name": "platform-tools",
       "archive_root_mode": "implicit",
@@ -566,13 +566,13 @@
     },
     {
       "id": "buf-linux-arm64",
-      "version": "1.75.0",
+      "version": "1.76.0",
       "kind": "executable",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Linux-aarch64",
-      "sha256": "00eb190aa82df17f393e05b04889cc60a0b13b3259d336e21a87d5f23ab4fd26",
-      "size": 43843744,
+      "url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64",
+      "sha256": "fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49",
+      "size": 47644832,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -581,13 +581,13 @@
     },
     {
       "id": "buf-linux-x64",
-      "version": "1.75.0",
+      "version": "1.76.0",
       "kind": "executable",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Linux-x86_64",
-      "sha256": "fad1e38d6909bbb583a4da81d8c02a01046e2cd663bde7e337dd24277393764b",
-      "size": 46764192,
+      "url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64",
+      "sha256": "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8",
+      "size": 50593952,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -596,13 +596,13 @@
     },
     {
       "id": "buf-macos-arm64",
-      "version": "1.75.0",
+      "version": "1.76.0",
       "kind": "executable",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Darwin-arm64",
-      "sha256": "f71b009ebd8530b12fd85b060c6c245e15d6e5110ccc8da48d8b6fa71e59330b",
-      "size": 45408338,
+      "url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-arm64",
+      "sha256": "e911a56bc976944429e4435e754a7bcd2431354e797be622eeed891611f2664c",
+      "size": 49293218,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -611,13 +611,13 @@
     },
     {
       "id": "buf-macos-x64",
-      "version": "1.75.0",
+      "version": "1.76.0",
       "kind": "executable",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Darwin-x86_64",
-      "sha256": "ff6d0979143c661d59178a032c57be883b2ac03dc9bf7d00ffca222b0354bd46",
-      "size": 48048320,
+      "url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-x86_64",
+      "sha256": "53ebb24b13a1d9073c1b0880d4becf506409188d5a7292c1b093c5fc51e2c4a6",
+      "size": 51972816,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -626,13 +626,13 @@
     },
     {
       "id": "buf-windows-arm64",
-      "version": "1.75.0",
+      "version": "1.76.0",
       "kind": "executable",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Windows-arm64.exe",
-      "sha256": "57fdfac407c0538707a7d8f7ddc13fcd8770e3c58dcffe7d55e7d8f1804cca61",
-      "size": 44268544,
+      "url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-arm64.exe",
+      "sha256": "69fdda804a9d1cd350a40aaa7e5a946ccc8f0745057e10b22c2fcdb72909982b",
+      "size": 48086016,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -641,13 +641,13 @@
     },
     {
       "id": "buf-windows-x64",
-      "version": "1.75.0",
+      "version": "1.76.0",
       "kind": "executable",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Windows-x86_64.exe",
-      "sha256": "de35b288e7962ac72aefee5048aff80551a4f0e6ac865a21f838693461ac8b8d",
-      "size": 47835648,
+      "url": "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-x86_64.exe",
+      "sha256": "afa9d3ec29d0cfe48b6e93470b77391fe2416c24ed6428a39840fe55f1361a74",
+      "size": 51742208,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -656,13 +656,13 @@
     },
     {
       "id": "buildx-linux-arm64",
-      "version": "0.38.1",
+      "version": "0.39.1",
       "kind": "executable",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/docker/buildx/releases/download/v0.38.1/buildx-v0.38.1.linux-arm64",
-      "sha256": "3b83b3731916ba433feccaaa689fe5bcdc81c641d92c8e6c2ea865dfa141c97a",
-      "size": 63766690,
+      "url": "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-arm64",
+      "sha256": "05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8",
+      "size": 63570080,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -671,13 +671,13 @@
     },
     {
       "id": "buildx-linux-x64",
-      "version": "0.38.1",
+      "version": "0.39.1",
       "kind": "executable",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/docker/buildx/releases/download/v0.38.1/buildx-v0.38.1.linux-amd64",
-      "sha256": "e25d5cd675092bb5d1d03632fdc46cdf3fede7b514dc5f023a105e00d3ce5ad4",
-      "size": 68366498,
+      "url": "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-amd64",
+      "sha256": "903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4",
+      "size": 68296864,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -686,13 +686,13 @@
     },
     {
       "id": "chrome-linux-arm64",
-      "version": "156.0.8078.47",
+      "version": "159.0.8154.59",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.47/linux-arm64/chrome-linux-arm64.zip",
-      "sha256": "9e37000e3ee2731e45e475a6a2eac587d3c0ee5f8aef7cab5211ecd52cf3fb7b",
-      "size": 199726566,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux-arm64/chrome-linux-arm64.zip",
+      "sha256": "fe56e982b4c76a71884a0ebc624ad8c0e47a8b64675bca90e588036adfac3fe9",
+      "size": 207208211,
       "archive": "zip",
       "archive_root_name": "chrome-linux-arm64",
       "archive_root_mode": "implicit",
@@ -701,13 +701,13 @@
     },
     {
       "id": "chrome-linux-x64",
-      "version": "156.0.8078.47",
+      "version": "159.0.8154.59",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.47/linux64/chrome-linux64.zip",
-      "sha256": "e6c94490f0b6b337225aeb2d2a5034858516b7017356980ba94f5176d8774a50",
-      "size": 200206486,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip",
+      "sha256": "90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423",
+      "size": 208943154,
       "archive": "zip",
       "archive_root_name": "chrome-linux64",
       "archive_root_mode": "implicit",
@@ -716,13 +716,13 @@
     },
     {
       "id": "chrome-macos-arm64",
-      "version": "156.0.8078.47",
+      "version": "159.0.8154.59",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.47/mac-arm64/chrome-mac-arm64.zip",
-      "sha256": "ad7f2b49a4dc679af286b1b1b386670d93ca7868079f69012d21ba0ac8293df3",
-      "size": 194932023,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-arm64/chrome-mac-arm64.zip",
+      "sha256": "f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4",
+      "size": 201375010,
       "archive": "zip",
       "archive_root_name": "chrome-mac-arm64",
       "archive_root_mode": "implicit",
@@ -731,13 +731,13 @@
     },
     {
       "id": "chrome-macos-x64",
-      "version": "156.0.8078.47",
+      "version": "159.0.8154.59",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.47/mac-x64/chrome-mac-x64.zip",
-      "sha256": "5a38b8e3d621514fff0775dcae678a152ce378890188c88eef79fc97aa59fccd",
-      "size": 205405847,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-x64/chrome-mac-x64.zip",
+      "sha256": "e1d5e822c1d4041ca189a316996476d88f1925169d6f8398e1d2234f55eece05",
+      "size": 212996302,
       "archive": "zip",
       "archive_root_name": "chrome-mac-x64",
       "archive_root_mode": "implicit",
@@ -746,13 +746,13 @@
     },
     {
       "id": "chrome-windows-x64",
-      "version": "156.0.8078.47",
+      "version": "159.0.8154.59",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.47/win64/chrome-win64.zip",
-      "sha256": "a4e0d57245e167e98a9d465af1e3774d2b4ec9f04e483d19bcd97a6f63cf46dd",
-      "size": 209154801,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/win64/chrome-win64.zip",
+      "sha256": "111c3b64dde36b711af2b676d7a36ed224f7de9cce7f59690b272e5809b7716d",
+      "size": 218201634,
       "archive": "zip",
       "archive_root_name": "chrome-win64",
       "archive_root_mode": "implicit",
@@ -836,13 +836,13 @@
     },
     {
       "id": "dart-linux-arm64",
-      "version": "3.13.7",
+      "version": "3.14.4",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-linux-arm64-release.zip",
-      "sha256": "887cbb763bc4a1d6f3d7c34a6ea08f0f05211807abf98c06d6e4263907ccac1a",
-      "size": 236443245,
+      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.4/sdk/dartsdk-linux-arm64-release.zip",
+      "sha256": "be4cb7cfdcd6902e470ce964ade174194a6f5bbdff6eab4fc3fe163343088e40",
+      "size": 263873723,
       "archive": "zip",
       "archive_root_name": "dart-sdk",
       "archive_root_mode": "implicit",
@@ -851,13 +851,13 @@
     },
     {
       "id": "dart-linux-x64",
-      "version": "3.13.7",
+      "version": "3.14.4",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-linux-x64-release.zip",
-      "sha256": "eb99aed266efbcb615c6ae21c12f52cfe935b9f208bccc5fea7f64c21e867229",
-      "size": 238850892,
+      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.4/sdk/dartsdk-linux-x64-release.zip",
+      "sha256": "182f6749b1e8c5e3dd7befbed531e0ef99b63f6880b4caba99f6719b503d5070",
+      "size": 267279926,
       "archive": "zip",
       "archive_root_name": "dart-sdk",
       "archive_root_mode": "implicit",
@@ -866,13 +866,13 @@
     },
     {
       "id": "dart-macos-arm64",
-      "version": "3.13.7",
+      "version": "3.14.4",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-macos-arm64-release.zip",
-      "sha256": "9f972ee1e1139cb4f845f35c7c77bef269dd2ec727b239fb17a2ebcb66d0fb2f",
-      "size": 225890953,
+      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.4/sdk/dartsdk-macos-arm64-release.zip",
+      "sha256": "8f90ada4add20fd8adcccc5655b69f8034429de824f56610d9dc1293ff322f51",
+      "size": 237573001,
       "archive": "zip",
       "archive_root_name": "dart-sdk",
       "archive_root_mode": "implicit",
@@ -881,13 +881,13 @@
     },
     {
       "id": "dart-macos-x64",
-      "version": "3.13.7",
+      "version": "3.14.4",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-macos-x64-release.zip",
-      "sha256": "44caf063178ac7680060fe14c2247532c652874d38f1016bf45cf475c86e44b5",
-      "size": 228809663,
+      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.4/sdk/dartsdk-macos-x64-release.zip",
+      "sha256": "98a3bd08841337bba469b362f9051f65355bbd82031cbcc7000fccaf4b9c4a56",
+      "size": 240557123,
       "archive": "zip",
       "archive_root_name": "dart-sdk",
       "archive_root_mode": "implicit",
@@ -896,13 +896,13 @@
     },
     {
       "id": "dart-windows-arm64",
-      "version": "3.13.7",
+      "version": "3.14.4",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-windows-arm64-release.zip",
-      "sha256": "02d1dcf26438dfd65be6cc3075c3b7f23fdef84d2601b488e59aa8aa8cd742b5",
-      "size": 161631198,
+      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.4/sdk/dartsdk-windows-arm64-release.zip",
+      "sha256": "94bf1dd3d54be1e47aa2338faa0779aef8d332810fac03c2461b051d2b9332a3",
+      "size": 167024151,
       "archive": "zip",
       "archive_root_name": "dart-sdk",
       "archive_root_mode": "implicit",
@@ -911,13 +911,13 @@
     },
     {
       "id": "dart-windows-x64",
-      "version": "3.13.7",
+      "version": "3.14.4",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.13.7/sdk/dartsdk-windows-x64-release.zip",
-      "sha256": "3b31d9f90b27861f29842d378f39f98ce9e60910042334f950ef5702f174fb81",
-      "size": 219893829,
+      "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.4/sdk/dartsdk-windows-x64-release.zip",
+      "sha256": "b57628aae2e7c0a98c158365fab4d1dd48be9c1000aae15913d3d577c7bee7f2",
+      "size": 231462206,
       "archive": "zip",
       "archive_root_name": "dart-sdk",
       "archive_root_mode": "implicit",
@@ -1016,13 +1016,13 @@
     },
     {
       "id": "docker-compose-linux-arm64",
-      "version": "5.7.0",
+      "version": "5.8.1",
       "kind": "executable",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/docker/compose/releases/download/v5.7.0/docker-compose-linux-aarch64",
-      "sha256": "15861535d14e26555736b49376c95e14bfd94285366c8446bfac7156a972e76f",
-      "size": 31996098,
+      "url": "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-aarch64",
+      "sha256": "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce",
+      "size": 31400799,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1031,13 +1031,13 @@
     },
     {
       "id": "docker-compose-linux-x64",
-      "version": "5.7.0",
+      "version": "5.8.1",
       "kind": "executable",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/docker/compose/releases/download/v5.7.0/docker-compose-linux-x86_64",
-      "sha256": "7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2",
-      "size": 34125466,
+      "url": "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64",
+      "sha256": "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359",
+      "size": 33692701,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1091,7 +1091,7 @@
     },
     {
       "id": "dockerfile-frontend-image-linux-x64",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "kind": "container-image",
       "platform": "linux-x64",
       "architecture": "x64",
@@ -1101,14 +1101,14 @@
       "archive_root_mode": null,
       "archive_subroot": null,
       "installed_executable": null,
-      "url": "oci://docker/dockerfile:1.28.0@sha256:bb22d9815c728170f72750f4e5b0d672e06176142e1d602c7e66c050100b7e5b",
-      "sha256": "bb22d9815c728170f72750f4e5b0d672e06176142e1d602c7e66c050100b7e5b",
+      "url": "oci://docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183",
+      "sha256": "572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183",
       "upstream": [
         {
           "feed": {
             "kind": "oci-tag",
             "repository": "registry-1.docker.io/docker/dockerfile",
-            "tag": "1.28.0"
+            "tag": "1.29.0"
           }
         },
         {
@@ -1123,13 +1123,13 @@
     },
     {
       "id": "flutter-linux-x64",
-      "version": "3.47.8",
+      "version": "3.50.3",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.8-stable.tar.xz",
-      "sha256": "baf7dcc5a3dbba60fe863bf493a6cf203195621f7786eaa5a1bba02cd0d87dd2",
-      "size": 1581444364,
+      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.3-stable.tar.xz",
+      "sha256": "2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce",
+      "size": 1521211048,
       "archive": "tar-xz",
       "archive_root_name": "flutter",
       "archive_root_mode": "implicit",
@@ -1138,13 +1138,13 @@
     },
     {
       "id": "flutter-macos-arm64",
-      "version": "3.47.8",
+      "version": "3.50.3",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_3.47.8-stable.zip",
-      "sha256": "6114edc2dae3636cfefb7e4456a4510399ee856e324149b34dbacb509e329d05",
-      "size": 2267355570,
+      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_3.50.3-stable.zip",
+      "sha256": "2a6c9fef5472d4edf8ca56ac32ba9b09220146c10e07ca219cd4b7d65cb981ae",
+      "size": 2146654329,
       "archive": "zip",
       "archive_root_name": "flutter",
       "archive_root_mode": "implicit",
@@ -1153,13 +1153,13 @@
     },
     {
       "id": "flutter-macos-x64",
-      "version": "3.47.8",
+      "version": "3.50.3",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_3.47.8-stable.zip",
-      "sha256": "b8a3c255a51a8c0c0943a4d5bdf9b26008c34f02febf69640c8aab413afd896f",
-      "size": 2265979631,
+      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_3.50.3-stable.zip",
+      "sha256": "f28ce50c8d1b6263bc9eba2f6e666e7d646a1d2d7e9260a8853e4c9618e38bde",
+      "size": 2144413631,
       "archive": "zip",
       "archive_root_name": "flutter",
       "archive_root_mode": "implicit",
@@ -1168,13 +1168,13 @@
     },
     {
       "id": "flutter-windows-x64",
-      "version": "3.47.8",
+      "version": "3.50.3",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.47.8-stable.zip",
-      "sha256": "11e19ea3409808fe3b3765ea8149640c299e58cce6eda7c9f38fc1b4a193eb6e",
-      "size": 1937300499,
+      "url": "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.3-stable.zip",
+      "sha256": "83e0f5179acbef95a2f01db609753820296834fb7b4e15907a425726fb9963b3",
+      "size": 1872481611,
       "archive": "zip",
       "archive_root_name": "flutter",
       "archive_root_mode": "implicit",
@@ -1183,73 +1183,73 @@
     },
     {
       "id": "gh-linux-arm64",
-      "version": "2.103.2",
+      "version": "2.107.0",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/cli/cli/releases/download/v2.103.2/gh_2.103.2_linux_arm64.tar.gz",
-      "sha256": "4c3e99a50bd8b181a3fe9d69b25dd978bac768148d88f01507c6b4d1ef61a443",
-      "size": 13660128,
+      "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_linux_arm64.tar.gz",
+      "sha256": "2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f",
+      "size": 13842874,
       "archive": "tar-gz",
-      "archive_root_name": "gh_2.103.2_linux_arm64",
+      "archive_root_name": "gh_2.107.0_linux_arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/gh"
     },
     {
       "id": "gh-linux-x64",
-      "version": "2.103.2",
+      "version": "2.107.0",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/cli/cli/releases/download/v2.103.2/gh_2.103.2_linux_amd64.tar.gz",
-      "sha256": "62ccf747115ddc61237efffdde66a3c8f70ba249433dc64f70801089b59c59c8",
-      "size": 15031001,
+      "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_linux_amd64.tar.gz",
+      "sha256": "3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270",
+      "size": 15217140,
       "archive": "tar-gz",
-      "archive_root_name": "gh_2.103.2_linux_amd64",
+      "archive_root_name": "gh_2.107.0_linux_amd64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/gh"
     },
     {
       "id": "gh-macos-arm64",
-      "version": "2.103.2",
+      "version": "2.107.0",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/cli/cli/releases/download/v2.103.2/gh_2.103.2_macOS_arm64.zip",
-      "sha256": "5416000f5d17580a187339e0c4068a01ca5c87f7d4fe6ca64933696f967bc418",
-      "size": 14105241,
+      "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_arm64.zip",
+      "sha256": "91e143fc21df77ec3130b7e68711f71075dd6aae330296f25fc8819a2f574fbe",
+      "size": 14294049,
       "archive": "zip",
-      "archive_root_name": "gh_2.103.2_macOS_arm64",
+      "archive_root_name": "gh_2.107.0_macOS_arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/gh"
     },
     {
       "id": "gh-macos-x64",
-      "version": "2.103.2",
+      "version": "2.107.0",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/cli/cli/releases/download/v2.103.2/gh_2.103.2_macOS_amd64.zip",
-      "sha256": "2dc7f1fc4761f96732995f6e4f4c6b4d705f2635da4126620c8b30eaa67b9c98",
-      "size": 15701105,
+      "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_amd64.zip",
+      "sha256": "fdaeb8bc75e2af94ef5beb57723c9d7521e546070479dffa370f98de95f006be",
+      "size": 15907589,
       "archive": "zip",
-      "archive_root_name": "gh_2.103.2_macOS_amd64",
+      "archive_root_name": "gh_2.107.0_macOS_amd64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/gh"
     },
     {
       "id": "gh-windows-arm64",
-      "version": "2.103.2",
+      "version": "2.107.0",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/cli/cli/releases/download/v2.103.2/gh_2.103.2_windows_arm64.zip",
-      "sha256": "cefaaa3efcd110ef7bf71071a2242b85fd3d2ac26d7d62e1082de6a1e60a81d6",
-      "size": 13627258,
+      "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_windows_arm64.zip",
+      "sha256": "1c5eb26bb083ac483871170dfeefb535803b69a327bbebee9b0baa0ca83b3a20",
+      "size": 13805851,
       "archive": "zip",
       "archive_root_name": "gh-release",
       "archive_root_mode": "synthetic",
@@ -1258,13 +1258,13 @@
     },
     {
       "id": "gh-windows-x64",
-      "version": "2.103.2",
+      "version": "2.107.0",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/cli/cli/releases/download/v2.103.2/gh_2.103.2_windows_amd64.zip",
-      "sha256": "fef9fcdd8fdabd0501ab8b3d99eac976f504ab55d01bef9e8ef428a5d900ddda",
-      "size": 15195500,
+      "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_windows_amd64.zip",
+      "sha256": "c3614688f33174151507c695fecdcf6cb66455106a6c6bcd765d6b1ef71c2135",
+      "size": 15381716,
       "archive": "zip",
       "archive_root_name": "gh-release",
       "archive_root_mode": "synthetic",
@@ -1363,13 +1363,13 @@
     },
     {
       "id": "go-linux-arm64",
-      "version": "1.27.3",
+      "version": "1.27.5",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://go.dev/dl/go1.27.3.linux-arm64.tar.gz",
-      "sha256": "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49",
-      "size": 67076044,
+      "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+      "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+      "size": 67208130,
       "archive": "tar-gz",
       "archive_root_name": "go",
       "archive_root_mode": "implicit",
@@ -1378,13 +1378,13 @@
     },
     {
       "id": "go-linux-x64",
-      "version": "1.27.3",
+      "version": "1.27.5",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz",
-      "sha256": "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40",
-      "size": 70588678,
+      "url": "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz",
+      "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+      "size": 70771336,
       "archive": "tar-gz",
       "archive_root_name": "go",
       "archive_root_mode": "implicit",
@@ -1393,13 +1393,13 @@
     },
     {
       "id": "go-macos-arm64",
-      "version": "1.27.3",
+      "version": "1.27.5",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://go.dev/dl/go1.27.3.darwin-arm64.tar.gz",
-      "sha256": "dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2",
-      "size": 68196737,
+      "url": "https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz",
+      "sha256": "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0",
+      "size": 68324942,
       "archive": "tar-gz",
       "archive_root_name": "go",
       "archive_root_mode": "implicit",
@@ -1408,13 +1408,13 @@
     },
     {
       "id": "go-macos-x64",
-      "version": "1.27.3",
+      "version": "1.27.5",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://go.dev/dl/go1.27.3.darwin-amd64.tar.gz",
-      "sha256": "b6f8e931e4ab497fcde6da8ae4499a58f9d258e55c8a80824a516eae5950a750",
-      "size": 71697771,
+      "url": "https://go.dev/dl/go1.27.5.darwin-amd64.tar.gz",
+      "sha256": "830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597",
+      "size": 71849432,
       "archive": "tar-gz",
       "archive_root_name": "go",
       "archive_root_mode": "implicit",
@@ -1423,13 +1423,13 @@
     },
     {
       "id": "go-windows-arm64",
-      "version": "1.27.3",
+      "version": "1.27.5",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://go.dev/dl/go1.27.3.windows-arm64.zip",
-      "sha256": "c507872ff21f8a7cd3c1c217b059c6f7271a4a9d8e692810ef9dd3e1f601197c",
-      "size": 75113075,
+      "url": "https://go.dev/dl/go1.27.5.windows-arm64.zip",
+      "sha256": "b7e41817ec8dac63a69df507c489b0ea4d958e7fd14fd16e2cf3656b14abf2ef",
+      "size": 75269911,
       "archive": "zip",
       "archive_root_name": "go",
       "archive_root_mode": "implicit",
@@ -1438,13 +1438,13 @@
     },
     {
       "id": "go-windows-x64",
-      "version": "1.27.3",
+      "version": "1.27.5",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://go.dev/dl/go1.27.3.windows-amd64.zip",
-      "sha256": "f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff",
-      "size": 79010309,
+      "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip",
+      "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+      "size": 79174232,
       "archive": "zip",
       "archive_root_name": "go",
       "archive_root_mode": "implicit",
@@ -1453,103 +1453,103 @@
     },
     {
       "id": "golangci-lint-linux-arm64",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-linux-arm64.tar.gz",
-      "sha256": "b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998",
-      "size": 14141514,
+      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-arm64.tar.gz",
+      "sha256": "528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066",
+      "size": 14235442,
       "archive": "tar-gz",
-      "archive_root_name": "golangci-lint-2.15.0-linux-arm64",
+      "archive_root_name": "golangci-lint-2.16.0-linux-arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "golangci-lint"
     },
     {
       "id": "golangci-lint-linux-x64",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-linux-amd64.tar.gz",
-      "sha256": "9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea",
-      "size": 15585535,
+      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz",
+      "sha256": "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758",
+      "size": 15704903,
       "archive": "tar-gz",
-      "archive_root_name": "golangci-lint-2.15.0-linux-amd64",
+      "archive_root_name": "golangci-lint-2.16.0-linux-amd64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "golangci-lint"
     },
     {
       "id": "golangci-lint-macos-arm64",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-darwin-arm64.tar.gz",
-      "sha256": "d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5",
-      "size": 14858012,
+      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-arm64.tar.gz",
+      "sha256": "8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf",
+      "size": 14962776,
       "archive": "tar-gz",
-      "archive_root_name": "golangci-lint-2.15.0-darwin-arm64",
+      "archive_root_name": "golangci-lint-2.16.0-darwin-arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "golangci-lint"
     },
     {
       "id": "golangci-lint-macos-x64",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-darwin-amd64.tar.gz",
-      "sha256": "767b899a28285e88ded2823d5dcc4bc5ef681173eb2d80f029a7b17ee4ece3b8",
-      "size": 16000778,
+      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-amd64.tar.gz",
+      "sha256": "7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073",
+      "size": 16113161,
       "archive": "tar-gz",
-      "archive_root_name": "golangci-lint-2.15.0-darwin-amd64",
+      "archive_root_name": "golangci-lint-2.16.0-darwin-amd64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "golangci-lint"
     },
     {
       "id": "golangci-lint-windows-arm64",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-windows-arm64.zip",
-      "sha256": "4fb8988abf186158e30af1b8a0fb3671cf2cb02bc91d7e6ce6996f4c1e922e9a",
-      "size": 14263669,
+      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-windows-arm64.zip",
+      "sha256": "f0441ab6d2510278e337ef9e5d62ad4e5bcc3ffc52828016054a19750448e420",
+      "size": 14370039,
       "archive": "zip",
-      "archive_root_name": "golangci-lint-2.15.0-windows-arm64",
+      "archive_root_name": "golangci-lint-2.16.0-windows-arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "golangci-lint.exe"
     },
     {
       "id": "golangci-lint-windows-x64",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-windows-amd64.zip",
-      "sha256": "cd7ea6063c95de245e17e5246e42bdc14bb221792c429dbd239ab3a6ade6ca6a",
-      "size": 15903887,
+      "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-windows-amd64.zip",
+      "sha256": "56481aba18cd0c47d93598c85e369090375e83c0ee1da0b4e08f381d6cec8219",
+      "size": 16023176,
       "archive": "zip",
-      "archive_root_name": "golangci-lint-2.15.0-windows-amd64",
+      "archive_root_name": "golangci-lint-2.16.0-windows-amd64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "golangci-lint.exe"
     },
     {
       "id": "helm-linux-x64",
-      "version": "4.3.1",
+      "version": "4.3.3",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz",
-      "sha256": "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b",
-      "size": 20368240,
+      "url": "https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz",
+      "sha256": "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
+      "size": 20379432,
       "archive": "tar-gz",
       "archive_root_name": "linux-amd64",
       "archive_root_mode": "implicit",
@@ -1558,126 +1558,126 @@
     },
     {
       "id": "jdk-linux-arm64",
-      "version": "25.0.4.1+1",
+      "version": "25.0.5.1+2",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4.1%2B1/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.4.1_1.tar.gz",
-      "sha256": "69df11a02cfa3ef7d7ca645e03edce6778ec090e100f6ae2b42097865730ac52",
-      "size": 140137820,
+      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz",
+      "sha256": "c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984",
+      "size": 140197557,
       "archive": "tar-gz",
-      "archive_root_name": "jdk-25.0.4.1+1",
+      "archive_root_name": "jdk-25.0.5.1+2",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/java",
       "critical_files": [
         {
           "path": "bin/java",
-          "sha256": "e8201aed7118cbf3a77b9cb308a3cbe135fe97b055968b3b4797162fed1ca818"
+          "sha256": "e9604e335c21e3ae23be9f2657fddcf64d1e34af6cdef171d08dfb011c6cde9e"
         },
         {
           "path": "lib/modules",
-          "sha256": "06ebda1f88235abfe4010735a15bcef140d575da9bb3564c814208574ad960a0"
+          "sha256": "1dee41d52f0c19cb31d9c9d9806cea4af65e6b7d4b8c7ba4c8a219b4d2206816"
         }
       ]
     },
     {
       "id": "jdk-linux-x64",
-      "version": "25.0.4.1+1",
+      "version": "25.0.5.1+2",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4.1%2B1/OpenJDK25U-jdk_x64_linux_hotspot_25.0.4.1_1.tar.gz",
-      "sha256": "dbb698396d478e7fa2b1e50f4103324b2a99b90569ee27c33f2261f9215cf41e",
-      "size": 141329719,
+      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+      "sha256": "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0",
+      "size": 141362230,
       "archive": "tar-gz",
-      "archive_root_name": "jdk-25.0.4.1+1",
+      "archive_root_name": "jdk-25.0.5.1+2",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/java",
       "critical_files": [
         {
           "path": "bin/java",
-          "sha256": "7380ce48ed5013735d2c8414db54adb8f981e7933ff594bd36f3baccddaafba3"
+          "sha256": "119be7dc09c11c805f4face21d268d4b05f807a56d5c6fca1956fc35f6d2c35b"
         },
         {
           "path": "lib/modules",
-          "sha256": "6b11db4c84e8ac3b9500397753e02ad03450e904fa8656eb8fd2a2197e536b57"
+          "sha256": "b1e4e4a6de031b989b81e6d5bc46ca255df0200d0a1eb7f2ca953add3d55706d"
         }
       ]
     },
     {
       "id": "jdk-macos-arm64",
-      "version": "25.0.4.1+1",
+      "version": "25.0.5.1+2",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4.1%2B1/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.4.1_1.tar.gz",
-      "sha256": "61979887f7506a24a57439ff99adb8b3a7fc89977d9cfe3b8984f58a981b7b9d",
-      "size": 136355078,
+      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
+      "sha256": "248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b",
+      "size": 136452381,
       "archive": "tar-gz",
-      "archive_root_name": "jdk-25.0.4.1+1",
+      "archive_root_name": "jdk-25.0.5.1+2",
       "archive_root_mode": "implicit",
       "archive_subroot": "Contents/Home",
       "installed_executable": "bin/java",
       "critical_files": [
         {
           "path": "bin/java",
-          "sha256": "83c9c5310d044e7c4262432854eb1bc5f49763d7c1e9971777a646c91b96c06d"
+          "sha256": "2aa0eebf17e59ae9494595aa166e4ffe695128c895e757e6ced7312af68063bb"
         },
         {
           "path": "lib/modules",
-          "sha256": "74e8a4881f09f0d56c3e27e0075f60534bc4d9a908f3d179586d6515f89f9825"
+          "sha256": "c455ed7dc2ad2653d74aca8c535ba5bf57829f8b92a8adc346124e7739d2e5c5"
         }
       ]
     },
     {
       "id": "jdk-macos-x64",
-      "version": "25.0.4.1+1",
+      "version": "25.0.5.1+2",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4.1%2B1/OpenJDK25U-jdk_x64_mac_hotspot_25.0.4.1_1.tar.gz",
-      "sha256": "e6229d9504f7922053ab31821b9e6bee8761daf7b026a3476d1a027563009880",
-      "size": 120256199,
+      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5.1_2.tar.gz",
+      "sha256": "b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36",
+      "size": 120339006,
       "archive": "tar-gz",
-      "archive_root_name": "jdk-25.0.4.1+1",
+      "archive_root_name": "jdk-25.0.5.1+2",
       "archive_root_mode": "implicit",
       "archive_subroot": "Contents/Home",
       "installed_executable": "bin/java",
       "critical_files": [
         {
           "path": "bin/java",
-          "sha256": "59fc60560421c518941ee18771543a0510828a0ed20d275f783455160d65e74d"
+          "sha256": "3d3031b803720c41295558011be7601b1f0e9b4e4d23fb9c4d6fb47de5f2f16b"
         },
         {
           "path": "lib/modules",
-          "sha256": "ef0d95ef03f8267fd838011aab65867e1962a0b920f16445937a87a488a38de4"
+          "sha256": "2a33be5d163b87bad360dc21eda6ae5709468820f4ed83ed7cfa2b0bc7e4a736"
         }
       ]
     },
     {
       "id": "jdk-windows-x64",
-      "version": "25.0.4.1+1",
+      "version": "25.0.5.1+2",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4.1%2B1/OpenJDK25U-jdk_x64_windows_hotspot_25.0.4.1_1.zip",
-      "sha256": "00c847d804f4a78e9f04f2683faf14fed898535b177b7fc704486cb0284e9283",
-      "size": 141167264,
+      "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip",
+      "sha256": "849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b",
+      "size": 141295462,
       "archive": "zip",
-      "archive_root_name": "jdk-25.0.4.1+1",
+      "archive_root_name": "jdk-25.0.5.1+2",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/java.exe",
       "critical_files": [
         {
           "path": "bin/java.exe",
-          "sha256": "5808527e3dfc4eb285c7664ba356bc267055ef906e83ed4660d9f7976da7349b"
+          "sha256": "d412ea875f8d8441db42c15dfacb52d95e76ceaee72d58f4ef81c7a9e5836707"
         },
         {
           "path": "lib/modules",
-          "sha256": "092f78628f077ceb8ad4c324fd5f10695dcd2f317000747c5d326008f9cfddff"
+          "sha256": "21cd871e58594e03d51abde9f2d37c3bd2681592e5bca9249e0d01195cf87c99"
         }
       ]
     },
@@ -1848,13 +1848,13 @@
     },
     {
       "id": "kubectl-linux-arm64",
-      "version": "1.37.3",
+      "version": "1.37.4",
       "kind": "executable",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://dl.k8s.io/release/v1.37.3/bin/linux/arm64/kubectl",
-      "sha256": "da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f",
-      "size": 57868450,
+      "url": "https://dl.k8s.io/release/v1.37.4/bin/linux/arm64/kubectl",
+      "sha256": "266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871",
+      "size": 57999522,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1863,13 +1863,13 @@
     },
     {
       "id": "kubectl-linux-x64",
-      "version": "1.37.3",
+      "version": "1.37.4",
       "kind": "executable",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl",
-      "sha256": "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c",
-      "size": 61890722,
+      "url": "https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl",
+      "sha256": "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8",
+      "size": 61964450,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1878,13 +1878,13 @@
     },
     {
       "id": "kubectl-macos-arm64",
-      "version": "1.37.3",
+      "version": "1.37.4",
       "kind": "executable",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://dl.k8s.io/release/v1.37.3/bin/darwin/arm64/kubectl",
-      "sha256": "7ac1234e7731e902e5ab2153e2ed29bbe7abddd7b0be5ffd94afb7df47da8f27",
-      "size": 59609250,
+      "url": "https://dl.k8s.io/release/v1.37.4/bin/darwin/arm64/kubectl",
+      "sha256": "8d1fa50cc2f7d4bce004a0fd91c3e4d25cb4f8af4ba72c0ca2f6087c594b4e70",
+      "size": 59660194,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1893,13 +1893,13 @@
     },
     {
       "id": "kubectl-macos-x64",
-      "version": "1.37.3",
+      "version": "1.37.4",
       "kind": "executable",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://dl.k8s.io/release/v1.37.3/bin/darwin/amd64/kubectl",
-      "sha256": "82db1bc2b466e9f46ed36d609d8c10523a425664e6e648a666df252b9502fe9e",
-      "size": 63202672,
+      "url": "https://dl.k8s.io/release/v1.37.4/bin/darwin/amd64/kubectl",
+      "sha256": "c05ca5243893c412800aae8f5fbec76408775bc4df5bff20c0d174cc8a51f410",
+      "size": 63273712,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1908,13 +1908,13 @@
     },
     {
       "id": "kubectl-windows-arm64",
-      "version": "1.37.3",
+      "version": "1.37.4",
       "kind": "executable",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://dl.k8s.io/release/v1.37.3/bin/windows/arm64/kubectl.exe",
-      "sha256": "bf55dc93d14e9a49a57224e78088b6bb387564ff94c69090ac0ed22120f7f1f3",
-      "size": 58572288,
+      "url": "https://dl.k8s.io/release/v1.37.4/bin/windows/arm64/kubectl.exe",
+      "sha256": "70169e0334a33371bd9581b30ccbc74fb74c862154c8695a3db13256c1608d17",
+      "size": 58638336,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1923,13 +1923,13 @@
     },
     {
       "id": "kubectl-windows-x64",
-      "version": "1.37.3",
+      "version": "1.37.4",
       "kind": "executable",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://dl.k8s.io/release/v1.37.3/bin/windows/amd64/kubectl.exe",
-      "sha256": "98ee2ce86421b2e2ff24b4d3c081883487694371b8ca2e40e125f413677a5337",
-      "size": 63469568,
+      "url": "https://dl.k8s.io/release/v1.37.4/bin/windows/amd64/kubectl.exe",
+      "sha256": "f167b827e2592ab050128d6d73c6d369fad6e6092b89c27ef1c48b923688acee",
+      "size": 63541760,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1938,90 +1938,90 @@
     },
     {
       "id": "node-linux-arm64",
-      "version": "26.12.1",
+      "version": "26.15.0",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-linux-arm64.tar.xz",
-      "sha256": "42aa04922591ee5d4dbc7740d452621acf28508239daa512f5ee8c47ee224fdb",
-      "size": 33053712,
+      "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.xz",
+      "sha256": "9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af",
+      "size": 33372680,
       "archive": "tar-xz",
-      "archive_root_name": "node-v26.12.1-linux-arm64",
+      "archive_root_name": "node-v26.15.0-linux-arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/node"
     },
     {
       "id": "node-linux-x64",
-      "version": "26.12.1",
+      "version": "26.15.0",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-linux-x64.tar.xz",
-      "sha256": "6170b2d474e1c626f43cff3adc118df9fe3b573258a4fc3d850c8dbc6b079bbd",
-      "size": 34122264,
+      "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.xz",
+      "sha256": "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6",
+      "size": 34798980,
       "archive": "tar-xz",
-      "archive_root_name": "node-v26.12.1-linux-x64",
+      "archive_root_name": "node-v26.15.0-linux-x64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/node"
     },
     {
       "id": "node-macos-arm64",
-      "version": "26.12.1",
+      "version": "26.15.0",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-darwin-arm64.tar.xz",
-      "sha256": "18830bf448fe187c650dc28c98aa8c968ed1d40b6dd032c081e70a384a1bf660",
-      "size": 30665104,
+      "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.xz",
+      "sha256": "301ba5407ac685098145d542eebcba79937595064d4b65a57a94321821c2cf1f",
+      "size": 30716096,
       "archive": "tar-xz",
-      "archive_root_name": "node-v26.12.1-darwin-arm64",
+      "archive_root_name": "node-v26.15.0-darwin-arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/node"
     },
     {
       "id": "node-macos-x64",
-      "version": "26.12.1",
+      "version": "26.15.0",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-darwin-x64.tar.xz",
-      "sha256": "69316aaafb4dfcb25ac7b9a460f5c60928a37580284fde410144d0e6c8672d0f",
-      "size": 32733984,
+      "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-x64.tar.xz",
+      "sha256": "6ea62e191315c53c3151e0e28ea4bf7c170b72872774d34f9d7176b5f411aa22",
+      "size": 32735412,
       "archive": "tar-xz",
-      "archive_root_name": "node-v26.12.1-darwin-x64",
+      "archive_root_name": "node-v26.15.0-darwin-x64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "bin/node"
     },
     {
       "id": "node-windows-arm64",
-      "version": "26.12.1",
+      "version": "26.15.0",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-arm64.zip",
-      "sha256": "34567581ee63967b37afb6b7a0cc63a2d550a43d5d838adb75982d7e356f2e2c",
-      "size": 37275911,
+      "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-arm64.zip",
+      "sha256": "bc314197252db356d936f0e3d9c5e6f7fe3440769d1e34360994dae99cbdf32b",
+      "size": 36840146,
       "archive": "zip",
-      "archive_root_name": "node-v26.12.1-win-arm64",
+      "archive_root_name": "node-v26.15.0-win-arm64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "node.exe"
     },
     {
       "id": "node-windows-x64",
-      "version": "26.12.1",
+      "version": "26.15.0",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-x64.zip",
-      "sha256": "b3efd5c70cba3308ed46e7e699a9b8aac075bbc6b027fcb39c84c31acc25e2b4",
-      "size": 41901456,
+      "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip",
+      "sha256": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53",
+      "size": 41178511,
       "archive": "zip",
-      "archive_root_name": "node-v26.12.1-win-x64",
+      "archive_root_name": "node-v26.15.0-win-x64",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "node.exe"
@@ -2043,13 +2043,13 @@
     },
     {
       "id": "powershell-linux-arm64",
-      "version": "7.6.9",
+      "version": "7.7.1",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.9/powershell-7.6.9-linux-arm64.tar.gz",
-      "sha256": "02eb9991af447c7e7fe881acde195961afd397c40b8eb1c2b3856b84ec2d85f2",
-      "size": 69453981,
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-linux-arm64.tar.gz",
+      "sha256": "e406d329edfec0a7c14b97acfce69c58365a4c709c8b682f1b4f71c0988d8ea1",
+      "size": 72833711,
       "archive": "tar-gz",
       "archive_root_name": "powershell",
       "archive_root_mode": "synthetic",
@@ -2058,31 +2058,31 @@
       "critical_files": [
         {
           "path": "pwsh",
-          "sha256": "8c448bde9ef48f7507ae7658948ea9191fda744a4c595fa3fc1e8ab52774bc8f"
+          "sha256": "5ce7e0ff2c19192b4b3a7b8c6161d9e77ae97dca81f463e955cb7c2fcfa8df56"
         },
         {
           "path": "pwsh.dll",
-          "sha256": "61d46c727bbb588c50e1ba58f70d058cd25efc02f480430a06535e4d4bb34c1f"
+          "sha256": "c29c8e36e89f1b70d6acd9eef5135ce6abea605f7787e21332e4978c2a7cab1c"
         },
         {
           "path": "pwsh.runtimeconfig.json",
-          "sha256": "f575c7bd85b8ac1b1fdd4dc6cdaf7798688c5aec48dbd971e5d79d8b3d755e6b"
+          "sha256": "733ac5f0f028f08bd97692bfbfbda1a05a9bb6d3cca9f63869ba9a08711589da"
         },
         {
           "path": "System.Management.Automation.dll",
-          "sha256": "7902ae2660e308daeeb09446d69427c038ac22fb8bb6afd1ebe39a29a55f7b12"
+          "sha256": "2eb42969e38ad0cdec81b84321f5ba1b1ab680b6695a3649948724b235bd3154"
         }
       ]
     },
     {
       "id": "powershell-linux-x64",
-      "version": "7.6.9",
+      "version": "7.7.1",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.9/powershell-7.6.9-linux-x64.tar.gz",
-      "sha256": "1da6d6d6035d651f20e70ddee7c4c15ac6ab8b9fb40ee92240d91263f28a884b",
-      "size": 73399520,
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-linux-x64.tar.gz",
+      "sha256": "a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb",
+      "size": 76891659,
       "archive": "tar-gz",
       "archive_root_name": "powershell",
       "archive_root_mode": "synthetic",
@@ -2091,31 +2091,31 @@
       "critical_files": [
         {
           "path": "pwsh",
-          "sha256": "c561baa659f1d0a5e9482684fc26e377b6fb8178b74f5e4fbb0ba0ea38f6a126"
+          "sha256": "474a7114fdefc87d51418e8893a98b20387b0e84d10333cff33604c6c658a5fa"
         },
         {
           "path": "pwsh.dll",
-          "sha256": "82b4500b0eee37915f86a69f2894d8713089b98960391c23ad74697baa64e49f"
+          "sha256": "341b53b7b6670a02e65929b88d46b126d1c4bc63603f670a8cc477b889003289"
         },
         {
           "path": "pwsh.runtimeconfig.json",
-          "sha256": "f575c7bd85b8ac1b1fdd4dc6cdaf7798688c5aec48dbd971e5d79d8b3d755e6b"
+          "sha256": "733ac5f0f028f08bd97692bfbfbda1a05a9bb6d3cca9f63869ba9a08711589da"
         },
         {
           "path": "System.Management.Automation.dll",
-          "sha256": "40b47fda1736bd15d6b8f259f140114e4c9100f9deb07532dbbdf7330c38273b"
+          "sha256": "cf377a2e1ea89f2269175aedfc31917f9c689207ae28cfaab747a593e70e4322"
         }
       ]
     },
     {
       "id": "powershell-macos-arm64",
-      "version": "7.6.9",
+      "version": "7.7.1",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.9/powershell-7.6.9-osx-arm64.tar.gz",
-      "sha256": "a1c7e98ac403da4be5ba75c1c5855af272de7787a91d478c4267466fe58fc1af",
-      "size": 68117310,
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-osx-arm64.tar.gz",
+      "sha256": "3f52dfa9246041c054f5014f43662e0823c25ad4a0e61401c878ad15b7863e27",
+      "size": 71594190,
       "archive": "tar-gz",
       "archive_root_name": "powershell",
       "archive_root_mode": "synthetic",
@@ -2124,31 +2124,31 @@
       "critical_files": [
         {
           "path": "pwsh",
-          "sha256": "d0b8f653337f5b3fb666a5f3d931891cb62967af21166ba36189d05503550ff9"
+          "sha256": "1a1f48c010fb43717c90600749f86451a1bb9fac4f5ce74fa463a37ff0351498"
         },
         {
           "path": "pwsh.dll",
-          "sha256": "7ad122f384959a4b62e1344b30f2a54b4b00f7b2de74bcf43806f388c8e21902"
+          "sha256": "15ec9135989cff8a475b7e8f6f323f13e77a3182fc7c778c10f87d9931f22055"
         },
         {
           "path": "pwsh.runtimeconfig.json",
-          "sha256": "f575c7bd85b8ac1b1fdd4dc6cdaf7798688c5aec48dbd971e5d79d8b3d755e6b"
+          "sha256": "733ac5f0f028f08bd97692bfbfbda1a05a9bb6d3cca9f63869ba9a08711589da"
         },
         {
           "path": "System.Management.Automation.dll",
-          "sha256": "fcc64e00fc49eee4a910d2477d7d708b6ab49cf8aa9a9705ff1794eb9b3ec47a"
+          "sha256": "53f57ad65924d1748add305b07046343bcf7c3ac4e0d65a8520a0775e2b4c957"
         }
       ]
     },
     {
       "id": "powershell-macos-x64",
-      "version": "7.6.9",
+      "version": "7.7.1",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.9/powershell-7.6.9-osx-x64.tar.gz",
-      "sha256": "a5aa2308a7e9664510a5c93d5b337fd524ff7dc14b8a637fb6144a2bbaa298ae",
-      "size": 72191261,
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-osx-x64.tar.gz",
+      "sha256": "d81d48109194f69b072c2bb518d6adabb5d9b5e7e29df81f1356ab426fb84d90",
+      "size": 76000828,
       "archive": "tar-gz",
       "archive_root_name": "powershell",
       "archive_root_mode": "synthetic",
@@ -2157,31 +2157,31 @@
       "critical_files": [
         {
           "path": "pwsh",
-          "sha256": "e79e92b7482aad6e55642e8f101d02cc9ed1a7ae502525e84df701d6e71e20e7"
+          "sha256": "f6848e94a5b752799e0f4d0b5f3f66342bb217cc53192f1c13cc089a7e744b2e"
         },
         {
           "path": "pwsh.dll",
-          "sha256": "067be67cc4ea136e8dbfa99ef9ba90c2713ce6274239746ef0409ba0f21f3b22"
+          "sha256": "a81687cc6ace5ca68cf4f005aa3fd5e55b426046a6410f5fb433ab9a74777df5"
         },
         {
           "path": "pwsh.runtimeconfig.json",
-          "sha256": "f575c7bd85b8ac1b1fdd4dc6cdaf7798688c5aec48dbd971e5d79d8b3d755e6b"
+          "sha256": "733ac5f0f028f08bd97692bfbfbda1a05a9bb6d3cca9f63869ba9a08711589da"
         },
         {
           "path": "System.Management.Automation.dll",
-          "sha256": "ec0370d4fa886b2cfcbc5a29ee0ff8f6e3f3aa4c26733e0160ba8f3c94b7198e"
+          "sha256": "c530c9612e9a3af0db88bc5b1a98b10f69c05a201685b5008ec6fd47d4afeb0b"
         }
       ]
     },
     {
       "id": "powershell-windows-arm64",
-      "version": "7.6.9",
+      "version": "7.7.1",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.9/PowerShell-7.6.9-win-arm64.zip",
-      "sha256": "2157fb002178e606c2a5532c56647118d90d029742f04d4900a71e3b478c2363",
-      "size": 102310068,
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-arm64.zip",
+      "sha256": "b0717912547d5ec7c1cf02ab61543fe1034ac6d1e91a4bba96d317cab5b9fe42",
+      "size": 107954303,
       "archive": "zip",
       "archive_root_name": "powershell",
       "archive_root_mode": "synthetic",
@@ -2190,31 +2190,31 @@
       "critical_files": [
         {
           "path": "pwsh.exe",
-          "sha256": "bbdf538aea81c09f60732219b451a26c64f6f2b22bee05eeece13dba909d36e4"
+          "sha256": "46000e0da7333b97a1433a699ce5a888223d2020686d76ccc96d899f90a658b1"
         },
         {
           "path": "pwsh.dll",
-          "sha256": "b8124ca521049a53971281ee27595bb09f1df007384eba3c391749921f6a49a6"
+          "sha256": "275ced72d78afa721efa858e1ff0777c6acbb4ed34c07fc351311d63cd24042e"
         },
         {
           "path": "pwsh.runtimeconfig.json",
-          "sha256": "e19382339515417833c15ce346a6f5f3b4ec97257cb25f01769b466b8f61f556"
+          "sha256": "cd9860654596e8685bfeed9e126e6d2ab877c06ebee8b4c5c8c77122e5aa4616"
         },
         {
           "path": "System.Management.Automation.dll",
-          "sha256": "f82aec50654fb98456fe748ec81a8f2916a3f9a650d5f08f2afa28230867ca59"
+          "sha256": "fae10e39678bd4d739222536ce9781b2ff164405fe806d8c69f1a485f8a4fc45"
         }
       ]
     },
     {
       "id": "powershell-windows-x64",
-      "version": "7.6.9",
+      "version": "7.7.1",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.9/PowerShell-7.6.9-win-x64.zip",
-      "sha256": "ce7484804c0f0ad4dda10c958e71acdaf7eebfb22505c1b480f89e0e9f1da94d",
-      "size": 109620855,
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip",
+      "sha256": "8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48",
+      "size": 115465936,
       "archive": "zip",
       "archive_root_name": "powershell",
       "archive_root_mode": "synthetic",
@@ -2223,25 +2223,25 @@
       "critical_files": [
         {
           "path": "pwsh.exe",
-          "sha256": "2a6769a3330dc1084d0154bfde7d164ab750ca7f700f313f9d417c1be78b2233"
+          "sha256": "1d95a10b09d3d2de2afbd95b2094a7de1c4c7196381b73c4a47cb3338109861d"
         },
         {
           "path": "pwsh.dll",
-          "sha256": "682c403fd13e667ff9c67f28750c8fedec8ad60f962662d83642b48a6c3f2154"
+          "sha256": "a4c5aa7b1a71b4ab8a0ba9c78fe6d51fdc89387fb5b5a50d4ec1145380d023d8"
         },
         {
           "path": "pwsh.runtimeconfig.json",
-          "sha256": "e19382339515417833c15ce346a6f5f3b4ec97257cb25f01769b466b8f61f556"
+          "sha256": "cd9860654596e8685bfeed9e126e6d2ab877c06ebee8b4c5c8c77122e5aa4616"
         },
         {
           "path": "System.Management.Automation.dll",
-          "sha256": "e767f5c26347b254dd06fa0b65e18424cc4eb93fc3102c5a8fdd9dd88355db97"
+          "sha256": "e665befcf76b98296fa4a35e6d97e3a19d63123dd7033f8cfd0b9c2ec250fe93"
         }
       ]
     },
     {
       "id": "registry-image-linux-x64",
-      "version": "3.1.2",
+      "version": "3.1.4",
       "kind": "container-image",
       "platform": "linux-x64",
       "architecture": "x64",
@@ -2251,14 +2251,14 @@
       "archive_root_mode": null,
       "archive_subroot": null,
       "installed_executable": null,
-      "url": "oci://registry:3.1.2@sha256:01cd312e67026f06f5d89c3e133a4a9adc7cb9eeb9b1194e0b2954dfd770efd2",
-      "sha256": "01cd312e67026f06f5d89c3e133a4a9adc7cb9eeb9b1194e0b2954dfd770efd2",
+      "url": "oci://registry:3.1.4@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2",
+      "sha256": "478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2",
       "upstream": [
         {
           "feed": {
             "kind": "oci-tag",
             "repository": "registry-1.docker.io/library/registry",
-            "tag": "3.1.2"
+            "tag": "3.1.4"
           }
         },
         {
@@ -2273,90 +2273,90 @@
     },
     {
       "id": "ripgrep-linux-arm64",
-      "version": "15.2.0",
+      "version": "16.0.0",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-unknown-linux-musl.tar.gz",
-      "sha256": "800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915",
-      "size": 1982561,
+      "url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-unknown-linux-musl.tar.gz",
+      "sha256": "374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110",
+      "size": 1988157,
       "archive": "tar-gz",
-      "archive_root_name": "ripgrep-15.2.0-aarch64-unknown-linux-musl",
+      "archive_root_name": "ripgrep-16.0.0-aarch64-unknown-linux-musl",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "rg"
     },
     {
       "id": "ripgrep-linux-x64",
-      "version": "15.2.0",
+      "version": "16.0.0",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz",
-      "sha256": "33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c",
-      "size": 2265718,
+      "url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0",
+      "size": 2230229,
       "archive": "tar-gz",
-      "archive_root_name": "ripgrep-15.2.0-x86_64-unknown-linux-musl",
+      "archive_root_name": "ripgrep-16.0.0-x86_64-unknown-linux-musl",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "rg"
     },
     {
       "id": "ripgrep-macos-arm64",
-      "version": "15.2.0",
+      "version": "16.0.0",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-apple-darwin.tar.gz",
-      "sha256": "3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4",
-      "size": 1764284,
+      "url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "5a145656d5067144001bfce6648767fd3254599aa736f1ffdb7fb907760b8ca1",
+      "size": 1750703,
       "archive": "tar-gz",
-      "archive_root_name": "ripgrep-15.2.0-aarch64-apple-darwin",
+      "archive_root_name": "ripgrep-16.0.0-aarch64-apple-darwin",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "rg"
     },
     {
       "id": "ripgrep-macos-x64",
-      "version": "15.2.0",
+      "version": "16.0.0",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-apple-darwin.tar.gz",
-      "sha256": "af7825fcc69a2afc7a7aea55fc9af90e26421d8f20fe59df32e233c0b8a231c1",
-      "size": 1878284,
+      "url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-apple-darwin.tar.gz",
+      "sha256": "aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa",
+      "size": 1855282,
       "archive": "tar-gz",
-      "archive_root_name": "ripgrep-15.2.0-x86_64-apple-darwin",
+      "archive_root_name": "ripgrep-16.0.0-x86_64-apple-darwin",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "rg"
     },
     {
       "id": "ripgrep-windows-arm64",
-      "version": "15.2.0",
+      "version": "16.0.0",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-pc-windows-msvc.zip",
-      "sha256": "e4abca10c3a64ebea742667dd7009449d49403db5460dd6873e389fa2945360f",
-      "size": 1640124,
+      "url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-pc-windows-msvc.zip",
+      "sha256": "3302ede09745d33ca2b287bf3c6434c54cb35c3b408a7d3a265939961add5a1a",
+      "size": 1672586,
       "archive": "zip",
-      "archive_root_name": "ripgrep-15.2.0-aarch64-pc-windows-msvc",
+      "archive_root_name": "ripgrep-16.0.0-aarch64-pc-windows-msvc",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "rg.exe"
     },
     {
       "id": "ripgrep-windows-x64",
-      "version": "15.2.0",
+      "version": "16.0.0",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip",
-      "sha256": "71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5",
-      "size": 1789611,
+      "url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931",
+      "size": 1782487,
       "archive": "zip",
-      "archive_root_name": "ripgrep-15.2.0-x86_64-pc-windows-msvc",
+      "archive_root_name": "ripgrep-16.0.0-x86_64-pc-windows-msvc",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "rg.exe"
@@ -2367,8 +2367,8 @@
       "kind": "container-image",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:627c758ee483d3b3fda657ecb779bbee4b52c4f82ae140a2f1365686ac9aac79",
-      "sha256": "627c758ee483d3b3fda657ecb779bbee4b52c4f82ae140a2f1365686ac9aac79",
+      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:7ffd4833cb9e727c2dc1fc39e01b3d21fa3f96de843c0007f3ecb7e3546c906b",
+      "sha256": "7ffd4833cb9e727c2dc1fc39e01b3d21fa3f96de843c0007f3ecb7e3546c906b",
       "size": null,
       "archive": null,
       "archive_root_name": null,
@@ -2392,8 +2392,8 @@
       "kind": "container-image",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:dff4ec57d90046a7283aafc314298380be82bfeccb9ad0f1b36c4ebe74aabe78",
-      "sha256": "dff4ec57d90046a7283aafc314298380be82bfeccb9ad0f1b36c4ebe74aabe78",
+      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:13c3a4730eb95706b075e0d462b1a8ba1e6a21a60236e63710fe1dd6cf9b8a04",
+      "sha256": "13c3a4730eb95706b075e0d462b1a8ba1e6a21a60236e63710fe1dd6cf9b8a04",
       "size": null,
       "archive": null,
       "archive_root_name": null,
@@ -2413,13 +2413,13 @@
     },
     {
       "id": "rustup-linux-arm64",
-      "version": "1.29.2",
+      "version": "1.29.3",
       "kind": "executable",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://static.rust-lang.org/rustup/archive/1.29.2/aarch64-unknown-linux-gnu/rustup-init",
-      "sha256": "a9c168dbea81a84671c6b7a5c1795cb0eb699020110d107ddfca427bd797e697",
-      "size": 19930504,
+      "url": "https://static.rust-lang.org/rustup/archive/1.29.3/aarch64-unknown-linux-gnu/rustup-init",
+      "sha256": "9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282",
+      "size": 20172120,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2428,13 +2428,13 @@
     },
     {
       "id": "rustup-linux-x64",
-      "version": "1.29.2",
+      "version": "1.29.3",
       "kind": "executable",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init",
-      "sha256": "5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4",
-      "size": 21139856,
+      "url": "https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init",
+      "sha256": "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
+      "size": 21347088,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2443,13 +2443,13 @@
     },
     {
       "id": "rustup-macos-arm64",
-      "version": "1.29.2",
+      "version": "1.29.3",
       "kind": "executable",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://static.rust-lang.org/rustup/archive/1.29.2/aarch64-apple-darwin/rustup-init",
-      "sha256": "f7c7e11eb2e07f006e532a8aaac77b32f4527d305ac386c0c633ca6133d35ca9",
-      "size": 11321792,
+      "url": "https://static.rust-lang.org/rustup/archive/1.29.3/aarch64-apple-darwin/rustup-init",
+      "sha256": "63752a1919a3a4793173ec70f8f212621a7ce38ba6a246095984482f4de20f9f",
+      "size": 11408656,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2458,13 +2458,13 @@
     },
     {
       "id": "rustup-macos-x64",
-      "version": "1.29.2",
+      "version": "1.29.3",
       "kind": "executable",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-apple-darwin/rustup-init",
-      "sha256": "b9610730ddeef52765723847866fd1e3540b2bf7d5ab0c324aa143a5edf25ba0",
-      "size": 12911072,
+      "url": "https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-apple-darwin/rustup-init",
+      "sha256": "bc107f1fb0228de7fa32413c89c1b305cea9cd256e94b01150cd054128145429",
+      "size": 13041240,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2473,13 +2473,13 @@
     },
     {
       "id": "rustup-windows-arm64",
-      "version": "1.29.2",
+      "version": "1.29.3",
       "kind": "executable",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://static.rust-lang.org/rustup/archive/1.29.2/aarch64-pc-windows-msvc/rustup-init.exe",
-      "sha256": "58005a321c5dcb9c4457c0a13bb5d6a56a5793efaef429004edaa1db33019b59",
-      "size": 11277824,
+      "url": "https://static.rust-lang.org/rustup/archive/1.29.3/aarch64-pc-windows-msvc/rustup-init.exe",
+      "sha256": "407e0d72f81d26a01f9d032b8317908cbb2917ba22765474b682b41390792ad9",
+      "size": 11361792,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2488,13 +2488,13 @@
     },
     {
       "id": "rustup-windows-x64",
-      "version": "1.29.2",
+      "version": "1.29.3",
       "kind": "executable",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-pc-windows-msvc/rustup-init.exe",
-      "sha256": "00f139da614dced87d3c3d4121c43eebdac3c1bf8a5ee86b9d80dfd71c8d70fd",
-      "size": 12724224,
+      "url": "https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-pc-windows-msvc/rustup-init.exe",
+      "sha256": "38027d51d69a5d05493627a0634dbea52d6cd793c8f072d2373d3f4163eec7db",
+      "size": 12839424,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2503,139 +2503,139 @@
     },
     {
       "id": "sccache-linux-arm64",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/mozilla/sccache/releases/download/v0.19.0/sccache-v0.19.0-aarch64-unknown-linux-musl.tar.gz",
-      "sha256": "3e47fc4a71b1ddd1b4294a0de9d34498922fdf41e3cd0bda5df3954e3d6deb9d",
-      "size": 9122840,
+      "url": "https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-aarch64-unknown-linux-musl.tar.gz",
+      "sha256": "3665b29aa28a6bf40eb13cbc559a0597822d3cf6c868015de1dacd8372266918",
+      "size": 9050327,
       "archive": "tar-gz",
-      "archive_root_name": "sccache-v0.19.0-aarch64-unknown-linux-musl",
+      "archive_root_name": "sccache-v0.21.0-aarch64-unknown-linux-musl",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "sccache",
       "critical_files": [
         {
           "path": "sccache",
-          "sha256": "c192919f21426298532538710488c6c2f0784516ee8b34bb971fb003963526b4"
+          "sha256": "6c312f0a234eaf5f9ae7f15c93faf3ea8074ff1ea451905e9756f9b600aa7909"
         }
       ]
     },
     {
       "id": "sccache-linux-x64",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/mozilla/sccache/releases/download/v0.19.0/sccache-v0.19.0-x86_64-unknown-linux-musl.tar.gz",
-      "sha256": "aa73c7270c997894038c0d8f0d297865f57569e1687883322bc431713d4bb9dd",
-      "size": 9879308,
+      "url": "https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80",
+      "size": 10586771,
       "archive": "tar-gz",
-      "archive_root_name": "sccache-v0.19.0-x86_64-unknown-linux-musl",
+      "archive_root_name": "sccache-v0.21.0-x86_64-unknown-linux-musl",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "sccache",
       "critical_files": [
         {
           "path": "sccache",
-          "sha256": "0b44834be857e21b026f7db49a7762023fedb5eb5ed60725a66f698d8d79a34b"
+          "sha256": "0d9adcd5f95857aa5a4e04bd9db0d22e95c9f0c395f34f9a85d40e7e233c0889"
         }
       ]
     },
     {
       "id": "sccache-macos-arm64",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/mozilla/sccache/releases/download/v0.19.0/sccache-v0.19.0-aarch64-apple-darwin.tar.gz",
-      "sha256": "a35a0b7d622618774bc1bb8102d72562dfb21e619f88b153b370d7f89bc286af",
-      "size": 8161190,
+      "url": "https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "64d017986906adbec6cadbae46d3c43ede9ce9a330c5a79fc4f00aaa80abecb1",
+      "size": 8582696,
       "archive": "tar-gz",
-      "archive_root_name": "sccache-v0.19.0-aarch64-apple-darwin",
+      "archive_root_name": "sccache-v0.21.0-aarch64-apple-darwin",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "sccache",
       "critical_files": [
         {
           "path": "sccache",
-          "sha256": "d81ba04c41e6d772f7ecc83fe8f26f2f8b25f2cf3a730049c926c7592c819290"
+          "sha256": "0664dcc45493f213175a68e1ac2f15bd15806b49f85929075944b00cddc364b1"
         }
       ]
     },
     {
       "id": "sccache-macos-x64",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/mozilla/sccache/releases/download/v0.19.0/sccache-v0.19.0-x86_64-apple-darwin.tar.gz",
-      "sha256": "2db7344bb96de350df79cd9f0124dd4e9baa47b3de2fac1e63e1346b66b20684",
-      "size": 9401024,
+      "url": "https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-apple-darwin.tar.gz",
+      "sha256": "6147262d206bc0ab3ceff0bae4abdcbc22e9e0ff9993aea1f1d56217b84157de",
+      "size": 10022491,
       "archive": "tar-gz",
-      "archive_root_name": "sccache-v0.19.0-x86_64-apple-darwin",
+      "archive_root_name": "sccache-v0.21.0-x86_64-apple-darwin",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "sccache",
       "critical_files": [
         {
           "path": "sccache",
-          "sha256": "3cfabdf4d282e8c83cf98ff935cf368a73efab42c70c3efeaa14cfe5083a310e"
+          "sha256": "0867c07496ad3f304ab617e7703dc660110c1651264eefa307cafdff28110ae6"
         }
       ]
     },
     {
       "id": "sccache-windows-arm64",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/mozilla/sccache/releases/download/v0.19.0/sccache-v0.19.0-aarch64-pc-windows-msvc.zip",
-      "sha256": "66d20f1ea5e29f4f309136323635b864e1d8f0a8b587abbc22271bc22d439a5a",
-      "size": 9349244,
+      "url": "https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-aarch64-pc-windows-msvc.zip",
+      "sha256": "988c9033f0f3eef86bc999729eed1f24ab5ccac0e6f749605549e609f8f70c72",
+      "size": 9213065,
       "archive": "zip",
-      "archive_root_name": "sccache-v0.19.0-aarch64-pc-windows-msvc",
+      "archive_root_name": "sccache-v0.21.0-aarch64-pc-windows-msvc",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "sccache.exe",
       "critical_files": [
         {
           "path": "sccache.exe",
-          "sha256": "b31f677701b0a1ddc1790c4b5705d2ad7f6f9ba5f80a559c369b61172358dbf4"
+          "sha256": "0ad7442e06716422999be6b9dc4f21b28b7216513a519f8c1c3b795133a6d069"
         }
       ]
     },
     {
       "id": "sccache-windows-x64",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/mozilla/sccache/releases/download/v0.19.0/sccache-v0.19.0-x86_64-pc-windows-msvc.zip",
-      "sha256": "28be8c61f6b2c89b9eb2869f6af7f78e6f992e78a8abae0ce855fcc129cbeac1",
-      "size": 9830245,
+      "url": "https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "1a2b19e68170ce500784a9d252c2a63eeca37fe5649bccb6a6bc681072241a34",
+      "size": 10670148,
       "archive": "zip",
-      "archive_root_name": "sccache-v0.19.0-x86_64-pc-windows-msvc",
+      "archive_root_name": "sccache-v0.21.0-x86_64-pc-windows-msvc",
       "archive_root_mode": "implicit",
       "archive_subroot": null,
       "installed_executable": "sccache.exe",
       "critical_files": [
         {
           "path": "sccache.exe",
-          "sha256": "ba5542107b245431e37011110c1929d635e3a8e52cc98d35c4b01d0aa328b5a5"
+          "sha256": "9ce2c161920d54a682b98da9f19f71fadf3a98aa02dce54115323e921b01a95f"
         }
       ]
     },
     {
       "id": "stripe-linux-arm64",
-      "version": "1.56.0",
+      "version": "1.56.4",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_arm64.tar.gz",
-      "sha256": "a79edc6544a4fc22cd67cd1934ef6c6dc1b17f661d40e7284fa4f18dbdfdeb43",
-      "size": 10658642,
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_linux_arm64.tar.gz",
+      "sha256": "a7966622ed19969ba999fbac08b9a510b5a52cb36e2a8a7c7bb97b23b7174a33",
+      "size": 10750863,
       "archive": "tar-gz",
       "archive_root_name": "stripe-release",
       "archive_root_mode": "synthetic",
@@ -2644,13 +2644,13 @@
     },
     {
       "id": "stripe-linux-x64",
-      "version": "1.56.0",
+      "version": "1.56.4",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_linux_x86_64.tar.gz",
-      "sha256": "85c1508970251f7d0e99938e3d76a05fb85c6cf7d81237c2e7eb4f13cf2cc367",
-      "size": 11791666,
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_linux_x86_64.tar.gz",
+      "sha256": "d0e3f0d3dcdd079cf5aa50358bac476da40d990b52b33bde7c714ee876abac2b",
+      "size": 11890815,
       "archive": "tar-gz",
       "archive_root_name": "stripe-release",
       "archive_root_mode": "synthetic",
@@ -2659,13 +2659,13 @@
     },
     {
       "id": "stripe-macos-arm64",
-      "version": "1.56.0",
+      "version": "1.56.4",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_arm64.tar.gz",
-      "sha256": "655c4cf90b99c4aa79175c3ee1a9b59f478b7b74cb57052a5b0c829db7c7e9e7",
-      "size": 11054363,
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_mac-os_arm64.tar.gz",
+      "sha256": "01aabb110cf1e3e547cf3f35e0c332a4a2e7df469775c3c52628adcae4bf5f2a",
+      "size": 11158211,
       "archive": "tar-gz",
       "archive_root_name": "stripe-release",
       "archive_root_mode": "synthetic",
@@ -2674,13 +2674,13 @@
     },
     {
       "id": "stripe-macos-x64",
-      "version": "1.56.0",
+      "version": "1.56.4",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_mac-os_x86_64.tar.gz",
-      "sha256": "f89fb33079f55775c4b36540cf487a6adc5726c463b3c84f7dfda88af61a99b7",
-      "size": 12198513,
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_mac-os_x86_64.tar.gz",
+      "sha256": "bef034e71e328084da587d62247e2afc29ca3dd3743e548018954f96077b7dd7",
+      "size": 12311303,
       "archive": "tar-gz",
       "archive_root_name": "stripe-release",
       "archive_root_mode": "synthetic",
@@ -2689,13 +2689,13 @@
     },
     {
       "id": "stripe-windows-x64",
-      "version": "1.56.0",
+      "version": "1.56.4",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.0/stripe_1.56.0_windows_x86_64.zip",
-      "sha256": "b38efb3d90eb4f2856092ee31e713e0496cc49425f0fc14f9a93c888e40d80bb",
-      "size": 11962992,
+      "url": "https://github.com/stripe/stripe-cli/releases/download/v1.56.4/stripe_1.56.4_windows_x86_64.zip",
+      "sha256": "e27545a08d4cbf89985f3e44131ec8d4a2fef949d946be8528189b7b512c8bb6",
+      "size": 12063988,
       "archive": "zip",
       "archive_root_name": "stripe-release",
       "archive_root_mode": "synthetic",
@@ -2794,13 +2794,13 @@
     },
     {
       "id": "uv-linux-arm64",
-      "version": "0.13.5",
+      "version": "0.13.15",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-unknown-linux-gnu.tar.gz",
-      "sha256": "4bb69cf95ed13f23713bb7bc09f241896ea0c75b7c557e615a20604b82f9c403",
-      "size": 15914298,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767",
+      "size": 16705348,
       "archive": "tar-gz",
       "archive_root_name": "uv-aarch64-unknown-linux-gnu",
       "archive_root_mode": "implicit",
@@ -2809,19 +2809,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "2914576f11ea3e2f66145703b8e15acc4a9bf0c2409f6b699cd3914966f26460"
+          "sha256": "f42a13c183802fdcafae6c972b9c0ed23a62a198c6421b9235561c8c732a5d11"
         }
       ]
     },
     {
       "id": "uv-linux-x64",
-      "version": "0.13.5",
+      "version": "0.13.15",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-unknown-linux-gnu.tar.gz",
-      "sha256": "f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f",
-      "size": 16682639,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab",
+      "size": 17665243,
       "archive": "tar-gz",
       "archive_root_name": "uv-x86_64-unknown-linux-gnu",
       "archive_root_mode": "implicit",
@@ -2830,19 +2830,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "8a70db72685b7138121bfcda71fa1a00cb709ed9f1fdc4ecf1dd871e8e167e52"
+          "sha256": "47c768c92ed361f861eb2dad29f78737499b32cb5c4580cbac094fcba02d68b4"
         }
       ]
     },
     {
       "id": "uv-macos-arm64",
-      "version": "0.13.5",
+      "version": "0.13.15",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-apple-darwin.tar.gz",
-      "sha256": "743f85035a1996ecb350659e01cd9faea9709829be09b1b4b03c73eaf3c9cd73",
-      "size": 14365303,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz",
+      "sha256": "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21",
+      "size": 14977747,
       "archive": "tar-gz",
       "archive_root_name": "uv-aarch64-apple-darwin",
       "archive_root_mode": "implicit",
@@ -2851,19 +2851,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "7dad6047467a9d6b081c033cb3efed9ba39a4799c698d09e6cd598f3a6a32338"
+          "sha256": "fbcf4b4edc568df6bf7340a5d2521bc8e1312f95f04a69b6f0e82e28214e1d30"
         }
       ]
     },
     {
       "id": "uv-macos-x64",
-      "version": "0.13.5",
+      "version": "0.13.15",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-apple-darwin.tar.gz",
-      "sha256": "b0f52b0e3945b4107d89024ea38e625683011fbfc05a0d98f9fa2d6dcee28c66",
-      "size": 17167423,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-apple-darwin.tar.gz",
+      "sha256": "75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5",
+      "size": 18025455,
       "archive": "tar-gz",
       "archive_root_name": "uv-x86_64-apple-darwin",
       "archive_root_mode": "implicit",
@@ -2872,19 +2872,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "7ed737e90584ec4f77edb50f64a9c420f8f878c4e3328ca9a2ba4585ca3b80f8"
+          "sha256": "f142d73713a262299c1ace1550bf4773a8c46b9f1f931b59433cfee18356a364"
         }
       ]
     },
     {
       "id": "uv-windows-arm64",
-      "version": "0.13.5",
+      "version": "0.13.15",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-pc-windows-msvc.zip",
-      "sha256": "09f47edf90726084a70f9426f6e3ca4f46e9bf7cbf23b1716ec64d60b055fae3",
-      "size": 15439089,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-pc-windows-msvc.zip",
+      "sha256": "3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055",
+      "size": 16191729,
       "archive": "zip",
       "archive_root_name": "uv-aarch64-pc-windows-msvc",
       "archive_root_mode": "synthetic",
@@ -2893,19 +2893,19 @@
       "critical_files": [
         {
           "path": "uv.exe",
-          "sha256": "9690c472d1f5c9c57b5919512c64024dfff872d3e35be8f1892fe895a502b913"
+          "sha256": "cae1bde71e56ddb730a27a992b1811cde67a6c7f39164b3129f8794d25240c69"
         }
       ]
     },
     {
       "id": "uv-windows-x64",
-      "version": "0.13.5",
+      "version": "0.13.15",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-pc-windows-msvc.zip",
-      "sha256": "a38b8d1902b7cfbc76b423ba1bb456f623f42064cdc72628b6075b89afd1019a",
-      "size": 15264056,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip",
+      "sha256": "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c",
+      "size": 16060919,
       "archive": "zip",
       "archive_root_name": "uv-x86_64-pc-windows-msvc",
       "archive_root_mode": "synthetic",
@@ -2914,19 +2914,19 @@
       "critical_files": [
         {
           "path": "uv.exe",
-          "sha256": "f45d1cb9d9140ca6d3f4005fdfc0ebeccf849fd04d1dc85804155cb923f1597b"
+          "sha256": "45c687af6312f73abf226c5ac9f5cb982511106ffd129e1116126db670feb607"
         }
       ]
     },
     {
       "id": "yq-linux-arm64",
-      "version": "4.54.1",
+      "version": "4.55.1",
       "kind": "executable",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_arm64",
-      "sha256": "189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b",
-      "size": 13172896,
+      "url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_arm64",
+      "sha256": "69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9",
+      "size": 14352544,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2935,13 +2935,13 @@
     },
     {
       "id": "yq-linux-x64",
-      "version": "4.54.1",
+      "version": "4.55.1",
       "kind": "executable",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64",
-      "sha256": "8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f",
-      "size": 14168224,
+      "url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64",
+      "sha256": "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9",
+      "size": 15515808,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2950,13 +2950,13 @@
     },
     {
       "id": "yq-macos-arm64",
-      "version": "4.54.1",
+      "version": "4.55.1",
       "kind": "executable",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_darwin_arm64",
-      "sha256": "fee511a181bd8b3e6b7da98842b41973bfac8cd3bcd341ed29a584620b5b2844",
-      "size": 13414050,
+      "url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_darwin_arm64",
+      "sha256": "62907c8dd0e5b1679716271c7f9b1e21f09678f0a2d3b02cbad27d86b3189c13",
+      "size": 14653778,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2965,13 +2965,13 @@
     },
     {
       "id": "yq-macos-x64",
-      "version": "4.54.1",
+      "version": "4.55.1",
       "kind": "executable",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_darwin_amd64",
-      "sha256": "3a812fce205a4d67014fb71b7fa297092210e580df3d8f52dddc2cf3a599c22b",
-      "size": 14395840,
+      "url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_darwin_amd64",
+      "sha256": "112156510d0b78a31ed1a6dc7277bf6c7e7b8914a5792e6df3864614e2947a4d",
+      "size": 15769312,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2980,13 +2980,13 @@
     },
     {
       "id": "yq-windows-arm64",
-      "version": "4.54.1",
+      "version": "4.55.1",
       "kind": "executable",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_windows_arm64.exe",
-      "sha256": "c46a295a98c31173e72220da7c35f86fbcc1c2cd2da5188105f326b32585e984",
-      "size": 13358080,
+      "url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_windows_arm64.exe",
+      "sha256": "61df85a6fb61fbd44fd3f73032463ebbdbe9ba630e46ab46bd0820b82ef6d1a7",
+      "size": 14587904,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2995,13 +2995,13 @@
     },
     {
       "id": "yq-windows-x64",
-      "version": "4.54.1",
+      "version": "4.55.1",
       "kind": "executable",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_windows_amd64.exe",
-      "sha256": "b645f47ebb3a0d2fbab52998550bbd0a1706f23b5ca5f5b48e638c580bb70928",
-      "size": 14615040,
+      "url": "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_windows_amd64.exe",
+      "sha256": "a9d709afb70d6ac5dc1a4e710560158c856b62041ca2759aa7fdb2b1f8929878",
+      "size": 16006656,
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -3438,7 +3438,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "0.2.89",
+      "pin": "0.2.99",
       "pins": {},
       "baselines": {},
       "capabilities": ["act"],
@@ -3467,14 +3467,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "0.2.89"
+            "value": "0.2.99"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 47185920,
+          "disk_bytes": 49283072,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -3609,11 +3609,11 @@
           },
           {
             "name": "command-line-tools",
-            "value": "23.0"
+            "value": "24.0"
           },
           {
             "name": "command-line-tools-revision",
-            "value": "16111833"
+            "value": "17093898"
           },
           {
             "name": "ndk",
@@ -3625,7 +3625,7 @@
           },
           {
             "name": "platform-tools",
-            "value": "37.0.1"
+            "value": "37.0.3"
           }
         ]
       },
@@ -3743,7 +3743,7 @@
         "windows-x64": "exact-pin",
         "macos-x64": "exact-pin"
       },
-      "pin": "1.1.16717390",
+      "pin": "1.1.17205650",
       "pins": {},
       "baselines": {},
       "capabilities": ["android-cli"],
@@ -3763,14 +3763,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "1.1.16717390"
+            "value": "1.1.17205650"
           }
         ]
       },
       "agreements": ["android-sdk-license"],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 117440512,
+          "disk_bytes": 82837504,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -3937,7 +3937,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "1.75.0",
+      "pin": "1.76.0",
       "pins": {},
       "baselines": {},
       "capabilities": ["buf"],
@@ -3966,14 +3966,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "1.75.0"
+            "value": "1.76.0"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 58720256,
+          "disk_bytes": 63963136,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -4211,7 +4211,7 @@
         "linux-arm64": "none",
         "macos-x64": "none"
       },
-      "pin": "156.0.8078.47",
+      "pin": "159.0.8154.59",
       "pins": {},
       "baselines": {},
       "capabilities": ["chrome"],
@@ -4239,7 +4239,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "156.0.8078.47"
+            "value": "159.0.8154.59"
           }
         ]
       },
@@ -4720,7 +4720,7 @@
         "windows-arm64": "exact-pin",
         "windows-x64": "exact-pin"
       },
-      "pin": "3.13.7",
+      "pin": "3.14.4",
       "pins": {},
       "baselines": {},
       "capabilities": ["dart"],
@@ -4749,7 +4749,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "3.13.7"
+            "value": "3.14.4"
           }
         ]
       },
@@ -4760,7 +4760,7 @@
           "privilege": "none"
         },
         "linux-x64": {
-          "disk_bytes": 1438646272,
+          "disk_bytes": 1605369856,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -5187,7 +5187,7 @@
         "linux-x64": "exact-pin",
         "linux-arm64": "exact-pin"
       },
-      "pin": "5.7.0",
+      "pin": "5.8.1",
       "pins": {},
       "baselines": {},
       "capabilities": ["docker-compose"],
@@ -5202,7 +5202,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "5.7.0"
+            "value": "5.8.1"
           }
         ]
       },
@@ -5260,7 +5260,7 @@
         "windows-x64": "none",
         "macos-x64": "none"
       },
-      "pin": "3.47.8",
+      "pin": "3.50.3",
       "pins": {},
       "baselines": {},
       "capabilities": ["flutter"],
@@ -5281,18 +5281,18 @@
         "expected": [
           {
             "name": "dart-version",
-            "value": "3.13.7"
+            "value": "3.14.3"
           },
           {
             "name": "flutter-version",
-            "value": "3.47.8"
+            "value": "3.50.3"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 7278166016,
+          "disk_bytes": 7165968384,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -5533,7 +5533,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "2.103.2",
+      "pin": "2.107.0",
       "pins": {},
       "baselines": {},
       "capabilities": ["gh"],
@@ -5562,14 +5562,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "2.103.2"
+            "value": "2.107.0"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 91226112,
+          "disk_bytes": 92274688,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -6121,7 +6121,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "1.27.3",
+      "pin": "1.27.5",
       "pins": {},
       "baselines": {},
       "capabilities": ["go"],
@@ -6150,7 +6150,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "1.27.3"
+            "value": "1.27.5"
           }
         ]
       },
@@ -6270,7 +6270,7 @@
         "windows-x64": "none",
         "windows-arm64": "none"
       },
-      "pin": "2.15.0",
+      "pin": "2.16.0",
       "pins": {},
       "baselines": {},
       "capabilities": ["golangci-lint"],
@@ -6299,14 +6299,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "2.15.0"
+            "value": "2.16.0"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 91226112,
+          "disk_bytes": 80740352,
           "privilege": "none"
         },
         "linux-arm64": {
@@ -6410,7 +6410,7 @@
       "version_arguments": {
         "linux-x64": "exact-pin"
       },
-      "pin": "4.3.1",
+      "pin": "4.3.3",
       "pins": {},
       "baselines": {},
       "capabilities": ["helm"],
@@ -6425,7 +6425,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "4.3.1"
+            "value": "4.3.3"
           }
         ]
       },
@@ -6470,7 +6470,7 @@
         "linux-arm64": "none",
         "macos-x64": "none"
       },
-      "pin": "25.0.4.1+1",
+      "pin": "25.0.5.1+2",
       "pins": {},
       "baselines": {},
       "capabilities": ["jdk"],
@@ -6501,7 +6501,7 @@
           },
           {
             "name": "jdk-version",
-            "value": "25.0.4.1+1"
+            "value": "25.0.5.1+2"
           }
         ]
       },
@@ -6586,10 +6586,6 @@
             "kind": "github-releases",
             "repository": "adoptium/temurin25-binaries",
             "tag": "jdk-{version}"
-          },
-          "lag": {
-            "reason": "As of 2026-10-25, Temurin 25.0.5+8 has no Windows x64 JDK archive; retain 25.0.4.1+1 on every supported platform",
-            "event": "Temurin publishes the Windows x64 JDK ZIP for 25.0.5+8"
           }
         }
       ]
@@ -6880,7 +6876,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "1.37.3",
+      "pin": "1.37.4",
       "pins": {},
       "baselines": {},
       "capabilities": ["kubectl", "kustomize"],
@@ -6909,7 +6905,7 @@
         "expected": [
           {
             "name": "kubectl-version",
-            "value": "1.37.3"
+            "value": "1.37.4"
           },
           {
             "name": "kustomize-version",
@@ -7029,7 +7025,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "26.12.1",
+      "pin": "26.15.0",
       "pins": {},
       "baselines": {},
       "capabilities": ["node"],
@@ -7058,14 +7054,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "26.12.1"
+            "value": "26.15.0"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 385875968,
+          "disk_bytes": 391118848,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -7231,7 +7227,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "7.6.9",
+      "pin": "7.7.1",
       "pins": {},
       "baselines": {},
       "capabilities": ["pwsh"],
@@ -7260,7 +7256,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "7.6.9"
+            "value": "7.7.1"
           }
         ]
       },
@@ -7444,7 +7440,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "3.14.9",
+      "pin": "3.14.11",
       "pins": {},
       "baselines": {},
       "capabilities": ["python"],
@@ -7471,14 +7467,14 @@
           },
           {
             "name": "version",
-            "value": "3.14.9"
+            "value": "3.14.11"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 187695104,
+          "disk_bytes": 174063616,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -7688,7 +7684,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "15.2.0",
+      "pin": "16.0.0",
       "pins": {},
       "baselines": {},
       "capabilities": ["ripgrep"],
@@ -7717,14 +7713,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "15.2.0"
+            "value": "16.0.0"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 13631488,
+          "disk_bytes": 11534336,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -7938,7 +7934,7 @@
           },
           {
             "name": "rustup-version",
-            "value": "1.29.2"
+            "value": "1.29.3"
           },
           {
             "name": "channel-manifest-sha256",
@@ -7949,7 +7945,7 @@
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 1181745152,
+          "disk_bytes": 1209008128,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -8510,7 +8506,7 @@
         "windows-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "0.19.0",
+      "pin": "0.21.0",
       "pins": {},
       "baselines": {},
       "capabilities": ["sccache"],
@@ -8539,14 +8535,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "0.19.0"
+            "value": "0.21.0"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 52428800,
+          "disk_bytes": 94371840,
           "privilege": "none"
         },
         "linux-arm64": {
@@ -8776,7 +8772,7 @@
         "macos-x64": "exact-pin",
         "windows-x64": "exact-pin"
       },
-      "pin": "1.56.0",
+      "pin": "1.56.4",
       "pins": {},
       "baselines": {},
       "capabilities": ["stripe"],
@@ -8803,7 +8799,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "1.56.0"
+            "value": "1.56.4"
           }
         ]
       },
@@ -9033,6 +9029,10 @@
             "kind": "github-releases",
             "repository": "siderolabs/talos",
             "tag": "v{version}"
+          },
+          "lag": {
+            "reason": "Cluster requires talosctl to match the exact Talos node version",
+            "event": "Cluster updates its Talos node version"
           }
         }
       ]
@@ -9050,7 +9050,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "0.13.5",
+      "pin": "0.13.15",
       "pins": {},
       "baselines": {},
       "capabilities": ["uv"],
@@ -9079,14 +9079,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "0.13.5"
+            "value": "0.13.15"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 90177536,
+          "disk_bytes": 95420416,
           "privilege": "none"
         },
         "macos-arm64": {
@@ -9195,7 +9195,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "4.54.1",
+      "pin": "4.55.1",
       "pins": {},
       "baselines": {},
       "capabilities": ["yq"],
@@ -9224,14 +9224,14 @@
         "expected": [
           {
             "name": "version",
-            "value": "4.54.1"
+            "value": "4.55.1"
           }
         ]
       },
       "agreements": [],
       "requirements": {
         "linux-x64": {
-          "disk_bytes": 17825792,
+          "disk_bytes": 19922944,
           "privilege": "none"
         },
         "macos-arm64": {

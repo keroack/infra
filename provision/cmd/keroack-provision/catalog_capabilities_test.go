@@ -240,15 +240,15 @@ func TestHeavyOptInToolsRefuseVersionOtherThanPin(t *testing.T) {
 		pin     string
 		version string
 	}{
-		{"docker-compose", "5.7.0", "5.6.0"},
-		{"docker-compose", "5.7.0", "5.7"},
-		{"docker-compose", "5.7.0", "latest"},
+		{"docker-compose", "5.8.1", "5.6.0"},
+		{"docker-compose", "5.8.1", "5.7"},
+		{"docker-compose", "5.8.1", "latest"},
 		{"b2", "5.0.4", "5.0.3"},
 		{"b2", "5.0.4", "latest"},
 		{"cntb", "1.7", "1.6"},
 		{"cntb", "1.7", "latest"},
-		{"stripe", "1.56.0", "1.55.0"},
-		{"stripe", "1.56.0", "latest"},
+		{"stripe", "1.56.4", "1.55.0"},
+		{"stripe", "1.56.4", "latest"},
 		{"talosctl", "1.14.6", "1.14.5"},
 		{"talosctl", "1.14.6", "latest"},
 	}

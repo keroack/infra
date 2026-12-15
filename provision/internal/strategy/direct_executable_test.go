@@ -123,14 +123,14 @@ func TestOptInDirectExecutablesInstallAndPublishOnlyPinnedBytes(t *testing.T) {
 	}
 	const platform = "linux-x64"
 	for _, tool := range []struct {
-		id, pin, earlierPin string
+		id, earlierPin string
 	}{
-		{"docker-compose", "5.7.0", "5.6.0"},
-		{"b2", "5.0.4", "5.0.3"},
-		{"talosctl", "1.14.6", "1.14.5"},
+		{"docker-compose", "5.7.0"},
+		{"b2", "5.0.3"},
+		{"talosctl", "1.14.5"},
 	} {
 		t.Run(tool.id, func(t *testing.T) {
-			pinned := []byte("synthetic " + tool.id + " " + tool.pin + ", never run")
+			pinned := []byte("synthetic " + tool.id + ", never run")
 			earlierBytes := []byte("synthetic earlier " + tool.id)
 			for _, earlier := range []bool{false, true} {
 				for _, response := range []string{"wrong", "truncated"} {
@@ -159,6 +159,7 @@ func TestOptInDirectExecutablesInstallAndPublishOnlyPinnedBytes(t *testing.T) {
 						if !ok {
 							t.Fatalf("catalog lacks package %q", tool.id)
 						}
+						targetPin := *pkg.Pin
 						artifact := cat.Artifacts[tool.id+"-"+platform]
 						artifact.URL = server.URL
 						p := newTestProduction(cat, testLayout(t))
@@ -192,7 +193,7 @@ func TestOptInDirectExecutablesInstallAndPublishOnlyPinnedBytes(t *testing.T) {
 						}
 						answer.Store(response)
 						want := map[string]string{"wrong": "checksum mismatch", "truncated": "unexpected EOF"}[response]
-						if result, err := install(pinned, tool.pin); err == nil && result.Failures == 0 || !strings.Contains(diagnostics.String(), want) {
+						if result, err := install(pinned, targetPin); err == nil && result.Failures == 0 || !strings.Contains(diagnostics.String(), want) {
 							t.Fatalf("%s response: %#v %v %s", response, result, err, diagnostics)
 						}
 						if earlier && !reflect.DeepEqual(directTree(t, root), before) {
@@ -207,7 +208,7 @@ func TestOptInDirectExecutablesInstallAndPublishOnlyPinnedBytes(t *testing.T) {
 							t.Fatalf("a refused response published %q", readOptional(t, pathFile))
 						}
 						answer.Store("pinned")
-						if result, err := install(pinned, tool.pin); err != nil || result.Failures != 0 {
+						if result, err := install(pinned, targetPin); err != nil || result.Failures != 0 {
 							t.Fatalf("retry: %#v %v %s", result, err, e.Stderr)
 						}
 						body, _ := os.ReadFile(filepath.Join(root, tool.id))

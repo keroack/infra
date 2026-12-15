@@ -14,8 +14,8 @@ paths:
 Apply to `pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml`, and
 `build.yaml`.
 
-- Verified repository pins win. Unpinned greenfield Dart: SDK 3.13
-  (language 3.13). Do not enable experiments to bypass the selected baseline.
+- Verified repository pins win. For new projects without a pin, use Dart 3.14
+  with language version 3.14. Do not enable experiments to bypass this baseline.
 - Manifests (`pubspec.yaml`, `analysis_options.yaml`, `build.yaml`) are
   source; `pubspec.lock` is generated. `dart pub get` mutates; keep the
   lockfile change. `dart pub get --enforce-lockfile` verifies; it fails

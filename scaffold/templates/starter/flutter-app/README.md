@@ -49,7 +49,7 @@ A missing or invalid version clears the export with a diagnostic while venv
 activation continues. Noninteractive commands must use explicit `uv run` or
 tool invocations.
 
-Development provisions Flutter 3.47 with bundled Dart 3.13, validates
+Development provisions Flutter 3.50 with bundled Dart 3.14, validates
 required regular lock/configuration files, uses exact managed Python for
 `uv sync --locked`, runs `flutter pub get --enforce-lockfile`, generates
 localization, and installs pre-commit hooks. Lock resolution does not silently
@@ -143,11 +143,10 @@ flutter test --platform chrome --no-pub \
 
 <!-- __IF_PLATFORM_WEB__ -->
 
-Run the guarded Chrome command on Ubuntu. Flutter 3.47 marks the prescribed
-`--platform chrome` backend deprecated and intended for framework testing, and
-its Windows path can hang while loading CanvasKit. The ordinary
-`-d/--device-id chrome` selector does not select that backend for widget tests
-and can run them on the VM, so it is not equivalent browser evidence. Flutter
+Run the guarded Chrome command on Ubuntu. Flutter 3.50 deprecates the
+`--platform chrome` backend and reserves it for framework tests. The
+`-d/--device-id chrome` selector can leave widget tests on the VM, so a pass
+with that selector alone gives no browser evidence. Flutter
 [issue #162798](https://github.com/flutter/flutter/issues/162798) documents the
 Windows Chrome-test hang. Recheck this restriction only with an intentional
 Flutter upgrade or changed official guidance.

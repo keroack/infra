@@ -196,7 +196,7 @@ Native here: `//go:embed` carries files, such as `version.txt`; `slices`, `maps`
 and `testing/fstest` come before a helper; table-driven tests run each row through `t.Run`; Go's
 own build cache is the cache.
 
-Dart 3.13 and Flutter 3.47 validate the application templates.
+Dart 3.14 and Flutter 3.50 validate the application templates.
 
 ## Repository map
 

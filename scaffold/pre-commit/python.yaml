@@ -1,7 +1,7 @@
 # The python layer: hooks a project of this toolchain adds to the base.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: f368fb366ff7f2f808dd324b83a6d32267799e19  # v0.17.2
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # v0.17.7
     hooks:
       # The formatter runs first so the linter reports only lines it cannot wrap,
       # not long lines the same run fixes.

@@ -13,8 +13,8 @@ or change GitHub organization settings.
   finding as exposed until it is rotated and investigated.
 - Run all pre-commit and integration checks on Ubuntu 24.04, Arm64 macOS 15
   with Bash 5+ and GNU tools, and Windows 2025 Git Bash with Python 3.14.
-- Validate the generated Dart template with Dart 3.13 on Linux, macOS, and Windows.
-  Validate the Flutter template quality and clean builds with Flutter 3.47.
+- Validate the generated Dart template with Dart 3.14 on Linux, macOS, and Windows.
+  Validate the Flutter template quality and clean builds with Flutter 3.50.
 - Validate the library wheel/import, all service Kustomize bundles, and the
   full-object-ID library-consumer example.
 - Replace the unpublished repository's initial commit with one polished root commit

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/keroack/infra/provision/internal/catalog"
 	"github.com/keroack/infra/provision/internal/engine"
@@ -65,6 +67,55 @@ func TestTheManagedGoPublishesItsCacheFamilies(t *testing.T) {
 	}
 }
 
+type delayedSccache struct{ RawSccache }
+
+func (s delayedSccache) Describe(p *Production, pkg catalog.Package, platformID string, roots map[string]string, root string) (SccacheEnvironment, error) {
+	time.Sleep(time.Second)
+	return s.RawSccache.Describe(p, pkg, platformID, roots, root)
+}
+
+func TestEnvironmentChecksPackagesConcurrentlyInSelectionOrder(t *testing.T) {
+	cat, err := catalog.Load(filepath.Join(repoRoot(t), "provision", "catalog.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newTestProduction(cat, testLayout(t))
+	platform := hostPlatform()
+	python, wrapper := cat.Packages["python"], cat.Packages["sccache"]
+	for _, pkg := range []catalog.Package{python, wrapper, cat.Packages["uv"]} {
+		clearEnvironmentCriticalFiles(cat, pkg, platform)
+		prepareEnvironmentPackage(t, p, pkg, platform, nil)
+	}
+	root := mustEnvironmentRoot(t, p, python, platform, nil)
+	version := packageVersion(python, platform)
+	interpreter := filepath.Join(root, "cpython-"+version, "bin", "python3")
+	if hostIsWindows() {
+		interpreter = filepath.Join(root, "cpython-"+version, "python.exe")
+	}
+	writeEnvironmentExecutable(t, interpreter)
+	body, _ := json.Marshal([]map[string]string{{"version": version, "implementation": "cpython", "path": interpreter}})
+	p.RunEnvironment = func(context.Context, string, []string, []string) (CommandResult, error) {
+		time.Sleep(2 * time.Second)
+		return CommandResult{Stdout: string(body)}, nil
+	}
+	p.Sccache = delayedSccache{}
+	wrapperRoot := mustEnvironmentRoot(t, p, wrapper, platform, nil)
+	want := []string{filepath.Dir(interpreter), wrapperRoot}
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		got, err := p.Environment([]catalog.Package{python, wrapper}, platform, nil)
+		if err != nil || !slices.Equal(got.Paths, want) {
+			t.Fatalf("paths = %v (%v), want %v", got.Paths, err, want)
+		}
+		if i := slices.Index(got.WatchFiles, interpreter); i < 0 || i >= slices.Index(got.WatchFiles, wrapperRoot) {
+			t.Fatalf("expected Python watch before sccache: %v", got.WatchFiles)
+		}
+		if elapsed := time.Since(start); elapsed != 2*time.Second {
+			t.Fatalf("discovery took %s, want both checks to finish in 2s", elapsed)
+		}
+	})
+}
+
 func TestEnvironmentActivatesPinnedPackageFamiliesReadOnly(t *testing.T) {
 	cat, err := catalog.Load(filepath.Join(repoRoot(t), "provision", "catalog.json"))
 	if err != nil {
@@ -111,10 +162,10 @@ func TestEnvironmentActivatesPinnedPackageFamiliesReadOnly(t *testing.T) {
 	markEnvironmentOwner(t, p, cat.Packages["uv"], platformID, uvRoot)
 	p.RunEnvironment = func(ctx context.Context, name string, arguments, environment []string) (CommandResult, error) {
 		if _, bounded := ctx.Deadline(); !bounded {
-			t.Fatal("Python discovery has no deadline")
+			return CommandResult{}, errors.New("Python discovery has no deadline")
 		}
 		if !slices.Contains(arguments, "--no-python-downloads") || !slices.Contains(arguments, "--no-cache") {
-			t.Fatalf("Python discovery was not offline: %v", arguments)
+			return CommandResult{}, errors.New("Python discovery must disable downloads and caching")
 		}
 		entry := map[string]string{"version": pythonVersion, "implementation": "cpython", "path": python}
 		body, _ := json.Marshal([]map[string]string{entry, entry})
