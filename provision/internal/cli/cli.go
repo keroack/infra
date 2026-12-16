@@ -260,7 +260,7 @@ func dispatch(args []string, stdout, stderr io.Writer, options Options) (int, er
 				return 1, err
 			}
 		}
-		production, err := newProduction(cat, platformID, root, options.packagePolicy, publisher)
+		production, err := newProduction(cat, platformID, root, options.packagePolicy, publisher, withCache)
 		if err != nil {
 			return 1, err
 		}
@@ -466,17 +466,15 @@ func rootMap(roots []RootOverride) map[string]string {
 }
 
 // newProduction is the runtime that provisions this host's packages from cat under policy.
-func newProduction(cat *catalog.Catalog, platformID, root string, policy packageExecutionPolicy, publisher strategy.PublisherTarget) (*strategy.Production, error) {
+func newProduction(cat *catalog.Catalog, platformID, root string, policy packageExecutionPolicy, publisher strategy.PublisherTarget, mergeCache bool) (*strategy.Production, error) {
 	layout, err := strategy.ResolveLayout(platformID, strategy.FactsFromEnvironment())
 	if err != nil {
 		return nil, err
 	}
 	production := strategy.NewProduction(cat, layout, publisher)
-	// Packages publish the cache families' folders direnv and the units name; a configuration
-	// that does not load names none, as direnv's failure snapshot sets none. A job act runs
-	// holds the folders act's configuration binds, which one resolved for the job's own home
-	// would replace: it names none either.
-	if os.Getenv("ACT") != "true" {
+	// env --cache merges all families after activation, with the project's checkout
+	// included in admission. Jobs run by act already have their mounted cache paths.
+	if !mergeCache && os.Getenv("ACT") != "true" {
 		cache, _ := hostCache(ConfigFacts(platformID, root), platformID)
 		production.CacheVariables = cache.Variables
 	}

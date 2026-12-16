@@ -70,7 +70,7 @@ func TestTheManagedGoPublishesItsCacheFamilies(t *testing.T) {
 type delayedSccache struct{ RawSccache }
 
 func (s delayedSccache) Describe(p *Production, pkg catalog.Package, platformID string, roots map[string]string, root string) (SccacheEnvironment, error) {
-	time.Sleep(time.Second)
+	time.Sleep(1500 * time.Millisecond)
 	return s.RawSccache.Describe(p, pkg, platformID, roots, root)
 }
 
@@ -82,10 +82,19 @@ func TestEnvironmentChecksPackagesConcurrentlyInSelectionOrder(t *testing.T) {
 	p := newTestProduction(cat, testLayout(t))
 	platform := hostPlatform()
 	python, wrapper := cat.Packages["python"], cat.Packages["sccache"]
-	for _, pkg := range []catalog.Package{python, wrapper, cat.Packages["uv"]} {
-		clearEnvironmentCriticalFiles(cat, pkg, platform)
-		prepareEnvironmentPackage(t, p, pkg, platform, nil)
+	// Give Python's UV check a smaller catalog weight than the wrapper.
+	uv := cat.Packages["uv"]
+	python.Artifacts = uv.Artifacts
+	digest := sha256Hex([]byte("test executable"))
+	small, err := p.artifactFor(uv, platform)
+	if err != nil {
+		t.Fatal(err)
 	}
+	small.Size = new(int64(1))
+	small.CriticalFiles = []catalog.CriticalFile{{Path: *small.InstalledExecutable, SHA256: digest}}
+	cat.Artifacts[small.ID] = small
+	prepareEnvironmentPackage(t, p, uv, platform, nil)
+	prepareEnvironmentPackage(t, p, python, platform, nil)
 	root := mustEnvironmentRoot(t, p, python, platform, nil)
 	version := packageVersion(python, platform)
 	interpreter := filepath.Join(root, "cpython-"+version, "bin", "python3")
@@ -94,26 +103,51 @@ func TestEnvironmentChecksPackagesConcurrentlyInSelectionOrder(t *testing.T) {
 	}
 	writeEnvironmentExecutable(t, interpreter)
 	body, _ := json.Marshal([]map[string]string{{"version": version, "implementation": "cpython", "path": interpreter}})
-	p.RunEnvironment = func(context.Context, string, []string, []string) (CommandResult, error) {
-		time.Sleep(2 * time.Second)
-		return CommandResult{Stdout: string(body)}, nil
-	}
 	p.Sccache = delayedSccache{}
 	wrapperRoot := mustEnvironmentRoot(t, p, wrapper, platform, nil)
 	want := []string{filepath.Dir(interpreter), wrapperRoot}
-	synctest.Test(t, func(t *testing.T) {
-		start := time.Now()
-		got, err := p.Environment([]catalog.Package{python, wrapper}, platform, nil)
-		if err != nil || !slices.Equal(got.Paths, want) {
-			t.Fatalf("paths = %v (%v), want %v", got.Paths, err, want)
-		}
-		if i := slices.Index(got.WatchFiles, interpreter); i < 0 || i >= slices.Index(got.WatchFiles, wrapperRoot) {
-			t.Fatalf("expected Python watch before sccache: %v", got.WatchFiles)
-		}
-		if elapsed := time.Since(start); elapsed != 2*time.Second {
-			t.Fatalf("discovery took %s, want both checks to finish in 2s", elapsed)
-		}
-	})
+	artifact, err := p.artifactFor(wrapper, platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, strategy := range []catalog.StrategyID{catalog.StrategyDirectArchive, catalog.StrategyDirectExecutable} {
+		t.Run(string(strategy), func(t *testing.T) {
+			wrapper, artifact := wrapper, artifact
+			wrapper.Strategy = strategy
+			artifact.CriticalFiles = []catalog.CriticalFile{{Path: *artifact.InstalledExecutable, SHA256: digest}}
+			if strategy == catalog.StrategyDirectExecutable {
+				wrapper.Probe.Kind = catalog.ProbeCommandVersion
+				artifact.CriticalFiles, artifact.SHA256 = nil, digest
+				if err := writeReceipt(filepath.Join(wrapperRoot, "receipt"), digest+"\n"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cat.Artifacts[artifact.ID] = artifact
+			prepareEnvironmentPackage(t, p, wrapper, platform, nil)
+			check := func(count int, delay time.Duration) {
+				p.RunEnvironment = func(context.Context, string, []string, []string) (CommandResult, error) {
+					time.Sleep(delay)
+					return CommandResult{Stdout: string(body)}, nil
+				}
+				packages := append(slices.Repeat([]catalog.Package{python}, count), wrapper)
+				synctest.Test(t, func(t *testing.T) {
+					start := time.Now()
+					got, err := p.Environment(packages, platform, nil)
+					if err != nil || !slices.Equal(got.Paths, want) {
+						t.Fatalf("paths = %v (%v), want %v", got.Paths, err, want)
+					}
+					if i := slices.Index(got.WatchFiles, interpreter); i < 0 || i >= slices.Index(got.WatchFiles, wrapperRoot) {
+						t.Fatalf("expected Python watch before sccache: %v", got.WatchFiles)
+					}
+					if elapsed := time.Since(start); elapsed != 2*time.Second {
+						t.Fatalf("discovery took %s, want all checks to finish in 2s", elapsed)
+					}
+				})
+			}
+			check(1, 2*time.Second) // The last selection finishes first.
+			check(6, time.Second)   // The 1.5s check must start in the first wave.
+		})
+	}
 }
 
 func TestEnvironmentActivatesPinnedPackageFamiliesReadOnly(t *testing.T) {

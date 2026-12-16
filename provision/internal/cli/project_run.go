@@ -234,7 +234,7 @@ func activation(options Options, platformID, infra string) activator {
 		}
 		runtime := options.Runtime
 		if runtime == nil {
-			production, err := newProduction(cat, platformID, infra, packageExecutionPolicies["host"], strategy.PublisherUser)
+			production, err := newProduction(cat, platformID, infra, packageExecutionPolicies["host"], strategy.PublisherUser, false)
 			if err != nil {
 				return engine.Environment{}, err
 			}

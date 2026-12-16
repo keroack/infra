@@ -1,6 +1,7 @@
 package strategy
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -67,8 +68,21 @@ func (p *Production) Environment(packages []catalog.Package, platformID string, 
 	if err := add(&result.WatchFiles, watchSeen, rootState); err != nil {
 		return engine.Environment{}, err
 	}
-	// Verify independent package contents in parallel, keeping the number of open
-	// roots bounded. Merge in selection order so a slow check never changes PATH.
+	// Start larger hashes first. Archive size estimates work only where
+	// activation hashes critical files. Keep the merge in selection order.
+	type job struct {
+		index int
+		size  int64
+	}
+	queue := make([]job, len(packages))
+	for i, pkg := range packages {
+		queue[i].index = i
+		artifact, _ := p.artifactFor(pkg, platformID)
+		if artifact.Size != nil && (pkg.Strategy == catalog.StrategyDirectExecutable || len(artifact.CriticalFiles) != 0) {
+			queue[i].size = *artifact.Size
+		}
+	}
+	slices.SortStableFunc(queue, func(a, b job) int { return cmp.Compare(b.size, a.size) })
 	checks := make([]packageActivation, len(packages))
 	var workers sync.WaitGroup
 	jobs := make(chan int)
@@ -79,8 +93,8 @@ func (p *Production) Environment(packages []catalog.Package, platformID string, 
 			}
 		})
 	}
-	for i := range packages {
-		jobs <- i
+	for _, next := range queue {
+		jobs <- next.index
 	}
 	close(jobs)
 	workers.Wait()

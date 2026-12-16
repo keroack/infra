@@ -511,6 +511,39 @@ func TestCacheEnvRefusesACacheFolderInsideAnother(t *testing.T) {
 	}
 }
 
+func TestEnvironmentWithCacheResolvesHostOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Git counter")
+	}
+	home := configHome(t)
+	t.Setenv("ACT", "")
+	t.Setenv("KEROACK_CACHE_IMPACT_PATH", "")
+	catalog, err := os.ReadFile(repoCatalogPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	infra := infraCheckout(t, string(catalog))
+	writeFixture(t, filepath.Join(infra, ".git", "HEAD"), nil)
+	t.Chdir(infra)
+	t.Setenv("PATH", home)
+	git := "#!/bin/sh\necho git >> \"$HOME/calls\"\nprintf '%s\\n' \"$2/.git\" \"$2/.git\"\n"
+	if err := os.WriteFile(filepath.Join(home, "git"), []byte(git), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i, cargo := range []string{home + "/cargo", home + "/moved"} {
+		t.Setenv("KEROACK_CACHE_CARGO_PATH", cargo)
+		code, out, diagnostic := run(t, Options{GOOS: "linux", GOARCH: "amd64"}, "env", "--cache")
+		var env engine.Environment
+		if code != 0 || json.Unmarshal([]byte(out), &env) != nil || env.Variables["CARGO_HOME"] != cargo {
+			t.Fatalf("env --cache: %d %s %s", code, diagnostic, env.Error)
+		}
+		calls, err := os.ReadFile(filepath.Join(home, "calls"))
+		if err != nil || strings.Count(string(calls), "git\n") != i+1 {
+			t.Fatalf("after %d calls to env --cache, Git discoveries = %q, %v", i+1, calls, err)
+		}
+	}
+}
+
 func TestEnvironmentWithCacheAddsFamiliesAndWatchesConfiguration(t *testing.T) {
 	home := configHome(t)
 	environment := engine.Environment{
@@ -784,7 +817,7 @@ func TestNewProductionNamesTheCacheFamiliesFolders(t *testing.T) {
 	t.Setenv("ACT", "")
 	t.Setenv("KEROACK_CACHE_IMPACT_PATH", "")
 	t.Setenv("KEROACK_CACHE_CARGO_PATH", home+"/cargo family")
-	production, err := newProduction(loadCatalog(t), "linux-x64", repoRoot(t), packageExecutionPolicies["host"], strategy.PublisherUser)
+	production, err := newProduction(loadCatalog(t), "linux-x64", repoRoot(t), packageExecutionPolicies["host"], strategy.PublisherUser, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -794,12 +827,12 @@ func TestNewProductionNamesTheCacheFamiliesFolders(t *testing.T) {
 	// A job act runs holds the families act's configuration binds, which a folder resolved for
 	// the job's own home would replace: provisioning names none there.
 	t.Setenv("ACT", "true")
-	if production, err := newProduction(loadCatalog(t), "linux-x64", repoRoot(t), packageExecutionPolicies["host"], strategy.PublisherUser); err != nil || len(production.CacheVariables) != 0 {
+	if production, err := newProduction(loadCatalog(t), "linux-x64", repoRoot(t), packageExecutionPolicies["host"], strategy.PublisherUser, false); err != nil || len(production.CacheVariables) != 0 {
 		t.Errorf("a job act runs names %v (%v)", production.CacheVariables, err)
 	}
 	t.Setenv("ACT", "")
 	t.Setenv("KEROACK_CACHE_OFFLINE", "no")
-	if production, err := newProduction(loadCatalog(t), "linux-x64", repoRoot(t), packageExecutionPolicies["host"], strategy.PublisherUser); err != nil || production.CacheVariables != nil {
+	if production, err := newProduction(loadCatalog(t), "linux-x64", repoRoot(t), packageExecutionPolicies["host"], strategy.PublisherUser, false); err != nil || production.CacheVariables != nil {
 		t.Errorf("a broken configuration named %v (%v)", production.CacheVariables, err)
 	}
 }
