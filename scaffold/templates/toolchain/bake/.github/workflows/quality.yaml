@@ -29,7 +29,7 @@ jobs:
       vars.ACT != 'true' && (github.event.repository.private || github.ref == 'refs/heads/main')
       && vars.KEROACK_ARC_ENABLED == 'true'
     runs-on: __ARC_RUNNER__
-    timeout-minutes: 45
+    timeout-minutes: ${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}
     container:
       image: >-
         ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
@@ -53,7 +53,7 @@ jobs:
       vars.ACT != 'true' && (!github.event.repository.private && github.ref != 'refs/heads/main')
       || vars.ACT == 'true' && github.repository_id == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}
     steps:
       - name: Check out repository
         id: checkout

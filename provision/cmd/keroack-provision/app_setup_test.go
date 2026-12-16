@@ -1196,6 +1196,9 @@ func TestAppSetupApplicationWorkflowContractsAreStructural(t *testing.T) {
 		"filter":              "blob:none",
 	}
 	for _, name := range []string{"checks-arc", "checks-hosted"} {
+		if got := jobs[name]["timeout-minutes"]; got != "${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}" {
+			t.Errorf("%s: expected a configurable 45-minute default, got %v", name, got)
+		}
 		steps := appSetupWorkflowSteps(t, jobs[name])
 		if len(steps) != 2 {
 			t.Fatalf("%s: expected 2 steps, got %d", name, len(steps))

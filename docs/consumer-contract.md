@@ -291,6 +291,11 @@ uses its files, set `"infra_checkout": false` at the top level of `.keroack/ci.j
 that checkout. The action still verifies its pin. Local `git act` resolves the action from
 the clean, initialized Infra submodule even when Bake skips initialization.
 
+Both Quality Bake jobs default to 45 minutes. Set the repository variable
+`KEROACK_QUALITY_TIMEOUT_MINUTES` to a positive integer in minutes for a measured
+cold build that needs longer. Leave it unset elsewhere. The Project checks gate
+keeps its five-minute timeout. Local `git act` timings do not prove timeout enforcement.
+
 For local development, testing, and impact selection (`project plan`, `project run`, `project test`, `project select`, `project impact`, and `keroack-provision confine`), a toolchain's behaviour remains data in `scaffold/templates/registry.toml`: each lane's runner, timeout, capabilities, the
 bash commands it runs and its tests, which `project run` executes in order, the tests confined as the lane's mode says (the plan's `confine`, which
 `keroack-provision confine` applies: offline, read-only but for the toolchain's `scratch` and
