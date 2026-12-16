@@ -44,14 +44,14 @@ func (t *TestRule) selecting(command string, refuse bool) string {
 		return command
 	}
 	selection := func(files string) string {
-		return "mapfile -d '' -t selected < <(set -- " + files + "; " + t.Select + "); wait $!; "
+		return "(set -- " + files + "; " + t.Select + ") | mapfile -d '' -t selected; "
 	}
 	limit := strconv.Itoa(spelledLimit)
 	past := selection("")
 	if refuse {
 		past = "printf '%s' '" + RefusedSize.Report() + "' > \"$KEROACK_REPORT\"; echo 'the arguments for the requested test files spell past the " + limit + " characters a command line holds: request fewer' >&2; exit 2; "
 	}
-	return selection("{selected}") + `spelled="${selected[*]}"; (( ${#spelled} + 3 * ${#selected[@]} <= ` + limit + " )) || { " +
+	return "shopt -s lastpipe; " + selection("{selected}") + `spelled="${selected[*]}"; (( ${#spelled} + 3 * ${#selected[@]} <= ` + limit + " )) || { " +
 		past + `}; group=() ran=0; for argument in "${selected[@]}" ''; do if [[ -n $argument ]]; then group+=("$argument"); ` +
 		`elif (( ${#group[@]} || ! ran )); then ` + strings.ReplaceAll(command, "{selected}", `"${group[@]}"`) + "; group=() ran=1; fi; done"
 }

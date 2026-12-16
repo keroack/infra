@@ -3424,7 +3424,7 @@ func assertEstateRunnerExclusion(t *testing.T, laneID, toolchain, mode, command 
 	if _, after, ok := strings.Cut(trimmed, `; fi; `); ok && strings.HasPrefix(trimmed, "share=(") {
 		trimmed = after
 	}
-	if _, after, ok := strings.Cut(trimmed, `elif (( ${#group[@]} || ! ran )); then `); ok && strings.HasPrefix(trimmed, "mapfile ") {
+	if _, after, ok := strings.Cut(trimmed, `elif (( ${#group[@]} || ! ran )); then `); ok && strings.HasPrefix(trimmed, "shopt -s lastpipe; ") {
 		trimmed = after
 	}
 	switch toolchain {

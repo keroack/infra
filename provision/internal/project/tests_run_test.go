@@ -218,6 +218,19 @@ func TestContractASelectionsCommandFitsEveryPlatform(t *testing.T) {
 	}
 }
 
+// A shell that reaps completed children must still propagate the selector's own status.
+func TestSelectionSurvivesChildReaping(t *testing.T) {
+	for status, want := range map[int]string{0: "<two words>", 101: ""} {
+		rule := TestRule{Select: fmt.Sprintf(`printf 'two words\0'; exit %d`, status)}
+		command := strings.ReplaceAll(rule.selecting(`printf '<%s>' {selected}`, false), "{selected}", "")
+		run := exec.Command("bash", "-euo", "pipefail", "-c", "trap 'wait' CHLD; "+command)
+		output, err := run.CombinedOutput()
+		if run.ProcessState == nil || run.ProcessState.ExitCode() != status || string(output) != want {
+			t.Errorf("selector exit %d: got %q, %v, want %q and the same status", status, output, err, want)
+		}
+	}
+}
+
 // A selection whose translation fails, such as cargo metadata offline without its index, fails
 // the run: it never runs the mode whole in place of the files it selected.
 func TestASelectionsFailedTranslationFailsItsRun(t *testing.T) {
