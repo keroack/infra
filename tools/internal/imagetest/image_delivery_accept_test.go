@@ -93,16 +93,23 @@ func TestHeavyAnAcceptedMirrorOnlyTagIsNamedAndFailsNoPass(t *testing.T) {
 	}
 }
 
-// A stranded pending set is accepted only when every record alias it holds is accepted at its digest.
+// A stranded pending set is accepted only when every record alias Harbor serves for it, pulled or
+// not, has a row at the digest Harbor serves.
 func TestHeavyFetchAcceptsAStrandedSetOnlyWhenEveryRecordIsAccepted(t *testing.T) {
 	t.Parallel()
+	record := imgDelivC0 + ".delivery"
 	cases := []struct {
 		id       string
 		accepted []string
+		harbor   map[string]any // the worker's record in Harbor; absent from Harbor when nil
+		pulled   []string
 		kind     string
 	}{
-		{"every alias", []string{imgDelivName, imgDelivWorker}, "accepted"},
-		{"one alias of two", []string{imgDelivName}, "held"},
+		{"every alias", []string{imgDelivName, imgDelivWorker}, map[string]any{record: imgDelivAnother}, []string{imgDelivName, imgDelivWorker}, "accepted"},
+		{"one alias of two", []string{imgDelivName}, map[string]any{record: imgDelivAnother}, []string{imgDelivName, imgDelivWorker}, "held"},
+		{"an alias survey did not pull", []string{imgDelivName}, map[string]any{record: imgDelivAnother}, []string{imgDelivName}, "held"},
+		{"an alias Harbor lists and does not serve", []string{imgDelivName, imgDelivWorker}, map[string]any{record: nil}, []string{imgDelivName}, "held"},
+		{"no record Harbor lists", []string{imgDelivName, imgDelivWorker}, nil, []string{imgDelivWorker}, "held"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
@@ -115,11 +122,15 @@ func TestHeavyFetchAcceptsAStrandedSetOnlyWhenEveryRecordIsAccepted(t *testing.T
 			builds.serve(imgDelivC3, imgDelivC2, imgDelivC1, imgDelivC0)
 			never := t.TempDir()
 			var records []map[string]any
-			for _, n := range names {
+			for _, n := range tc.pulled {
 				records = append(records, map[string]any{"name": n, "commit": imgDelivC0, "digest": imgDelivAnother, "layout": never})
 			}
 			records = append(records, map[string]any{"name": imgDelivName, "commit": imgDelivC9, "digest": imgDelivAnother, "layout": never})
-			imgDelivWriteSurvey(t, p, imgDelivWriteSurveyOpts{records: records})
+			harbor := map[string]map[string]any{imgDelivWorker: tc.harbor}
+			if tc.harbor != nil {
+				harbor[imgDelivName] = imgDelivMapMerge(imgDelivDelivered(), map[string]any{record: imgDelivAnother})
+			}
+			imgDelivWriteSurvey(t, p, imgDelivWriteSurveyOpts{harbor: harbor, records: records})
 			for _, n := range tc.accepted {
 				p.accept(imgDelivAcceptRow(n, imgDelivC0+".delivery", imgDelivAnother))
 			}
@@ -159,9 +170,10 @@ func TestHeavyFetchAcceptanceKeepsARefusalAndTheWalk(t *testing.T) {
 			builds := imgDelivWorld(t, p, gh, imgDelivWorldOpts{})
 			tc.build(builds)
 			builds.serve(imgDelivC3, imgDelivC2, imgDelivC1)
-			imgDelivWriteSurvey(t, p, imgDelivWriteSurveyOpts{records: []map[string]any{
-				{"name": imgDelivName, "commit": imgDelivC3, "digest": imgDelivAnother, "layout": t.TempDir()},
-			}})
+			imgDelivWriteSurvey(t, p, imgDelivWriteSurveyOpts{
+				harbor:  map[string]map[string]any{imgDelivName: imgDelivMapMerge(imgDelivDelivered(), map[string]any{imgDelivC3 + ".delivery": imgDelivAnother})},
+				records: []map[string]any{{"name": imgDelivName, "commit": imgDelivC3, "digest": imgDelivAnother, "layout": t.TempDir()}},
+			})
 			p.accept(imgDelivAcceptRow(imgDelivName, imgDelivC3+".delivery", imgDelivAnother))
 			doc := p.fetched(gh)
 			var sets []any
@@ -366,45 +378,57 @@ func TestHeavyAnEquivalentConflictIsAcceptedOnlyWhenItsChildrenAgree(t *testing.
 	}
 }
 
-// An accepted conflict is held for the rest of its pass, pulling no record of its set, and an
-// operator restore never accepts one.
+// An accepted conflict is held for the rest of its pass, pulling no record of its set; a record
+// Harbor serves for that set and the mirror lacks needs its own row, or the pass holds it; an
+// operator restore never accepts a conflict.
 func TestHeavyAnAcceptedConflictStaysHeldAndARestoreHoldsIt(t *testing.T) {
 	t.Parallel()
 	amd := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("amd64")})
 	arm := imgDelivOCIImage(t, imgDelivOCIImageOpts{arch: "arm64", layer: []byte("arm64")})
 	platforms := []string{"linux/amd64", "linux/arm64"}
-	for _, mode := range []string{"pass", "restore"} {
+	for _, mode := range []string{"pass with its record row", "pass without its record row", "restore"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			p := imgDelivNewPublisher(t)
 			gh := imgDelivNewGitHub(t)
-			imgDelivWorld(t, p, gh, imgDelivWorldOpts{targets: []imgDelivTargetPair{{imgDelivName, imgDelivName}, {imgDelivWorker, imgDelivWorker}}})
+			builds := imgDelivWorld(t, p, gh, imgDelivWorldOpts{targets: []imgDelivTargetPair{{imgDelivName, imgDelivName}, {imgDelivWorker, imgDelivWorker}}})
+			builds.serve(imgDelivC3)
 			harbor := p.seed(imgDelivHarbor, imgDelivC3, imgDelivPlatformIndex(t, imgDelivZstd, nil, platforms, amd, arm), false)
 			mirror := p.seed("ghcr.io", imgDelivC3, imgDelivPlatformIndex(t, nil, nil, platforms, amd, arm), false)
 			p.freshPass()
 			p.accept(imgDelivEquivalentRow(imgDelivName, imgDelivC3, harbor, mirror))
-			var extra []string
-			if mode == "pass" {
-				p.seed(imgDelivHarbor, imgDelivC3+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"c3"}`)}}, nil), false)
-			} else {
+			if mode == "restore" {
 				p.seed("ghcr.io", imgDelivC3, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("worker")}), false, imgDelivWorker)
-				extra = []string{"--restore", "--restore-commit", imgDelivC3}
-			}
-			if res := p.survey(nil, extra...); res.ExitCode != 0 {
-				t.Fatalf("survey failed (exit %d): %s", res.ExitCode, res.Stderr)
-			}
-			survey := p.document("survey")
-			if mode == "pass" {
-				if len(imgDelivWords(survey, "accepted")) != 1 || len(survey["records"].([]any)) != 0 {
-					t.Fatalf("an accepted conflict must pull no record of its set: %v %v", survey["words"], survey["records"])
+				if res := p.survey(nil, "--restore", "--restore-commit", imgDelivC3); res.ExitCode != 0 {
+					t.Fatalf("survey failed (exit %d): %s", res.ExitCode, res.Stderr)
+				}
+				survey := p.document("survey")
+				if len(imgDelivWords(survey, "held")) != 1 || len(imgDelivWords(survey, "accepted")) != 0 {
+					t.Fatalf("a restore must hold the conflict: %v", survey["words"])
+				}
+				if res := p.importCmd(nil, "--restore"); res.ExitCode == 0 {
+					t.Fatalf("the restore skipped the held set and reported success: %s", res.Stdout)
 				}
 				return
 			}
-			if len(imgDelivWords(survey, "held")) != 1 || len(imgDelivWords(survey, "accepted")) != 0 {
-				t.Fatalf("a restore must hold the conflict: %v", survey["words"])
+			record := p.seed(imgDelivHarbor, imgDelivC3+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"c3"}`)}}, nil), false, imgDelivWorker)
+			accepted, held, exit := 2, 0, 0
+			if mode == "pass with its record row" {
+				p.accept(imgDelivAcceptRow(imgDelivWorker, imgDelivC3+".delivery", record))
+			} else {
+				accepted, held, exit = 1, 1, 1
 			}
-			if res := p.importCmd(nil, "--restore"); res.ExitCode == 0 {
-				t.Fatalf("the restore skipped the held set and reported success: %s", res.Stdout)
+			if res := p.survey(nil); res.ExitCode != 0 {
+				t.Fatalf("survey failed (exit %d): %s", res.ExitCode, res.Stderr)
+			}
+			p.fetched(gh)
+			p.imported()
+			res, _ := p.mirrored()
+			survey := p.document("survey")
+			if len(imgDelivWords(survey, "accepted")) != accepted || len(imgDelivWords(survey, "held")) != held ||
+				len(survey["records"].([]any)) != 0 || res.ExitCode != exit {
+				t.Fatalf("want %d accepted, %d held, no record pulled and exit %d; got %v, %v and exit %d",
+					accepted, held, exit, survey["words"], survey["records"], res.ExitCode)
 			}
 		})
 	}

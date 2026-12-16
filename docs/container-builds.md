@@ -747,10 +747,12 @@ deleting the mirror's tag.
 
 The obligation owner may instead accept a hold on known history, which writes and moves nothing. A
 table row `accept <name>:<tag> <digest>` accepts survey's hold on a tag the mirror serves at exactly
-that digest and Harbor does not list, and `fetch`'s hold on a pending set once every record of that
-set under its builder's names has a row at the digest survey pulled and no run of it was refused. A
-pass treats an accepted set as held from the moment it is accepted, so nothing of it is pulled,
-bound or written at either registry, and an operator restore can still settle it. Each step names
+that digest and Harbor does not list, and `fetch`'s hold on a pending set once every record Harbor lists for
+that set under its builder's names and the mirror lacks, pulled or not, has a row at the digest
+Harbor serves, and no run of it was refused. A pass treats an accepted set as held from the moment
+it is accepted, so nothing of it is pulled, bound or written at either registry, and an operator
+restore can still settle it. A set survey accepts still needs a row for each record Harbor serves
+for it and the mirror lacks, or that record holds it. Each step names
 the acceptance as an `accepted` word on standard error and in its file. Any other digest, tag,
 record or conflict holds as before, so the rows cannot cover records added later. A record row pins
 the record alone: a Harbor-only member tag of an accepted set is not compared with the record, so a

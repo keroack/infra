@@ -328,16 +328,18 @@ function word() { # kind set text [fence]
   printf '%s\n' "$3" >&2
   WORDS="$(jq -c --arg kind "$1" --arg set "$2" --rawfile text <(printf '%s' "$3") --argjson fence "${4:-false}" \
     '. + [{kind: $kind, set: ($set | select(. != "") // null), text: $text} + (if $fence then {fence: true} else {} end)]' <<< "$WORDS")"
-  if [[ "$1" == held || "$1" == accepted ]]; then HELD["$2"]=1; fi
+  if [[ "$1" == held || "$1" == accepted ]]; then HELD["$2"]="$1"; fi
 }
 
-# F16: a pending commit's record held, with why no run binds it again; accepted when the table
-# accepts every record of the set at the digest survey pulled.
+# F16: a pending commit's record held, with why no run binds it again; accepted when no run was
+# refused and the table accepts, at the digest Harbor serves, every record Harbor lists for the set
+# and the mirror lacks, whether survey pulled it or not.
 function hold_record() { # set why [refusal]
   local kind=held settle="held, nothing written; an operator decides whether it stands"
-  if [[ -z "${3:-}" ]] && jq -e --arg commit "${1#*@}" --argjson names "${NAMES_OF[${1%@*}]}" --argjson accepted "$(accepted_json)" '
-    [.records[] | select(.commit == $commit and (.name | IN($names[])))]
-    | all(.[]; $accepted["\(.name):\(.commit).delivery"] == .digest)' "$WORK/survey.json" > /dev/null; then
+  if [[ -z "${3:-}" ]] && jq -e --arg tag "${1#*@}.delivery" --argjson names "${NAMES_OF[${1%@*}]}" --argjson accepted "$(accepted_json)" '
+    [.repositories | to_entries[] | select(.key | IN($names[])) | .key as $name | .value
+      | select((.harbor | has($tag)) and (.mirror | has($tag) | not)) | {name: $name, digest: .harbor[$tag]}]
+    | length > 0 and all(.[]; $accepted["\(.name):\($tag)"] == .digest)' "$WORK/survey.json" > /dev/null; then
     kind=accepted settle="$ACCEPTED_TEXT"
   fi
   word "$kind" "$1" "$1: Harbor holds a delivery record the mirror lacks, and no run binds it again ($2): $settle"
@@ -677,7 +679,7 @@ function equivalent_indexes() { # name Harbor digest mirror digest
 
 # survey (4.1, 6): both registries read, each tag decided, and what import and fetch need pulled.
 function survey() {
-  local name tag harbor mirror hs ms digest commit="${ARG["--restore-commit"]:-}"
+  local name tag harbor mirror hs ms digest held_set commit="${ARG["--restore-commit"]:-}"
   local known approved="" file fault missing
   local -a names
   local -A PULLS=([restores]='[]' [records]='[]')
@@ -756,7 +758,18 @@ list it: held, nothing written; an operator restores it into Harbor or deletes i
   fi
   if [[ "$MODE" == pass ]]; then
     while IFS=$'\t' read -r name tag digest; do
-      [[ -v "HELD[$(set_of "$name" "$tag")]" ]] || bounded_pull harbor "$name" "$tag" "@$digest" records
+      held_set="$(set_of "$name" "$tag")"
+      case "${HELD[$held_set]:-}" in
+        "") bounded_pull harbor "$name" "$tag" "@$digest" records ;;
+        accepted)
+          if [[ "${ACCEPTED["$name:$tag"]:-}" == "$digest" ]]; then
+            word accepted "$held_set" "$HARBOR/$name:$tag is $digest in Harbor and the mirror lacks it: $ACCEPTED_TEXT"
+          else
+            word held "$held_set" "$HARBOR/$name:$tag is $digest in Harbor and the mirror lacks it, and the delivery \
+table does not accept it: held, nothing written; an operator decides whether it stands"
+          fi
+          ;;
+      esac
     done < <(jq -r --arg record "$RECORD_TAG" 'to_entries[] | .key as $name | .value.mirror as $mirror | .value.harbor
       | to_entries[] | .key as $tag | select(($tag | test($record)) and .value != null and ($mirror | has($tag) | not))
       | [$name, .key, .value] | @tsv' <<< "$REPOSITORIES")
