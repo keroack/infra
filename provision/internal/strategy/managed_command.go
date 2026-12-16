@@ -186,7 +186,7 @@ func (p *Production) managedCommandDirectory(directory string) error {
 	return nil
 }
 
-func verifyManagedExecutable(command, role string, identity ManagedExecutable) error {
+func verifyManagedExecutable(command, role string, identity ManagedExecutable, hash func(*os.File) (string, error)) error {
 	root, err := physicalDirectory(filepath.Dir(identity.Path), false)
 	if err != nil {
 		return fmt.Errorf("managed command %q cannot verify its %s at %s: %w", command, role, identity.Path, err)
@@ -200,7 +200,7 @@ func verifyManagedExecutable(command, role string, identity ManagedExecutable) e
 	if _, err := file.Stat(); err != nil {
 		return fmt.Errorf("managed command %q cannot verify its %s at %s: %w", command, role, identity.Path, err)
 	}
-	digest, err := directDigest(file)
+	digest, err := hash(file)
 	if err != nil {
 		return fmt.Errorf("managed command %q cannot verify its %s at %s: %w", command, role, identity.Path, err)
 	}
@@ -214,7 +214,7 @@ func verifyManagedExecutable(command, role string, identity ManagedExecutable) e
 // checking every declared digest against the one physical file. Equal paths and
 // equal digests are already refused by validation; a path shared by several
 // commands must carry the same digest in each of them.
-func verifyManagedCommands(entries []ManagedEntrypoint) error {
+func verifyManagedCommands(entries []ManagedEntrypoint, hash func(*os.File) (string, error)) error {
 	verified := map[string]string{}
 	for _, entry := range entries {
 		for _, identity := range []struct {
@@ -227,7 +227,7 @@ func verifyManagedCommands(entries []ManagedEntrypoint) error {
 				}
 				return fmt.Errorf("managed command %q has an unverified %s at %s: the file is missing, tampered with or stale", entry.Command.Name, identity.role, identity.executable.Path)
 			}
-			if err := verifyManagedExecutable(entry.Command.Name, identity.role, identity.executable); err != nil {
+			if err := verifyManagedExecutable(entry.Command.Name, identity.role, identity.executable, hash); err != nil {
 				return err
 			}
 			verified[identity.executable.Path] = identity.executable.SHA256
@@ -352,7 +352,7 @@ func (p *Production) describeManagedCommands(directory string, commands []Manage
 			}
 		}
 	}
-	if err := verifyManagedCommands(plan.Entries); err != nil {
+	if err := verifyManagedCommands(plan.Entries, p.digest); err != nil {
 		return plan, err
 	}
 	root, err := physicalDirectory(directory, false)
@@ -428,7 +428,7 @@ func (p *Production) applyManagedCommandPlan(plan ManagedCommandsPlan) error {
 			return fmt.Errorf("preserving foreign managed-command entrypoint: %s", entry.Path)
 		}
 	}
-	if err := verifyManagedCommands(plan.Entries); err != nil {
+	if err := verifyManagedCommands(plan.Entries, directDigest); err != nil {
 		return err
 	}
 	root, err := physicalDirectory(plan.Directory, true)
@@ -547,7 +547,7 @@ func ManagedDispatch(executable, platformID string, args []string) ([]string, st
 				return nil, "", fmt.Errorf("managed entrypoint requires an unredirected physical executable at %s", path)
 			}
 		}
-		if err := verifyManagedExecutable(command.Name, "entrypoint", ManagedExecutable{Path: executable, SHA256: key.ContentSHA}); err != nil {
+		if err := verifyManagedExecutable(command.Name, "entrypoint", ManagedExecutable{Path: executable, SHA256: key.ContentSHA}, directDigest); err != nil {
 			return nil, "", err
 		}
 		for _, identity := range []ManagedExecutable{command.Engine, command.Raw} {
@@ -569,7 +569,7 @@ func ManagedDispatch(executable, platformID string, args []string) ([]string, st
 				}
 			}
 		}
-		if err := verifyManagedCommands([]ManagedEntrypoint{{Command: command}}); err != nil {
+		if err := verifyManagedCommands([]ManagedEntrypoint{{Command: command}}, directDigest); err != nil {
 			return nil, "", err
 		}
 		return append(slices.Clone(command.EngineArgs), args...), command.Engine.Path, nil

@@ -44,6 +44,8 @@ func (p *Production) EnvironmentFailure(platformID string, cause error) (engine.
 
 func (p *Production) Environment(packages []catalog.Package, platformID string, roots map[string]string) (engine.Environment, error) {
 	result := engine.Environment{Variables: map[string]string{}, Paths: []string{}, WatchFiles: []string{}, ManagedSccache: p.Sccache.Authority()}
+	p.digests = &fileDigests{}
+	defer func() { p.digests = nil }()
 	pathSeen := map[string]struct{}{}
 	pathGroups := map[string][2]int{}
 	watchSeen := map[string]struct{}{}

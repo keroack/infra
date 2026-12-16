@@ -15,7 +15,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -505,4 +507,37 @@ func replaceDirectFile(root *os.Root, name string, source io.ReadCloser, expecte
 		return archiveRenameNoReplace(parent, staged, name)
 	}
 	return parent.Rename(staged, name)
+}
+
+// fileDigests hashes each file at most once in one environment run: a later check of the same
+// file, unchanged in size and modification time, takes the digest of the first.
+type fileDigests struct {
+	mu      sync.Mutex
+	entries []fileDigest
+}
+
+type fileDigest struct {
+	info   os.FileInfo
+	digest func() (string, error)
+}
+
+func (p *Production) digest(file *os.File) (string, error) {
+	if p.digests == nil {
+		return directDigest(file)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	p.digests.mu.Lock()
+	i := slices.IndexFunc(p.digests.entries, func(entry fileDigest) bool {
+		return os.SameFile(entry.info, info) && entry.info.Size() == info.Size() && entry.info.ModTime().Equal(info.ModTime())
+	})
+	if i < 0 {
+		i = len(p.digests.entries)
+		p.digests.entries = append(p.digests.entries, fileDigest{info, sync.OnceValues(func() (string, error) { return directDigest(file) })})
+	}
+	digest := p.digests.entries[i].digest
+	p.digests.mu.Unlock()
+	return digest()
 }

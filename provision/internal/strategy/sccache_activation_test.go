@@ -55,6 +55,38 @@ func TestRequireReadyPublishesEachRetainedRootWithoutChangingSDK(t *testing.T) {
 	}
 }
 
+func TestManagedCompilerEnvironmentHashesItsWrapperOnceBeforeItsRecheck(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("read accounting uses /proc/self/io")
+	}
+	p, pkg, artifact, root := descriptorFixture(t, "sccache", false)
+	payload := bytes.Repeat([]byte("sccache"), 1<<20)
+	artifact.CriticalFiles[0].SHA256 = sha256Hex(payload)
+	p.Catalog.Artifacts[artifact.ID] = artifact
+	prepareEnvironmentPackage(t, p, pkg, descriptorPlatform(), nil)
+	writeEnvironmentExecutableBytes(t, filepath.Join(root, *artifact.InstalledExecutable), payload)
+	home, err := filepath.EvalSymlinks(p.Layout.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Layout.State = filepath.Join(home, "state")
+	p.Sccache = ManagedSccache{EnginePath: writeManagedExecutable(t, home, "engine", "engine must never execute\n").Path, InfraRoot: home}
+	e := engine.Engine{Catalog: p.Catalog, Platform: descriptorPlatform(), Runtime: p, Stderr: &bytes.Buffer{}}
+	if result, err := e.Execute(engine.Request{Action: engine.ActionInstall, SelectionKind: engine.SelectionPackageID, Selection: "sccache", RequireReady: true}); err != nil || result.Failures != 0 {
+		t.Fatalf("ready publication: %+v %v %s", result, err, e.Stderr)
+	}
+	// Activation verifies the wrapper, and describing it verifies it again: once, then the
+	// deliberate recheck after its receipt.
+	before := processReadBytes(t)
+	environment, err := p.Environment([]catalog.Package{pkg}, descriptorPlatform(), nil)
+	if err != nil || environment.ManagedSccache == nil || environment.ManagedSccache.State != engine.SccacheManaged {
+		t.Fatalf("managed compiler did not activate: %+v %v", environment, err)
+	}
+	if read := processReadBytes(t) - before; read < 2*int64(len(payload)) || read >= 3*int64(len(payload)) {
+		t.Fatalf("read %d bytes for a %d-byte wrapper: not one hash and one recheck", read, len(payload))
+	}
+}
+
 func TestEnvironmentKeepsDefaultRawCompilerWrapper(t *testing.T) {
 	defer func() {
 		if failure := recover(); failure != nil {

@@ -15,7 +15,7 @@ import (
 // roots is the caller's already selected root map, including remembered exact overrides.
 // The result is a read-only snapshot, not a lifetime lease or deletion authority.
 func (p *Production) DescribeSccacheExecutable(pkg catalog.Package, platformID string, roots map[string]string) (sccache.ExecutableIdentity, error) {
-	return p.describeSccacheExecutable(pkg, platformID, roots, directDigest)
+	return p.describeSccacheExecutable(pkg, platformID, roots, p.digest)
 }
 
 func (p *Production) describeSccacheExecutable(pkg catalog.Package, platformID string, roots map[string]string, digest func(*os.File) (string, error)) (sccache.ExecutableIdentity, error) {

@@ -1,6 +1,7 @@
 package strategy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -482,6 +484,104 @@ func TestEnvironmentDoesNotExecuteUnverifiedUVForPythonDiscovery(t *testing.T) {
 	}
 	markEnvironmentOwner(t, p, uv, platformID, uvRoot)
 	assertRejected("wrong executable digest")
+}
+
+// processReadBytes is what this process has read so far, page cache included.
+func processReadBytes(t *testing.T) int64 {
+	t.Helper()
+	data, err := os.ReadFile("/proc/self/io")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(data)) {
+		if value, found := strings.CutPrefix(strings.TrimSpace(line), "rchar: "); found {
+			read, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return read
+		}
+	}
+	t.Fatal("no rchar in /proc/self/io")
+	return 0
+}
+
+func TestEnvironmentHashesEachFileOncePerRun(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("read accounting uses /proc/self/io")
+	}
+	cat, err := catalog.Load(filepath.Join(repoRoot(t), "provision", "catalog.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := testLayout(t)
+	p := newTestProduction(cat, layout)
+	platformID := "linux-x64"
+	uv := cat.Packages["uv"]
+	artifact, err := p.artifactFor(uv, platformID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := bytes.Repeat([]byte("uv"), 4<<20)
+	artifact.CriticalFiles = []catalog.CriticalFile{{Path: *artifact.InstalledExecutable, SHA256: sha256Hex(payload)}}
+	cat.Artifacts[artifact.ID] = artifact
+	prepareEnvironmentPackage(t, p, uv, platformID, nil)
+	uvRoot := mustEnvironmentRoot(t, p, uv, platformID, nil)
+	uvPath := filepath.Join(uvRoot, filepath.FromSlash(*artifact.InstalledExecutable))
+	writeEnvironmentExecutableBytes(t, uvPath, payload)
+	python := cat.Packages["python"]
+	prepareEnvironmentPackage(t, p, python, platformID, nil)
+	// A child's reads count once it is reaped, so Python discovery runs no uv here.
+	p.RunEnvironment = func(context.Context, string, []string, []string) (CommandResult, error) {
+		return CommandResult{}, errors.New("uv not run")
+	}
+	// Python's activation verifies uv, and so does uv's own: once a run, and again the next run.
+	for run := range 2 {
+		before := processReadBytes(t)
+		if _, err := p.Environment([]catalog.Package{python, uv}, platformID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if read := processReadBytes(t) - before; read < int64(len(payload)) || read >= 2*int64(len(payload)) {
+			t.Fatalf("run %d read %d bytes for a %d-byte uv: it was not hashed exactly once", run, read, len(payload))
+		}
+	}
+	// After a run nothing is remembered: a change keeping size and modification time is caught.
+	info, err := os.Stat(uvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeEnvironmentExecutableBytes(t, uvPath, bytes.Repeat([]byte("vu"), 4<<20))
+	if err := os.Chtimes(uvPath, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if p.criticalFilesReady(uv, platformID, uvRoot) {
+		t.Fatal("a digest outlived its environment run")
+	}
+}
+
+func TestARunRehashesAFileThatChangedDuringIt(t *testing.T) {
+	p := newTestProduction(nil, testLayout(t))
+	p.digests = &fileDigests{}
+	path := filepath.Join(t.TempDir(), "tool")
+	check := func(body string) {
+		t.Helper()
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if digest, err := p.digest(file); err != nil || digest != sha256Hex([]byte(body)) {
+			t.Fatalf("digest of %q is %s: %v", body, digest, err)
+		}
+	}
+	// The same file in place: first a new size at the same time, then the same size at a new time.
+	for i, body := range []string{"first", "second build", "third build "} {
+		writeEnvironmentExecutableBytes(t, path, []byte(body))
+		if err := os.Chtimes(path, time.Unix(0, 0), time.Unix(int64(i/2), 0)); err != nil {
+			t.Fatal(err)
+		}
+		check(body)
+	}
 }
 
 func TestEnvironmentPublishesOnlyVerifiedSccacheAsRustcWrapper(t *testing.T) {

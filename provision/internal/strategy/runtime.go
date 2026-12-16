@@ -61,6 +61,7 @@ type Production struct {
 	installRoots             *rootLocks
 	publicationLock          func(Layout) (func() error, error)
 	replacementCheckpoint    func(string, string)
+	digests                  *fileDigests
 	// CacheVariables are the cache families' variables the machine configuration resolves; a
 	// package publishes those it names, such as Python's bytecode prefix and Cargo's home.
 	CacheVariables map[string]string
@@ -332,7 +333,7 @@ func (p *Production) criticalFilesReady(pkg catalog.Package, platformID, root st
 		if fileErr != nil {
 			return false
 		}
-		digest, digestErr := directDigest(file)
+		digest, digestErr := p.digest(file)
 		info, statErr := file.Stat()
 		file.Close()
 		if digestErr != nil || statErr != nil || digest != critical.SHA256 || (critical.Size != nil && info.Size() != *critical.Size) {
