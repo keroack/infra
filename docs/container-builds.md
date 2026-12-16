@@ -751,8 +751,13 @@ that digest and Harbor does not list, and `fetch`'s hold on a pending set once e
 set under its builder's names has a row at the digest survey pulled. An accepted set stays held at
 both registries, an operator restore can still settle it, and each step names the acceptance as an
 `accepted` word on standard error and in its file. Any other digest, tag, record or conflict holds
-as before, so the rows cannot cover records added later. Cluster renders the rows from the owner's
-reviewed acceptance.
+as before, so the rows cannot cover records added later. A conflict both registries serve is
+accepted only by its own row, `accept-equivalent <name>:<tag> <Harbor digest> <mirror digest>`, and
+only while survey, reading both indexes again by those digests, finds each one JSON object that
+hashes to its digest and the two equal once every `annotations` member is removed: the same child
+digests, sizes, media types and platforms in the same order. Another digest at either side, a
+failed read or any other difference holds, and nothing is written or moved. Cluster renders the rows
+from the owner's reviewed acceptance.
 
 Delivery tags are changes of intent, written on the obligation owner's authority by the writers the
 owner selected for that builder, under the enforcement recorded with them. A pass cannot see a tag made after its read, so each creation or

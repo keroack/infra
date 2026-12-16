@@ -190,3 +190,154 @@ func TestHeavyTheTableRefusesAnAcceptRowForAnUnownedNameOrTwice(t *testing.T) {
 		})
 	}
 }
+
+func imgDelivEquivalentRow(name, tag, harbor, mirror string) string {
+	return fmt.Sprintf("accept-equivalent %s:%s %s %s", name, tag, harbor, mirror)
+}
+
+// imgDelivPlatformIndex is an index of children at the platforms given, each descriptor annotated when asked.
+func imgDelivPlatformIndex(t *testing.T, annotate bool, platforms []string, children ...imgDelivImage) imgDelivImage {
+	t.Helper()
+	return imgDelivOCIIndex(t, func(root []byte) []byte {
+		doc := imgDelivParseJSONMap(t, root)
+		for i, child := range doc["manifests"].([]any) {
+			descriptor := child.(map[string]any)
+			os, arch, _ := strings.Cut(platforms[i], "/")
+			descriptor["platform"] = map[string]any{"os": os, "architecture": arch}
+			if annotate {
+				descriptor["annotations"] = map[string]any{"io.github.containers.compression.zstd": "true"}
+			}
+		}
+		return imgDelivCompactJSONBytes(t, doc)
+	}, children...)
+}
+
+// Two indexes a tag serves at different digests are accepted only when the table names both
+// digests and a fresh read of each finds the same children, differing in annotations alone.
+func TestHeavyAnEquivalentConflictIsAcceptedOnlyWhenItsChildrenAgree(t *testing.T) {
+	t.Parallel()
+	amd := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("amd64")})
+	arm := imgDelivOCIImage(t, imgDelivOCIImageOpts{arch: "arm64", layer: []byte("arm64")})
+	harbor := imgDelivPlatformIndex(t, false, []string{"linux/amd64", "linux/arm64"}, amd, arm)
+	same := imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/arm64"}, amd, arm)
+	cases := []struct {
+		id     string
+		mirror imgDelivImage
+		// change adjusts the registries and returns the row's Harbor and mirror digests.
+		change func(p *imgDelivPublisher, harbor, mirror string) (string, string)
+		exit   int
+	}{
+		{"identical children", same, nil, 0},
+		{"a changed child", imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/arm64"}, amd,
+			imgDelivOCIImage(t, imgDelivOCIImageOpts{arch: "arm64", layer: []byte("other arm64")})), nil, 1},
+		{"an added child", imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/arm64", "linux/amd64"}, amd, arm,
+			imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("third")})), nil, 1},
+		{"a changed platform", imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/riscv64"}, amd, arm), nil, 1},
+		{"a third Harbor digest", same, func(_ *imgDelivPublisher, _, mirror string) (string, string) { return imgDelivAnother, mirror }, 1},
+		{"a third mirror digest", same, func(_ *imgDelivPublisher, harbor, _ string) (string, string) { return harbor, imgDelivAnother }, 1},
+		{"an unreadable index", same, func(p *imgDelivPublisher, harbor, mirror string) (string, string) {
+			p.skopeoControl(map[string]any{"inspect_failure": "docker://" + imgDelivMirrorImage + "@" + mirror, "inspect_status": 1})
+			return harbor, mirror
+		}, 1},
+		{"other bytes at the digest", same, func(p *imgDelivPublisher, _, md string) (string, string) {
+			// The tag serves the equivalent index; a read by its digest answers Harbor's bytes.
+			listed := p.registries + "/ghcr.io/tags/" + strings.ReplaceAll("keroack/"+imgDelivProject+"/"+imgDelivName, "/", "%2F") + "/" + imgDelivC3
+			blobs := p.registries + "/ghcr.io/blobs/"
+			for path, data := range map[string][]byte{
+				listed: []byte(imgDelivAnother), blobs + strings.TrimPrefix(imgDelivAnother, "sha256:"): same.manifest,
+				blobs + strings.TrimPrefix(md, "sha256:"): harbor.manifest,
+			} {
+				if err := os.WriteFile(path, data, 0o644); err != nil {
+					t.Fatalf("write %s: %v", path, err)
+				}
+			}
+			return imgDelivDigest(harbor.manifest), md
+		}, 1},
+		{"a repeated key", imgDelivImage{}, nil, 1},
+		{"single image manifests", imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("amd64"),
+			manifestExtra: map[string]any{"annotations": map[string]any{"io.github.containers.compression.zstd": "true"}}}), nil, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewGitHub(t)
+			harborImage, mirror := harbor, tc.mirror
+			switch tc.id {
+			case "a repeated key":
+				raw := strings.Replace(string(same.manifest), `"manifests":`, `"manifests":[],"manifests":`, 1)
+				mirror = imgDelivImage{manifest: []byte(raw), blobs: map[string][]byte{imgDelivDigest([]byte(raw)): []byte(raw)}}
+				for k, v := range same.blobs {
+					if k != imgDelivDigest(same.manifest) {
+						mirror.blobs[k] = v
+					}
+				}
+			case "single image manifests":
+				harborImage = amd
+			}
+			harborDigest := p.seed(imgDelivHarbor, imgDelivC3, harborImage, false)
+			mirrorDigest := p.seed("ghcr.io", imgDelivC3, mirror, false)
+			rowHarbor, rowMirror := harborDigest, mirrorDigest
+			if tc.change != nil {
+				rowHarbor, rowMirror = tc.change(p, harborDigest, mirrorDigest)
+			}
+			builds := imgDelivWorld(t, p, gh, imgDelivWorldOpts{})
+			builds.qualify(103, imgDelivC3)
+			builds.serve(imgDelivC3)
+			p.freshPass()
+			p.accept(imgDelivEquivalentRow(imgDelivName, imgDelivC3, rowHarbor, rowMirror))
+			surveyed := p.survey(nil)
+			if surveyed.ExitCode != 0 {
+				t.Fatalf("survey failed (exit %d): %s", surveyed.ExitCode, surveyed.Stderr)
+			}
+			imgDelivAssertJSONEqual(t, p.fetched(gh)["sets"], []any{})
+			p.imported()
+			res, _ := p.mirrored()
+			if res.ExitCode != tc.exit {
+				t.Fatalf("expected exit %d, got %d: %s%s", tc.exit, res.ExitCode, surveyed.Stderr, res.Stdout)
+			}
+			survey := p.document("survey")
+			if tc.exit == 0 {
+				want := fmt.Sprintf("%s:%s is %s in Harbor and %s in the mirror, indexes whose children agree and whose annotations differ: accepted by the delivery table, nothing written",
+					imgDelivHarborImage, imgDelivC3, harborDigest, mirrorDigest)
+				if got := imgDelivWords(survey, "accepted"); len(got) != 1 || got[0] != want || !strings.Contains(surveyed.Stderr, want) {
+					t.Fatalf("expected accepted word %q, got %v", want, survey["words"])
+				}
+			} else if len(imgDelivWords(survey, "held")) != 1 || len(imgDelivWords(survey, "accepted")) != 0 {
+				t.Fatalf("expected one hold and no acceptance, got %v", survey["words"])
+			}
+			if len(p.writes(0)) != 0 {
+				t.Fatalf("expected no writes, got %v", p.writes(0))
+			}
+			if got, _ := p.tag(imgDelivHarbor, imgDelivC3); got != harborDigest {
+				t.Fatalf("the Harbor tag moved to %s", got)
+			}
+		})
+	}
+}
+
+// An accept-equivalent row names a tag of an owned name, once.
+func TestHeavyTheTableRefusesAnEquivalentRowForAnUnownedNameOrTwice(t *testing.T) {
+	t.Parallel()
+	a, b := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	cases := []struct {
+		id   string
+		rows []string
+		want string
+	}{
+		{"unowned", []string{imgDelivEquivalentRow("unowned", imgDelivC0, a, b)}, "accepts a tag of unowned unowned"},
+		{"twice", []string{imgDelivEquivalentRow(imgDelivName, imgDelivC0, a, b), imgDelivEquivalentRow(imgDelivName, imgDelivC0, a, b)},
+			"accepts " + imgDelivName + ":" + imgDelivC0 + " twice"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			p.accept(tc.rows...)
+			res := p.survey(nil)
+			if res.ExitCode == 0 || !strings.Contains(res.Stderr, tc.want) {
+				t.Fatalf("expected %q, got %d: %s", tc.want, res.ExitCode, res.Stderr)
+			}
+		})
+	}
+}

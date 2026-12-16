@@ -36,6 +36,7 @@ readonly PROFILE_ROW='^profile ([a-z0-9]+([._-][a-z0-9]+)*) dual$'
 readonly REGISTRY_ROW='^(source-registry|restore-peer-registry) ([a-z0-9.-]+(:[0-9]+)?)$'
 readonly STAGE_ROW='^stage ([a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*)$'
 readonly ACCEPT_ROW='^accept (([a-z0-9]+([._-][a-z0-9]+)*):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}) (sha256:[0-9a-f]{64})$'
+readonly EQUIVALENT_ROW='^accept-equivalent (([a-z0-9]+([._-][a-z0-9]+)*):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}) (sha256:[0-9a-f]{64}) (sha256:[0-9a-f]{64})$'
 readonly ACCEPTED_TEXT='accepted by the delivery table, nothing written'
 declare -rA TABLE_PATTERN=(
   [harbor]='^harbor (https?)://([a-z0-9.-]+(:[0-9]+)?) ([a-z0-9]+([._-][a-z0-9]+)*)$'
@@ -298,7 +299,7 @@ readonly ARTIFACTS_SHAPE="(.artifacts | type == \"array\" and all(.[]; (.id | $I
   and (.digest | type == \"string\" or type == \"null\")))
   and (.total_count | $COUNT) and .total_count >= (.artifacts | length)"
 
-declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=() ACCEPTED=()
+declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=() ACCEPTED=() EQUIVALENT=()
 declare -a BUILDERS=()
 MODE=pass WORDS='[]' STAGE_PREFIX="" HARBOR_AUTHORITY=""
 
@@ -318,7 +319,8 @@ function usage() {
     'An optional source-registry AUTHORITY line sets the producer registry named in descriptors and receipts.' \
     'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode.' \
     'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.' \
-    'An optional accept NAME:TAG DIGEST line accepts the hold on that tag while only one registry serves it at DIGEST.'
+    'An optional accept NAME:TAG DIGEST line accepts the hold on that tag while only one registry serves it at DIGEST.' \
+    'An optional accept-equivalent NAME:TAG HARBOR MIRROR line accepts that conflict while both indexes differ in annotations alone.'
 }
 
 # One word of the pass: on standard error as it is decided, and in the step's file.
@@ -418,6 +420,11 @@ function read_table() {
       ACCEPTED["${BASH_REMATCH[1]}"]="${BASH_REMATCH[4]}"
       continue
     fi
+    if [[ "$line" =~ $EQUIVALENT_ROW ]]; then
+      [[ ! -v "EQUIVALENT[${BASH_REMATCH[1]}]" ]] || die "the delivery table $path accepts ${BASH_REMATCH[1]} twice: nothing read"
+      EQUIVALENT["${BASH_REMATCH[1]}"]="${BASH_REMATCH[4]} ${BASH_REMATCH[5]}"
+      continue
+    fi
     if [[ "$line" =~ $STAGE_ROW ]]; then
       [[ -z "$STAGE_PREFIX" ]] || die "the delivery table $path names stage twice: nothing read"
       STAGE_PREFIX="${BASH_REMATCH[1]}"
@@ -466,7 +473,7 @@ function read_table() {
   for name in "${!DUAL[@]}"; do
     [[ -v "OWNER[$name]" ]] || die "the delivery table $path names a profile for unowned $name: nothing read"
   done
-  for name in "${!ACCEPTED[@]}"; do
+  for name in "${!ACCEPTED[@]}" "${!EQUIVALENT[@]}"; do
     [[ -v "OWNER[${name%%:*}]" ]] || die "the delivery table $path accepts a tag of unowned ${name%%:*}: nothing read"
   done
   MIRROR="$mirror/$project"
@@ -653,6 +660,21 @@ function bounded_pull() { # side name tag reference list
       + {digest: $digest, layout: $layout}]' <<< "${PULLS[$5]}")"
 }
 
+# Both indexes read again by digest, each one JSON object hashing to its digest, equal but for annotations.
+function equivalent_indexes() { # name Harbor digest mirror digest
+  local side digest file
+  local -a files=()
+  for side in harbor mirror; do
+    digest="$2" file="$STEP_DIR/equivalent-$side"
+    [[ "$side" == harbor ]] || digest="$3"
+    side "$side" "$1"
+    copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE@$digest" > "$file" && [[ "$(sha256 "$file")" == "$digest" ]] &&
+      document_fault "$file" > /dev/null && is_index "$file" || return 1
+    files+=("$file")
+  done
+  jq -es 'map(walk(if type == "object" then del(.annotations) else . end)) | .[0] == .[1]' "${files[@]}" > /dev/null
+}
+
 # survey (4.1, 6): both registries read, each tag decided, and what import and fetch need pulled.
 function survey() {
   local name tag harbor mirror hs ms digest commit="${ARG["--restore-commit"]:-}"
@@ -693,9 +715,15 @@ function survey() {
     while IFS=$'\t' read -r tag hs harbor ms mirror; do
       case "$MODE $hs $ms" in
         "pass served served" | "restore served served")
-          [[ "$harbor" == "$mirror" ]] || word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $harbor in \
-Harbor and $mirror in the mirror: held, nothing written; an operator decides which digest stands and deletes the tag at \
-the other registry"
+          if [[ "$harbor" == "$mirror" ]]; then
+            :
+          elif [[ "${EQUIVALENT["$name:$tag"]:-}" == "$harbor $mirror" ]] && equivalent_indexes "$name" "$harbor" "$mirror"; then
+            word accepted "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $harbor in Harbor and $mirror in the mirror, \
+indexes whose children agree and whose annotations differ: $ACCEPTED_TEXT"
+          else
+            word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $harbor in Harbor and $mirror in the mirror: held, \
+nothing written; an operator decides which digest stands and deletes the tag at the other registry"
+          fi
           ;;
         "pass lost served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
         "pass lost absent")
