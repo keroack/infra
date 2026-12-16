@@ -159,7 +159,7 @@ case "$1 $2" in
 build*)
   for last; do :; done
   cp "$last/Dockerfile" "$state/Dockerfile"
-  cp "$last/install.sh" "$state/install.sh"
+  cp -p "$last/install.sh" "$state/install.sh"
   while [ $# -gt 0 ]; do
     case "$1" in
     -t) tag=$2 ;;
@@ -210,9 +210,16 @@ func TestThePrerequisitesImageIsTaggedForTheScopeItServes(t *testing.T) {
 	for index, step := range steps {
 		before, _ := os.ReadFile(calls)
 		t.Setenv("DOCKER_DEFAULT_PLATFORM", step.platform)
-		image, tag := JobImage("runner", step.frontend, step.buildx, step.script, step.scope, step.build, lists, archives, io.Discard)
+		image, tag := JobImage("runner", step.frontend, step.buildx, steps[0].script+"\n", step.script+"\n", step.scope, step.build, lists, archives, io.Discard)
 		after, _ := os.ReadFile(calls)
 		if index == 0 {
+			script, err := os.Stat(filepath.Join(filepath.Dir(calls), "install.sh"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if script.Mode().Perm() != 0o600 {
+				t.Errorf("apt bind mode %o differs from a private build under umask 077", script.Mode().Perm())
+			}
 			want := "ADD --checksum=sha256:" + strings.Repeat("b", 64) + " --chmod=755 https://buildx.invalid/docker-buildx /usr/local/lib/docker/cli-plugins/docker-buildx\n"
 			if dockerfile, _ := os.ReadFile(filepath.Join(filepath.Dir(calls), "Dockerfile")); !strings.Contains(string(dockerfile), want) {
 				t.Errorf("%s: the Dockerfile\n%s\nholds no %q", step.name, dockerfile, want)

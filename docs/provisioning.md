@@ -928,8 +928,8 @@ lists a feed per version it tracks (its pin, the version its artifacts share, or
 expected value, as Android's components), the runner image names its tag, and the `actions`
 table records each GitHub Action the workflows pin to a commit, with its release (a contract
 test keeps every `uses:` to the table's rows). A feed is a GitHub repository's latest release or
-newest tag, a JSON index (go.dev, nodejs.org's Current releases, python.org, Flutter's stable releases,
-Chrome for Testing), an OCI tag's manifest, the Android repository, or a `key=value` file (the
+newest tag, a JSON index (go.dev, nodejs.org's Current releases, python.org, stable Dart and Flutter
+releases, Chrome for Testing), an OCI tag's manifest, the Android repository, or a `key=value` file (the
 Android CLI's `METADATA`). A pin held back on purpose
 carries `lag`: its reason, and the date or event it waits for.
 

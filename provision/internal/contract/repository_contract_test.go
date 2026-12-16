@@ -1194,6 +1194,9 @@ func TestQualityWorkflowAndBakeCIPreserveContracts(t *testing.T) {
 			Paths []string `json:"paths"`
 		} `json:"checks"`
 	}](t, filepath.Join(root, ".keroack", "ci.json"))
+	if !slices.Contains(ciDoc.Checks["provision-ci"].Paths, "ci/pytest.Dockerfile") {
+		t.Error("editing the pytest Dockerfile must run the Python service image pin check")
+	}
 	wantPytestPaths := []string{"ci/pytest.Dockerfile", "ci/pytest.Dockerfile.dockerignore", "tools/pytest"}
 	if !slices.Equal(ciDoc.Checks["pytest-ci"].Paths, wantPytestPaths) {
 		t.Fatalf(".keroack/ci.json pytest-ci.paths = %v, want %v", ciDoc.Checks["pytest-ci"].Paths, wantPytestPaths)

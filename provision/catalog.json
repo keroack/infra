@@ -1,6 +1,6 @@
 {
   "schema": 5,
-  "apt_snapshot": "20261215T000000Z",
+  "apt_snapshot": "20261216T000000Z",
   "apt_snapshot_lag": {
     "reason": "The act prerequisite image's Ubuntu package set advances only with native runner qualification.",
     "event": "a newer snapshot passes native act prerequisite-image and runner qualification"
@@ -686,13 +686,13 @@
     },
     {
       "id": "chrome-linux-arm64",
-      "version": "159.0.8154.59",
+      "version": "159.0.8154.107",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux-arm64/chrome-linux-arm64.zip",
-      "sha256": "fe56e982b4c76a71884a0ebc624ad8c0e47a8b64675bca90e588036adfac3fe9",
-      "size": 207208211,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux-arm64/chrome-linux-arm64.zip",
+      "sha256": "622b5569caf0799a88ce7bea5c962c885f2bf61f9519d2e51dae33c9a9f5b2d4",
+      "size": 207256884,
       "archive": "zip",
       "archive_root_name": "chrome-linux-arm64",
       "archive_root_mode": "implicit",
@@ -701,13 +701,13 @@
     },
     {
       "id": "chrome-linux-x64",
-      "version": "159.0.8154.59",
+      "version": "159.0.8154.107",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip",
-      "sha256": "90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423",
-      "size": 208943154,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-linux64.zip",
+      "sha256": "76051ef38b0273029d6593f9a6667e626dc7b7ae1651d036c62986782777bc6c",
+      "size": 208992101,
       "archive": "zip",
       "archive_root_name": "chrome-linux64",
       "archive_root_mode": "implicit",
@@ -716,13 +716,13 @@
     },
     {
       "id": "chrome-macos-arm64",
-      "version": "159.0.8154.59",
+      "version": "159.0.8154.107",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-arm64/chrome-mac-arm64.zip",
-      "sha256": "f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4",
-      "size": 201375010,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-arm64/chrome-mac-arm64.zip",
+      "sha256": "fc62ec5f509e67da3e354f9ca1b65621965120fb7aa4dfa7e40521586b18351a",
+      "size": 201569723,
       "archive": "zip",
       "archive_root_name": "chrome-mac-arm64",
       "archive_root_mode": "implicit",
@@ -731,13 +731,13 @@
     },
     {
       "id": "chrome-macos-x64",
-      "version": "159.0.8154.59",
+      "version": "159.0.8154.107",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-x64/chrome-mac-x64.zip",
-      "sha256": "e1d5e822c1d4041ca189a316996476d88f1925169d6f8398e1d2234f55eece05",
-      "size": 212996302,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-x64/chrome-mac-x64.zip",
+      "sha256": "922ce038d97d8280ec79fe32cd64c96177673ec1633350345d68a2cc733a9ebf",
+      "size": 212852764,
       "archive": "zip",
       "archive_root_name": "chrome-mac-x64",
       "archive_root_mode": "implicit",
@@ -746,13 +746,13 @@
     },
     {
       "id": "chrome-windows-x64",
-      "version": "159.0.8154.59",
+      "version": "159.0.8154.107",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/win64/chrome-win64.zip",
-      "sha256": "111c3b64dde36b711af2b676d7a36ed224f7de9cce7f59690b272e5809b7716d",
-      "size": 218201634,
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/win64/chrome-win64.zip",
+      "sha256": "7eac7362d6c9208bcc0add657aa0ea3db41d04f053c8315fed47e0fd36503b99",
+      "size": 218158043,
       "archive": "zip",
       "archive_root_name": "chrome-win64",
       "archive_root_mode": "implicit",
@@ -1048,11 +1048,11 @@
       "id": "docker-desktop-macos-arm64",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://desktop.docker.com/mac/main/arm64/235549/Docker.dmg",
-      "sha256": "84b1224c93456fe261955ebc91f3cd88ce19778ffdb6d0a0d423ce37246f7c2b",
-      "size": 573592444,
+      "url": "https://desktop.docker.com/mac/main/arm64/249122/Docker.dmg",
+      "sha256": "2e2c002a2d9c0a673145115f3cdbe07fc2ab2e9166be269eb414f359f9d07f7e",
+      "size": 576959429,
       "kind": "disk-image",
-      "version": "4.85.0",
+      "version": "4.103.0",
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1063,11 +1063,11 @@
       "id": "docker-desktop-macos-x64",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://desktop.docker.com/mac/main/amd64/235549/Docker.dmg",
-      "sha256": "c9cfb925d7a76c8c26dd67cd57a91b3eb408867232dfd6bbb9b47ee364d941ed",
-      "size": 631142192,
+      "url": "https://desktop.docker.com/mac/main/amd64/249122/Docker.dmg",
+      "sha256": "9f582a31429862111ef42e310a6199f5e9be33df0d6e8b48a94aff809d4d66ad",
+      "size": 636070637,
       "kind": "disk-image",
-      "version": "4.85.0",
+      "version": "4.103.0",
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -1078,11 +1078,11 @@
       "id": "docker-desktop-windows-x64",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://desktop.docker.com/win/main/amd64/235549/Docker%20Desktop%20Installer.exe",
-      "sha256": "5417cedc1aeb16b488b8084025246b64a5e9da4d71388f324b107140dfe00699",
-      "size": 625139632,
+      "url": "https://desktop.docker.com/win/main/amd64/249122/Docker%20Desktop%20Installer.exe",
+      "sha256": "f4466956220afa71a3faaba6ee37b695dba9ec5e26f8e59081556f107dd9f81a",
+      "size": 619714480,
       "kind": "executable",
-      "version": "4.85.0",
+      "version": "4.103.0",
       "archive": null,
       "archive_root_name": null,
       "archive_root_mode": null,
@@ -2251,8 +2251,8 @@
       "archive_root_mode": null,
       "archive_subroot": null,
       "installed_executable": null,
-      "url": "oci://registry:3.1.4@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2",
-      "sha256": "478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2",
+      "url": "oci://registry:3.1.4@sha256:f7f2ef46e524502a084096c8ed6dbc8c01e5728d5997642d9563bb4a8fc3338d",
+      "sha256": "f7f2ef46e524502a084096c8ed6dbc8c01e5728d5997642d9563bb4a8fc3338d",
       "upstream": [
         {
           "feed": {
@@ -2367,8 +2367,8 @@
       "kind": "container-image",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:7ffd4833cb9e727c2dc1fc39e01b3d21fa3f96de843c0007f3ecb7e3546c906b",
-      "sha256": "7ffd4833cb9e727c2dc1fc39e01b3d21fa3f96de843c0007f3ecb7e3546c906b",
+      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:12bd53f31d3f37f0a42e043f2ae551e771f15824cddbe49817fab8a5710f9d25",
+      "sha256": "12bd53f31d3f37f0a42e043f2ae551e771f15824cddbe49817fab8a5710f9d25",
       "size": null,
       "archive": null,
       "archive_root_name": null,
@@ -2392,8 +2392,8 @@
       "kind": "container-image",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:13c3a4730eb95706b075e0d462b1a8ba1e6a21a60236e63710fe1dd6cf9b8a04",
-      "sha256": "13c3a4730eb95706b075e0d462b1a8ba1e6a21a60236e63710fe1dd6cf9b8a04",
+      "url": "oci://ghcr.io/catthehacker/ubuntu:act-24.04@sha256:c5cbca570060af488cd683389dbe7544147b0d6eab5098f6e0cbb898f6dfe5ae",
+      "sha256": "c5cbca570060af488cd683389dbe7544147b0d6eab5098f6e0cbb898f6dfe5ae",
       "size": null,
       "archive": null,
       "archive_root_name": null,
@@ -2794,13 +2794,13 @@
     },
     {
       "id": "uv-linux-arm64",
-      "version": "0.13.15",
+      "version": "0.13.16",
       "kind": "archive",
       "platform": "linux-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz",
-      "sha256": "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767",
-      "size": 16705348,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "749fd234af76f25cbcce0d2d2e9be86e3c0d66fbfe41d8154f29f29b9face1fe",
+      "size": 16661208,
       "archive": "tar-gz",
       "archive_root_name": "uv-aarch64-unknown-linux-gnu",
       "archive_root_mode": "implicit",
@@ -2809,19 +2809,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "f42a13c183802fdcafae6c972b9c0ed23a62a198c6421b9235561c8c732a5d11"
+          "sha256": "7c285aacb2ddf41ed9727747a43f9b463f4b637bb84ca276a3f2b328d3e181a3"
         }
       ]
     },
     {
       "id": "uv-linux-x64",
-      "version": "0.13.15",
+      "version": "0.13.16",
       "kind": "archive",
       "platform": "linux-x64",
       "architecture": "x64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
-      "sha256": "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab",
-      "size": 17665243,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806",
+      "size": 17744272,
       "archive": "tar-gz",
       "archive_root_name": "uv-x86_64-unknown-linux-gnu",
       "archive_root_mode": "implicit",
@@ -2830,19 +2830,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "47c768c92ed361f861eb2dad29f78737499b32cb5c4580cbac094fcba02d68b4"
+          "sha256": "75587c10da0cdd29cf7e4a60866b724ef5d56fafb006b5158c13ee86964232fc"
         }
       ]
     },
     {
       "id": "uv-macos-arm64",
-      "version": "0.13.15",
+      "version": "0.13.16",
       "kind": "archive",
       "platform": "macos-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz",
-      "sha256": "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21",
-      "size": 14977747,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-apple-darwin.tar.gz",
+      "sha256": "6705a3fdf9d789910aeb02bcd0b5aa865c62e7a524c5ef997599f263d98ec94c",
+      "size": 15120799,
       "archive": "tar-gz",
       "archive_root_name": "uv-aarch64-apple-darwin",
       "archive_root_mode": "implicit",
@@ -2851,19 +2851,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "fbcf4b4edc568df6bf7340a5d2521bc8e1312f95f04a69b6f0e82e28214e1d30"
+          "sha256": "b11923505108c3343b5ef9ff14189067a1da3e9efa7cb931d83ad40360b46263"
         }
       ]
     },
     {
       "id": "uv-macos-x64",
-      "version": "0.13.15",
+      "version": "0.13.16",
       "kind": "archive",
       "platform": "macos-x64",
       "architecture": "x64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-apple-darwin.tar.gz",
-      "sha256": "75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5",
-      "size": 18025455,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-apple-darwin.tar.gz",
+      "sha256": "e76e05d64074f93886ea529d35cbadea6e416761c901912ccf2e921529b51ef2",
+      "size": 18082272,
       "archive": "tar-gz",
       "archive_root_name": "uv-x86_64-apple-darwin",
       "archive_root_mode": "implicit",
@@ -2872,19 +2872,19 @@
       "critical_files": [
         {
           "path": "uv",
-          "sha256": "f142d73713a262299c1ace1550bf4773a8c46b9f1f931b59433cfee18356a364"
+          "sha256": "f017efaca7b552b7f909b36a2321911afc4bc7bc066106cfea055230a5241e3d"
         }
       ]
     },
     {
       "id": "uv-windows-arm64",
-      "version": "0.13.15",
+      "version": "0.13.16",
       "kind": "archive",
       "platform": "windows-arm64",
       "architecture": "arm64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-pc-windows-msvc.zip",
-      "sha256": "3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055",
-      "size": 16191729,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-aarch64-pc-windows-msvc.zip",
+      "sha256": "9d09bd370f43ddaeca5cafab8e4df35388ddd4997a93313c2e7bcb567f7af2c6",
+      "size": 16354280,
       "archive": "zip",
       "archive_root_name": "uv-aarch64-pc-windows-msvc",
       "archive_root_mode": "synthetic",
@@ -2893,19 +2893,19 @@
       "critical_files": [
         {
           "path": "uv.exe",
-          "sha256": "cae1bde71e56ddb730a27a992b1811cde67a6c7f39164b3129f8794d25240c69"
+          "sha256": "ee859624ed0319f6239a6bf5632ea493d5cb6ed7c27a5c44ee5ad1aa7df46de1"
         }
       ]
     },
     {
       "id": "uv-windows-x64",
-      "version": "0.13.15",
+      "version": "0.13.16",
       "kind": "archive",
       "platform": "windows-x64",
       "architecture": "x64",
-      "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip",
-      "sha256": "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c",
-      "size": 16060919,
+      "url": "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-pc-windows-msvc.zip",
+      "sha256": "340717c4fb84fe07e4ffe8fa44c2108626992f7a0c8607dfe780ff7cb915c351",
+      "size": 16127513,
       "archive": "zip",
       "archive_root_name": "uv-x86_64-pc-windows-msvc",
       "archive_root_mode": "synthetic",
@@ -2914,7 +2914,7 @@
       "critical_files": [
         {
           "path": "uv.exe",
-          "sha256": "45c687af6312f73abf226c5ac9f5cb982511106ffd129e1116126db670feb607"
+          "sha256": "f54ba9ab20247e7cf5953e4922e6aaffc608b638427597a1086f56f75dfae072"
         }
       ]
     },
@@ -4211,7 +4211,7 @@
         "linux-arm64": "none",
         "macos-x64": "none"
       },
-      "pin": "159.0.8154.59",
+      "pin": "159.0.8154.107",
       "pins": {},
       "baselines": {},
       "capabilities": ["chrome"],
@@ -4239,7 +4239,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "159.0.8154.59"
+            "value": "159.0.8154.107"
           }
         ]
       },
@@ -4845,9 +4845,9 @@
       "upstream": [
         {
           "feed": {
-            "kind": "github-tags",
-            "repository": "dart-lang/sdk",
-            "tag": "{version}"
+            "kind": "json-index",
+            "url": "https://storage.googleapis.com/dart-archive/channels/stable/release/latest/VERSION",
+            "version": "/version"
           }
         }
       ]
@@ -5013,10 +5013,10 @@
       "pins": {},
       "baselines": {
         "linux-x64": "5:29.7.2-1~ubuntu.26.04~resolute",
-        "macos-arm64": "4.85.0,235549",
-        "windows-x64": "4.85.0",
+        "macos-arm64": "4.103.0,249122",
+        "windows-x64": "4.103.0",
         "linux-arm64": "5:29.7.2-1~ubuntu.26.04~resolute",
-        "macos-x64": "4.85.0,235549"
+        "macos-x64": "4.103.0,249122"
       },
       "capabilities": ["docker"],
       "dependencies": [],
@@ -9050,7 +9050,7 @@
         "macos-x64": "exact-pin",
         "windows-arm64": "exact-pin"
       },
-      "pin": "0.13.15",
+      "pin": "0.13.16",
       "pins": {},
       "baselines": {},
       "capabilities": ["uv"],
@@ -9079,7 +9079,7 @@
         "expected": [
           {
             "name": "version",
-            "value": "0.13.15"
+            "value": "0.13.16"
           }
         ]
       },

@@ -4,7 +4,7 @@
 # argument, one of its console scripts. The image holds the locked dependencies and the
 # project's own packages, its path dependencies included, built as wheels, run as non-root.
 ARG PYTHON_IMAGE=docker.io/library/python:3.14.11-slim-trixie@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.16@sha256:492bbd8e3e2c99944a4c1d7b27710e89394d969552b744997797029223094c09
 
 FROM ${UV_IMAGE} AS uv
 

@@ -129,14 +129,20 @@ func (r imageRecipe) reuseLabel(platform string) string {
 // set another scope built serves without a build. It is the runner image when there is nothing to
 // install, or when the scope's image is neither present nor built (offline, or the build failed);
 // tag names the prerequisites image whenever there is one to want.
-func JobImage(runner, frontend string, buildx catalog.Artifact, script, scope string, build bool, lists, archives string, stderr io.Writer) (image, tag string) {
+func JobImage(runner, frontend string, buildx catalog.Artifact, common, script, scope string, build bool, lists, archives string, stderr io.Writer) (image, tag string) {
 	if script == "" {
 		return runner, ""
 	}
 	tag = "keroack.invalid/act-prerequisites:" + hash(scope)[:32]
-	recipe := imageRecipe{systemRecipe(runner, frontend, buildx, "install.sh", `    --mount=type=bind,from=lists,target=/var/lib/apt/lists,rw \
+	const mounts = `    --mount=type=bind,from=lists,target=/var/lib/apt/lists,rw \
     --mount=type=bind,from=archives,target=/var/cache/apt/archives,rw \
-`), script, systemStage}
+`
+	recipe := imageRecipe{systemRecipe(runner, frontend, buildx, "install.sh", mounts), script, systemStage}
+	if common != "" && common != script {
+		// Keep the first RUN identical across checkouts. Apt skips packages already installed.
+		recipe.script = common
+		recipe.dockerfile += "RUN \\\n" + mounts + "    <<'KEROACK_APT' bash\n" + script + "KEROACK_APT\n"
+	}
 	return reusePrerequisites(runner, tag, recipe, jobPlatform, build, lists, archives, stderr), tag
 }
 
@@ -159,7 +165,8 @@ func reusePrerequisites(runner, tag string, recipe imageRecipe, platform string,
 		return runner
 	}
 	defer os.RemoveAll(context)
-	if os.WriteFile(filepath.Join(context, "install.sh"), []byte(recipe.script), 0o644) != nil ||
+	// BuildKit includes the bind source mode in the cache key. Keep it stable across umasks.
+	if os.WriteFile(filepath.Join(context, "install.sh"), []byte(recipe.script), 0o600) != nil ||
 		os.WriteFile(filepath.Join(context, "Dockerfile"), []byte(recipe.dockerfile), 0o644) != nil {
 		return runner
 	}

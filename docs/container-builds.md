@@ -791,26 +791,25 @@ resume the CronJob. The publisher deletes no tags.
 
 ## Native image checks
 
-The image pipeline integration checks run Buildx with the client and BuildKit
-image from `tools/internal/images/toolchain.json`. They use a run-private
-Distribution registry on loopback. Two fresh builders prove that a digest-bound
-registry import completes and reuses the intended filesystem step. The warm
-solve must reproduce both the deterministic output and the producer's random
-member, while a separate feature export leaves the main cache tag unchanged.
+The service image test uses two empty BuildKit workers and a private
+Distribution registry. It checks that the image digest is reproducible and
+that the non-root container runs. The layer-cache tests use simulated clients
+to check digest-bound imports, misses, progress and failure handling.
+The action tests also simulate local execution.
 
-The native Bake metadata, the dual OCI archive validator, and raw registry
-reads must agree on the root and both platform manifests. The portable host and
-different-owner container call the image CLI, and act runs the committed images
-action. Their receipts must agree on the source and effective recipe, and the
-loopback registry must return the same manifest digest for all three.
+For a native cache check, use disposable builders and a private registry.
+Have the first builder export a layer with one deterministic file and one
+random file. On an empty second builder, import the manifest by digest.
+Require completed import, a cache hit on the producing step and identical
+files. Change one input and verify which steps rerun. Check that separate
+feature traffic leaves the main cache tag unchanged.
 
-The integration suite exercises cache cold misses, authorization and transport
-failures, and production publisher behavior with distinct Harbor and GHCR
-fixtures. Production delivery still requires the authorized producer and
-publisher, full registry content and receipt readback, and an independent
-product-reader pull from GHCR during cold recovery. Harbor remains the owned
-origin and GHCR the recovery mirror. Cluster's Quality lane checks the pinned
-Harbor chart with native Helm.
+For a delivery rehearsal compare the source, effective recipe and platform
+digests across the native CLI, its container and the committed action in act.
+Use disposable development targets. Production delivery still requires the
+authorized producer and publisher, full receipt and content checks, and an
+independent product-reader pull from GHCR during cold recovery. Harbor is the
+owned origin and GHCR the recovery mirror.
 
 CLI Git trust applies only to the explicitly supplied physical repository and
 selected, verified gitlink paths for the invocation. It permits different

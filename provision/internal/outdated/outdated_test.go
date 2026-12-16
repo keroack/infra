@@ -124,6 +124,25 @@ func TestAJSONIndexKeepsItemsMatchingItsWhereAndReadsAnObjectAsOne(t *testing.T)
 	}
 }
 
+func TestHeavyDartFeedTracksTheStableArchive(t *testing.T) {
+	cat, err := catalog.Load("../../catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed := cat.Packages["dart"].Upstream[0].Feed
+	if feed.Kind != catalog.FeedJSONIndex || feed.URL != "https://storage.googleapis.com/dart-archive/channels/stable/release/latest/VERSION" {
+		t.Fatalf("Dart must track the stable SDK archive, got %+v", feed)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"date":"2026-12-15","version":"3.14.4"}`)
+	}))
+	defer server.Close()
+	feed.URL = server.URL
+	if got, err := New(feed).Newest(&Client{HTTP: server.Client()}); err != nil || got != "3.14.4" {
+		t.Fatalf("Dart stable release %q, %v", got, err)
+	}
+}
+
 func TestHeavyNodeFeedTracksCurrentReleaseLine(t *testing.T) {
 	cat, err := catalog.Load("../../catalog.json")
 	if err != nil {

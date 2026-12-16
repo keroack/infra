@@ -111,7 +111,7 @@ func gitActFakeActScript(t testing.TB, logFile string) string {
 set -euo pipefail
 JQ=%s
 if [[ $# -eq 1 && $1 == "--version" ]]; then
-  printf 'act version 0.2.89\n'
+  printf 'act version %%s\n' %s
   exit 0
 fi
 argv_json='[]'
@@ -138,7 +138,8 @@ cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
   ] + $positional | .[]
 ' > %s
 "$JQ" -n 'env' > %s
-`, infratest.ShellQuote(jqPath), infratest.ShellQuote(logFile), infratest.ShellQuote(logFile+".env"))
+`, infratest.ShellQuote(jqPath), infratest.ShellQuote(*infratest.LoadCatalog(t).Package(t, "act").Pin),
+		infratest.ShellQuote(logFile), infratest.ShellQuote(logFile+".env"))
 }
 
 func gitActFixture(t testing.TB, tmpDir string) (string, map[string]string, string) {
@@ -1399,11 +1400,26 @@ func TestHeavyActConfigPreinstallsAptPrerequisitesOncePerPackageSet(t *testing.T
 					t.Fatalf("noble line %q missing package %q", nobleLine, pkg)
 				}
 			}
+			dockerfile := infratest.ReadText(t, filepath.Join(tmpDir, "Dockerfile"))
+			if strings.Contains(script, "strace") || strings.Contains(script, "cloud-init") {
+				t.Fatal("a lane-only package invalidates the shared apt layer")
+			}
+			witness := script
 			wantWitness := map[string]bool{}
+			steps := strings.Split(dockerfile, "\nRUN ")
 			if tc.tool != "" {
 				wantWitness[tc.tool] = true
+				if len(steps) != 3 || !strings.Contains(steps[2], "apt_get install") || !strings.Contains(steps[2], "set -- ") {
+					t.Fatal("a selected package requires its own apt layer after the shared install")
+				}
+				witness = steps[2]
+				if !strings.Contains(witness, "<<'KEROACK_APT' bash\n") || !strings.HasSuffix(witness, "\nKEROACK_APT\n") {
+					t.Fatal("the selected install must run inside a complete, quoted Bash heredoc")
+				}
+			} else if len(steps) != 2 {
+				t.Fatal("a common-only image should run one apt install")
 			}
-			for line := range strings.SplitSeq(script, "\n") {
+			for line := range strings.SplitSeq(witness, "\n") {
 				if strings.Contains(line, "set -- ") {
 					gotWitness := map[string]bool{}
 					for _, word := range strings.Fields(line) {
@@ -1426,14 +1442,17 @@ func TestHeavyActConfigPreinstallsAptPrerequisitesOncePerPackageSet(t *testing.T
 				t.Fatalf("install.sh must not include docker-ce")
 			}
 
-			dockerfile := infratest.ReadText(t, filepath.Join(tmpDir, "Dockerfile"))
 			wantHeader := fmt.Sprintf("# syntax=%s\nFROM %s AS system\n",
 				gitActCatalogImage(t, "dockerfile-frontend-image-linux-x64"), gitActBaseImage(t))
 			if !strings.HasPrefix(dockerfile, wantHeader) {
 				t.Fatalf("Dockerfile header mismatch:\ngot:\n%s\nwant prefix:\n%s", dockerfile, wantHeader)
 			}
-			if !strings.Contains(dockerfile, "--mount=type=bind,from=archives,target=/var/cache/apt/archives,rw") {
-				t.Fatalf("Dockerfile missing archives rw mount:\n%s", dockerfile)
+			for _, step := range steps[1:] {
+				for _, mount := range []string{"from=lists,target=/var/lib/apt/lists,rw", "from=archives,target=/var/cache/apt/archives,rw"} {
+					if !strings.Contains(step, "--mount=type=bind,"+mount) {
+						t.Fatalf("apt layer missing mount %q:\n%s", mount, step)
+					}
+				}
 			}
 
 			selected := infratest.MergeEnv(env, map[string]string{

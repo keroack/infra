@@ -655,6 +655,32 @@ func TestDraftGoalSkillKeepsCompactReadOnlyContract(t *testing.T) {
 	}
 }
 
+func TestHeavyFlutterVisualReloadReportsFirstFreshMatchInABusyLog(t *testing.T) {
+	t.Parallel()
+	driver := infratest.RepoPath(t, ".agents", "skills", "flutter-visual-inspection", "scripts", "flutter-visual.sh")
+	root := t.TempDir()
+	state := filepath.Join(root, "build", "flutter-visual")
+	infratest.WriteText(t, filepath.Join(state, "flutter.pid"), "42\n")
+	infratest.WriteText(t, filepath.Join(state, "run.log"), "Reload rejected\n")
+	result := infratest.NewTestEnv(t).Try(t, root, infratest.RequireBash(t), "-c", `
+function git() { pwd; }
+function ps() { echo 'flutter run'; }
+function sleep() { exit 1; }
+function kill() {
+  [[ $1 == -0 ]] && return
+  [[ $1 == -USR1 && $2 == 42 ]] || exit 2
+  awk 'BEGIN {
+    print "app: Reloaded 3 libraries in 12ms"
+    for (i = 0; i < 150000; i++) print "Reload rejected"
+  }' >> "$RUN_LOG"
+}
+source "$1" reload
+`, "bash", infratest.PosixPath(driver))
+	if result.ExitCode != 0 || result.Stdout != "Reloaded 3 libraries in 12ms\n" {
+		t.Fatalf("reload exit %d, output %q, stderr %q", result.ExitCode, result.Stdout, result.Stderr)
+	}
+}
+
 func TestHeavyDraftGoalValidatorAcceptsValidCommand(t *testing.T) {
 	t.Parallel()
 	for _, length := range []int{200, 5000} {

@@ -45,7 +45,7 @@ type ServicePublisher struct {
 var ServicePublishers = map[string]ServicePublisher{
 	"docker/dockerfile": {Host: "registry-1.docker.io", Authority: "auth.docker.io", Service: "registry.docker.io", IndexSize: 9078},
 	"library/python":    {Host: "registry-1.docker.io", Authority: "auth.docker.io", Service: "registry.docker.io", IndexSize: 10365},
-	"astral-sh/uv":      {Host: "ghcr.io", Authority: "ghcr.io", Service: "ghcr.io", IndexSize: 2195},
+	"astral-sh/uv":      {Host: "ghcr.io", Authority: "ghcr.io", Service: "ghcr.io", IndexSize: 2196},
 }
 
 // OCIPlatform identifies an OCI manifest platform.

@@ -149,7 +149,7 @@ func TestLoadRealCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Lag{Reason: "The act prerequisite image's Ubuntu package set advances only with native runner qualification.", Event: "a newer snapshot passes native act prerequisite-image and runner qualification"}
-	if cat.AptSnapshot != "20261215T000000Z" || snapshot.AptSnapshotLag == nil || *snapshot.AptSnapshotLag != want {
+	if cat.AptSnapshot != "20261216T000000Z" || snapshot.AptSnapshotLag == nil || *snapshot.AptSnapshotLag != want {
 		t.Fatalf("snapshot %q, lag %+v; want selected checkpoint and qualification hold", cat.AptSnapshot, snapshot.AptSnapshotLag)
 	}
 	if _, ok := cat.Platforms["linux-x64"]; !ok {
@@ -423,7 +423,7 @@ func TestRealCatalogLinuxX64MeasuredInstallBounds(t *testing.T) {
 		{"ripgrep", "16.0.0", 9_019_392, decemberTrial},
 		{"rust", "1.100.1", 966_451_200, decemberTrial},
 		{"sccache", "0.21.0", 74_715_136, decemberTrial},
-		{"uv", "0.13.15", 75_612_160, decemberTrial},
+		{"uv", "0.13.16", 75_898_880, "the isolated Linux x64 install of 16 December 2026"},
 		{"yq", "4.55.1", 15_601_664, decemberTrial},
 	} {
 		t.Run(row.id, func(t *testing.T) {

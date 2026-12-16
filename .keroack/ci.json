@@ -6,6 +6,7 @@
       "paths": [
         "ci/provision.Dockerfile",
         "ci/provision.Dockerfile.dockerignore",
+        "ci/pytest.Dockerfile",
         "go.mod",
         "go.sum",
         "internal",

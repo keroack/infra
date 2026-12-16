@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,7 +31,7 @@ import (
 const svcDockerBuildStateOwner = "io.keroack.service-fixture.builder"
 
 var (
-	svcDockerArgRe            = regexp.MustCompile(`(?m)^ARG (\w+)=(\S+)$`)
+	svcDockerArgRe            = regexp.MustCompile(`(?m)^ARG (UV_IMAGE|PYTHON_IMAGE)=(\S+)$`)
 	svcDockerHex64Re          = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	svcDockerExportManifestRe = regexp.MustCompile(`exporting manifest (sha256:[0-9a-f]{64})`)
 	svcDockerExportConfigRe   = regexp.MustCompile(`exporting config (sha256:[0-9a-f]{64})`)
@@ -439,10 +440,14 @@ func svcDockerInspection(kind, reference string, record map[string]any) svcDocke
 func TestSvcDockerBasesAreCatalogsPythonAndUvByDigest(t *testing.T) {
 	t.Parallel()
 	dockerfile := infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "toolchain", "python-images", "Dockerfile"))
-	arguments := map[string]string{}
-	for _, m := range svcDockerArgRe.FindAllStringSubmatch(dockerfile, -1) {
-		arguments[m[1]] = m[2]
+	imageArgs := func(recipe string) map[string]string {
+		args := map[string]string{}
+		for _, m := range svcDockerArgRe.FindAllStringSubmatch(recipe, -1) {
+			args[m[1]] = m[2]
+		}
+		return args
 	}
+	arguments := imageArgs(dockerfile)
 	cat := infratest.LoadCatalog(t)
 	pythonPin := *cat.Package(t, "python").Pin
 	uvPin := *cat.Package(t, "uv").Pin
@@ -453,7 +458,11 @@ func TestSvcDockerBasesAreCatalogsPythonAndUvByDigest(t *testing.T) {
 	}
 	uvRe := regexp.MustCompile(`^ghcr\.io/astral-sh/uv:` + regexp.QuoteMeta(uvPin) + digest + `$`)
 	if !uvRe.MatchString(arguments["UV_IMAGE"]) {
-		t.Fatalf("UV_IMAGE = %q does not match %s", arguments["UV_IMAGE"], uvRe.String())
+		t.Errorf("UV_IMAGE = %q does not match %s", arguments["UV_IMAGE"], uvRe.String())
+	}
+	ci := infratest.ReadText(t, infratest.RepoPath(t, "ci", "pytest.Dockerfile"))
+	if !maps.Equal(imageArgs(ci), arguments) {
+		t.Error("pytest CI and the Python service starter must use the same pinned image inputs")
 	}
 }
 

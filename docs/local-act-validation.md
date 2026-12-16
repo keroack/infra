@@ -140,8 +140,10 @@ package lists.
 
 What apt installs lives outside every family. The prerequisites image preinstalls the
 catalog's common apt packages and the Ubuntu apt packages selected by the checkout's
-eligible Linux container lanes. Bare act and checkouts whose eligible lanes need
-only common packages use the common set. The image also carries the
+eligible Linux container lanes. Bare act builds the common layer. A checkout with
+additional packages extends it with a second apt install. BuildKit can reuse
+the common layer while its inputs, including both apt bind mounts, match.
+Each install discards its writes to those mounts. The image also carries the
 pipeline's Buildx client at
 `tools/internal/images/toolchain.json`'s pin (the catalog's `buildx-linux-x64`,
 checksum-verified) in Docker's first system plugin folder, so a job's `docker buildx` is the

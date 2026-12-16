@@ -192,7 +192,7 @@ func runAct(args []string, stdout, stderr io.Writer, platformID, root string, ca
 				}
 				packages = selection.Packages
 			}
-			settings.Image, prerequisites = act.JobImage(runner, frontend, buildx, act.Prerequisites(cat, packages...), layout.State(),
+			settings.Image, prerequisites = act.JobImage(runner, frontend, buildx, act.Prerequisites(cat), act.Prerequisites(cat, packages...), layout.State(),
 				options.operation == "config" && options.write && !env.Offline,
 				layout.AptLists(), filepath.Join(downloads, "apt-archives"), stderr)
 		}

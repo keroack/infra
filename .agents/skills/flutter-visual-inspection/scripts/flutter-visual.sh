@@ -144,8 +144,7 @@ function signal_and_wait() {
   tail_from=$((before + 1))
   kill -"${signal}" "${pid}" || die "failed to send ${signal} to ${pid}"
   while ((elapsed < SIGNAL_TIMEOUT)); do
-    if tail -c "+${tail_from}" -- "${RUN_LOG}" | grep -aqE "${pattern}"; then
-      tail -c "+${tail_from}" -- "${RUN_LOG}" | grep -aoE "${pattern}" | head -n 1
+    if tail -c "+${tail_from}" -- "${RUN_LOG}" | grep -aoE "${pattern}" | sed -n '1p'; then
       return 0
     fi
     sleep 1
