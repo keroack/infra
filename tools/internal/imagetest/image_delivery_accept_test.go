@@ -2,6 +2,7 @@ package imagetest_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -136,6 +137,45 @@ func TestHeavyFetchAcceptsAStrandedSetOnlyWhenEveryRecordIsAccepted(t *testing.T
 	}
 }
 
+// An accepted pending set never hides a run fetch refused, and the walk passes it as it passes a hold.
+func TestHeavyFetchAcceptanceKeepsARefusalAndTheWalk(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id    string
+		build func(*imgDelivBuilds)
+		kind  string
+		sets  []any
+	}{
+		{"a refused run", func(b *imgDelivBuilds) {
+			b.qualify(103, imgDelivC3, imgDelivBuildOpts{artifact: map[string]any{"digest": imgDelivAnother}})
+		}, "held", []any{}},
+		{"the walk past it", func(b *imgDelivBuilds) { b.qualify(102, imgDelivC2) }, "accepted", []any{imgDelivBuilder + "@" + imgDelivC2}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewGitHub(t)
+			builds := imgDelivWorld(t, p, gh, imgDelivWorldOpts{})
+			tc.build(builds)
+			builds.serve(imgDelivC3, imgDelivC2, imgDelivC1)
+			imgDelivWriteSurvey(t, p, imgDelivWriteSurveyOpts{records: []map[string]any{
+				{"name": imgDelivName, "commit": imgDelivC3, "digest": imgDelivAnother, "layout": t.TempDir()},
+			}})
+			p.accept(imgDelivAcceptRow(imgDelivName, imgDelivC3+".delivery", imgDelivAnother))
+			doc := p.fetched(gh)
+			var sets []any
+			for _, set := range doc["sets"].([]any) {
+				sets = append(sets, set.(map[string]any)["set"])
+			}
+			words := doc["words"].([]any)
+			if len(words) != 1 || words[0].(map[string]any)["kind"] != tc.kind || fmt.Sprint(sets) != fmt.Sprint(tc.sets) {
+				t.Fatalf("want one %s word and sets %v, got %v and %v", tc.kind, tc.sets, words, sets)
+			}
+		})
+	}
+}
+
 // An accepted stranded set keeps its Harbor-only members out of the mirror for the whole pass.
 func TestHeavyAnAcceptedStrandedSetIsNeverCopiedToTheMirror(t *testing.T) {
 	t.Parallel()
@@ -195,8 +235,11 @@ func imgDelivEquivalentRow(name, tag, harbor, mirror string) string {
 	return fmt.Sprintf("accept-equivalent %s:%s %s %s", name, tag, harbor, mirror)
 }
 
-// imgDelivPlatformIndex is an index of children at the platforms given, each descriptor annotated when asked.
-func imgDelivPlatformIndex(t *testing.T, annotate bool, platforms []string, children ...imgDelivImage) imgDelivImage {
+var imgDelivZstd = map[string]any{"io.github.containers.compression.zstd": "true"}
+
+// imgDelivPlatformIndex is an index of children at the platforms given, with the annotations given
+// on each child descriptor and on the index itself.
+func imgDelivPlatformIndex(t *testing.T, childAnnotations, indexAnnotations map[string]any, platforms []string, children ...imgDelivImage) imgDelivImage {
 	t.Helper()
 	return imgDelivOCIIndex(t, func(root []byte) []byte {
 		doc := imgDelivParseJSONMap(t, root)
@@ -204,22 +247,25 @@ func imgDelivPlatformIndex(t *testing.T, annotate bool, platforms []string, chil
 			descriptor := child.(map[string]any)
 			os, arch, _ := strings.Cut(platforms[i], "/")
 			descriptor["platform"] = map[string]any{"os": os, "architecture": arch}
-			if annotate {
-				descriptor["annotations"] = map[string]any{"io.github.containers.compression.zstd": "true"}
+			if childAnnotations != nil {
+				descriptor["annotations"] = maps.Clone(childAnnotations)
 			}
+		}
+		if indexAnnotations != nil {
+			doc["annotations"] = indexAnnotations
 		}
 		return imgDelivCompactJSONBytes(t, doc)
 	}, children...)
 }
 
 // Two indexes a tag serves at different digests are accepted only when the table names both
-// digests and a fresh read of each finds the same children, differing in annotations alone.
+// digests and a fresh read of each finds the same index, differing only in child zstd annotations.
 func TestHeavyAnEquivalentConflictIsAcceptedOnlyWhenItsChildrenAgree(t *testing.T) {
 	t.Parallel()
 	amd := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("amd64")})
 	arm := imgDelivOCIImage(t, imgDelivOCIImageOpts{arch: "arm64", layer: []byte("arm64")})
-	harbor := imgDelivPlatformIndex(t, false, []string{"linux/amd64", "linux/arm64"}, amd, arm)
-	same := imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/arm64"}, amd, arm)
+	harbor := imgDelivPlatformIndex(t, nil, nil, []string{"linux/amd64", "linux/arm64"}, amd, arm)
+	same := imgDelivPlatformIndex(t, imgDelivZstd, nil, []string{"linux/amd64", "linux/arm64"}, amd, arm)
 	cases := []struct {
 		id     string
 		mirror imgDelivImage
@@ -228,11 +274,15 @@ func TestHeavyAnEquivalentConflictIsAcceptedOnlyWhenItsChildrenAgree(t *testing.
 		exit   int
 	}{
 		{"identical children", same, nil, 0},
-		{"a changed child", imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/arm64"}, amd,
+		{"a changed child", imgDelivPlatformIndex(t, imgDelivZstd, nil, []string{"linux/amd64", "linux/arm64"}, amd,
 			imgDelivOCIImage(t, imgDelivOCIImageOpts{arch: "arm64", layer: []byte("other arm64")})), nil, 1},
-		{"an added child", imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/arm64", "linux/amd64"}, amd, arm,
+		{"an added child", imgDelivPlatformIndex(t, imgDelivZstd, nil, []string{"linux/amd64", "linux/arm64", "linux/amd64"}, amd, arm,
 			imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("third")})), nil, 1},
-		{"a changed platform", imgDelivPlatformIndex(t, true, []string{"linux/amd64", "linux/riscv64"}, amd, arm), nil, 1},
+		{"a changed platform", imgDelivPlatformIndex(t, imgDelivZstd, nil, []string{"linux/amd64", "linux/riscv64"}, amd, arm), nil, 1},
+		{"another child annotation", imgDelivPlatformIndex(t, map[string]any{"org.opencontainers.image.ref.name": "other"}, nil,
+			[]string{"linux/amd64", "linux/arm64"}, amd, arm), nil, 1},
+		{"an index annotation", imgDelivPlatformIndex(t, imgDelivZstd, map[string]any{"org.opencontainers.image.source": "https://github.com/keroack/other"},
+			[]string{"linux/amd64", "linux/arm64"}, amd, arm), nil, 1},
 		{"a third Harbor digest", same, func(_ *imgDelivPublisher, _, mirror string) (string, string) { return imgDelivAnother, mirror }, 1},
 		{"a third mirror digest", same, func(_ *imgDelivPublisher, harbor, _ string) (string, string) { return harbor, imgDelivAnother }, 1},
 		{"an unreadable index", same, func(p *imgDelivPublisher, harbor, mirror string) (string, string) {
@@ -298,7 +348,7 @@ func TestHeavyAnEquivalentConflictIsAcceptedOnlyWhenItsChildrenAgree(t *testing.
 			}
 			survey := p.document("survey")
 			if tc.exit == 0 {
-				want := fmt.Sprintf("%s:%s is %s in Harbor and %s in the mirror, indexes whose children agree and whose annotations differ: accepted by the delivery table, nothing written",
+				want := fmt.Sprintf("%s:%s is %s in Harbor and %s in the mirror, indexes that differ only in child zstd annotations: accepted by the delivery table, nothing written",
 					imgDelivHarborImage, imgDelivC3, harborDigest, mirrorDigest)
 				if got := imgDelivWords(survey, "accepted"); len(got) != 1 || got[0] != want || !strings.Contains(surveyed.Stderr, want) {
 					t.Fatalf("expected accepted word %q, got %v", want, survey["words"])
@@ -311,6 +361,50 @@ func TestHeavyAnEquivalentConflictIsAcceptedOnlyWhenItsChildrenAgree(t *testing.
 			}
 			if got, _ := p.tag(imgDelivHarbor, imgDelivC3); got != harborDigest {
 				t.Fatalf("the Harbor tag moved to %s", got)
+			}
+		})
+	}
+}
+
+// An accepted conflict is held for the rest of its pass, pulling no record of its set, and an
+// operator restore never accepts one.
+func TestHeavyAnAcceptedConflictStaysHeldAndARestoreHoldsIt(t *testing.T) {
+	t.Parallel()
+	amd := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("amd64")})
+	arm := imgDelivOCIImage(t, imgDelivOCIImageOpts{arch: "arm64", layer: []byte("arm64")})
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	for _, mode := range []string{"pass", "restore"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewGitHub(t)
+			imgDelivWorld(t, p, gh, imgDelivWorldOpts{targets: []imgDelivTargetPair{{imgDelivName, imgDelivName}, {imgDelivWorker, imgDelivWorker}}})
+			harbor := p.seed(imgDelivHarbor, imgDelivC3, imgDelivPlatformIndex(t, imgDelivZstd, nil, platforms, amd, arm), false)
+			mirror := p.seed("ghcr.io", imgDelivC3, imgDelivPlatformIndex(t, nil, nil, platforms, amd, arm), false)
+			p.freshPass()
+			p.accept(imgDelivEquivalentRow(imgDelivName, imgDelivC3, harbor, mirror))
+			var extra []string
+			if mode == "pass" {
+				p.seed(imgDelivHarbor, imgDelivC3+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"c3"}`)}}, nil), false)
+			} else {
+				p.seed("ghcr.io", imgDelivC3, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("worker")}), false, imgDelivWorker)
+				extra = []string{"--restore", "--restore-commit", imgDelivC3}
+			}
+			if res := p.survey(nil, extra...); res.ExitCode != 0 {
+				t.Fatalf("survey failed (exit %d): %s", res.ExitCode, res.Stderr)
+			}
+			survey := p.document("survey")
+			if mode == "pass" {
+				if len(imgDelivWords(survey, "accepted")) != 1 || len(survey["records"].([]any)) != 0 {
+					t.Fatalf("an accepted conflict must pull no record of its set: %v %v", survey["words"], survey["records"])
+				}
+				return
+			}
+			if len(imgDelivWords(survey, "held")) != 1 || len(imgDelivWords(survey, "accepted")) != 0 {
+				t.Fatalf("a restore must hold the conflict: %v", survey["words"])
+			}
+			if res := p.importCmd(nil, "--restore"); res.ExitCode == 0 {
+				t.Fatalf("the restore skipped the held set and reported success: %s", res.Stdout)
 			}
 		})
 	}

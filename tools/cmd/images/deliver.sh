@@ -320,7 +320,7 @@ function usage() {
     'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode.' \
     'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.' \
     'An optional accept NAME:TAG DIGEST line accepts the hold on that tag while only one registry serves it at DIGEST.' \
-    'An optional accept-equivalent NAME:TAG HARBOR MIRROR line accepts that conflict while both indexes differ in annotations alone.'
+    'An optional accept-equivalent NAME:TAG HARBOR MIRROR line accepts that conflict while the indexes differ only in child zstd annotations.'
 }
 
 # One word of the pass: on standard error as it is decided, and in the step's file.
@@ -328,14 +328,14 @@ function word() { # kind set text [fence]
   printf '%s\n' "$3" >&2
   WORDS="$(jq -c --arg kind "$1" --arg set "$2" --rawfile text <(printf '%s' "$3") --argjson fence "${4:-false}" \
     '. + [{kind: $kind, set: ($set | select(. != "") // null), text: $text} + (if $fence then {fence: true} else {} end)]' <<< "$WORDS")"
-  if [[ "$1" == held ]]; then HELD["$2"]=1; fi
+  if [[ "$1" == held || "$1" == accepted ]]; then HELD["$2"]=1; fi
 }
 
 # F16: a pending commit's record held, with why no run binds it again; accepted when the table
 # accepts every record of the set at the digest survey pulled.
-function hold_record() { # set why
+function hold_record() { # set why [refusal]
   local kind=held settle="held, nothing written; an operator decides whether it stands"
-  if jq -e --arg commit "${1#*@}" --argjson names "${NAMES_OF[${1%@*}]}" --argjson accepted "$(accepted_json)" '
+  if [[ -z "${3:-}" ]] && jq -e --arg commit "${1#*@}" --argjson names "${NAMES_OF[${1%@*}]}" --argjson accepted "$(accepted_json)" '
     [.records[] | select(.commit == $commit and (.name | IN($names[])))]
     | all(.[]; $accepted["\(.name):\(.commit).delivery"] == .digest)' "$WORK/survey.json" > /dev/null; then
     kind=accepted settle="$ACCEPTED_TEXT"
@@ -672,7 +672,7 @@ function equivalent_indexes() { # name Harbor digest mirror digest
       document_fault "$file" > /dev/null && is_index "$file" || return 1
     files+=("$file")
   done
-  jq -es 'map(walk(if type == "object" then del(.annotations) else . end)) | .[0] == .[1]' "${files[@]}" > /dev/null
+  jq -es 'map(.manifests[] |= (del(.annotations."io.github.containers.compression.zstd") | with_entries(select(.key != "annotations" or .value != {})))) | .[0] == .[1]' "${files[@]}" > /dev/null
 }
 
 # survey (4.1, 6): both registries read, each tag decided, and what import and fetch need pulled.
@@ -717,9 +717,9 @@ function survey() {
         "pass served served" | "restore served served")
           if [[ "$harbor" == "$mirror" ]]; then
             :
-          elif [[ "${EQUIVALENT["$name:$tag"]:-}" == "$harbor $mirror" ]] && equivalent_indexes "$name" "$harbor" "$mirror"; then
+          elif [[ "$MODE" == pass && "${EQUIVALENT["$name:$tag"]:-}" == "$harbor $mirror" ]] && equivalent_indexes "$name" "$harbor" "$mirror"; then
             word accepted "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $harbor in Harbor and $mirror in the mirror, \
-indexes whose children agree and whose annotations differ: $ACCEPTED_TEXT"
+indexes that differ only in child zstd annotations: $ACCEPTED_TEXT"
           else
             word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $harbor in Harbor and $mirror in the mirror: held, \
 nothing written; an operator decides which digest stands and deletes the tag at the other registry"
@@ -1635,7 +1635,7 @@ contradict its listing: none is taken to be absent, and nothing of $builder is b
       bind "$builder" "$commit" "$BINDING" null
       [[ -z "$LIMITED" ]] || return 0
     fi
-    [[ -z "$WHY" ]] || hold_record "$builder@$commit" "$WHY"
+    [[ -z "$WHY" ]] || hold_record "$builder@$commit" "$WHY" "$REFUSAL"
   done
   for commit in "${walked[@]:cut}"; do
     # supersedes (7.5): the commits walked after the candidate that are neither pending nor recorded.

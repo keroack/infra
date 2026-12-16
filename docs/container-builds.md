@@ -748,16 +748,21 @@ deleting the mirror's tag.
 The obligation owner may instead accept a hold on known history, which writes and moves nothing. A
 table row `accept <name>:<tag> <digest>` accepts survey's hold on a tag the mirror serves at exactly
 that digest and Harbor does not list, and `fetch`'s hold on a pending set once every record of that
-set under its builder's names has a row at the digest survey pulled. An accepted set stays held at
-both registries, an operator restore can still settle it, and each step names the acceptance as an
-`accepted` word on standard error and in its file. Any other digest, tag, record or conflict holds
-as before, so the rows cannot cover records added later. A conflict both registries serve is
-accepted only by its own row, `accept-equivalent <name>:<tag> <Harbor digest> <mirror digest>`, and
-only while survey, reading both indexes again by those digests, finds each one JSON object that
-hashes to its digest and the two equal once every `annotations` member is removed: the same child
-digests, sizes, media types and platforms in the same order. Another digest at either side, a
-failed read or any other difference holds, and nothing is written or moved. Cluster renders the rows
-from the owner's reviewed acceptance.
+set under its builder's names has a row at the digest survey pulled and no run of it was refused. A
+pass treats an accepted set as held from the moment it is accepted, so nothing of it is pulled,
+bound or written at either registry, and an operator restore can still settle it. Each step names
+the acceptance as an `accepted` word on standard error and in its file. Any other digest, tag,
+record or conflict holds as before, so the rows cannot cover records added later. A record row pins
+the record alone: a Harbor-only member tag of an accepted set is not compared with the record, so a
+member tag that Harbor later serves at another digest goes unnoticed while the set stays accepted.
+
+A conflict both registries serve is accepted only in a pass, never in an operator restore, and only
+by its own row, `accept-equivalent <name>:<tag> <Harbor digest> <mirror digest>`, while survey,
+reading both indexes again by those digests, finds each one JSON object that hashes to its digest
+and the two equal once `io.github.containers.compression.zstd` is removed from the annotations of
+each `manifests` entry: the same child digests, sizes, media types, platforms and other annotations
+in the same order, and the same index annotations. Another digest at either side, a failed read or
+any other difference holds. Cluster renders the rows from the owner's reviewed acceptance.
 
 Delivery tags are changes of intent, written on the obligation owner's authority by the writers the
 owner selected for that builder, under the enforcement recorded with them. A pass cannot see a tag made after its read, so each creation or
