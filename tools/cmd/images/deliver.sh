@@ -35,6 +35,8 @@ readonly TABLE_KEYS=(harbor mirror max-archive-bytes stale-after cluster images 
 readonly PROFILE_ROW='^profile ([a-z0-9]+([._-][a-z0-9]+)*) dual$'
 readonly REGISTRY_ROW='^(source-registry|restore-peer-registry) ([a-z0-9.-]+(:[0-9]+)?)$'
 readonly STAGE_ROW='^stage ([a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*)$'
+readonly ACCEPT_ROW='^accept (([a-z0-9]+([._-][a-z0-9]+)*):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}) (sha256:[0-9a-f]{64})$'
+readonly ACCEPTED_TEXT='accepted by the delivery table, nothing written'
 declare -rA TABLE_PATTERN=(
   [harbor]='^harbor (https?)://([a-z0-9.-]+(:[0-9]+)?) ([a-z0-9]+([._-][a-z0-9]+)*)$'
   [mirror]='^mirror ([a-z0-9.-]+(:[0-9]+)?/([a-z0-9-]+)) (private|public [A-Za-z0-9+/=._-]+)$'
@@ -296,7 +298,7 @@ readonly ARTIFACTS_SHAPE="(.artifacts | type == \"array\" and all(.[]; (.id | $I
   and (.digest | type == \"string\" or type == \"null\")))
   and (.total_count | $COUNT) and .total_count >= (.artifacts | length)"
 
-declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=()
+declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=() ACCEPTED=()
 declare -a BUILDERS=()
 MODE=pass WORDS='[]' STAGE_PREFIX="" HARBOR_AUTHORITY=""
 
@@ -315,7 +317,8 @@ function usage() {
     'An optional profile NAME dual line selects the dual image profile for a table name.' \
     'An optional source-registry AUTHORITY line sets the producer registry named in descriptors and receipts.' \
     'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode.' \
-    'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.'
+    'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.' \
+    'An optional accept NAME:TAG DIGEST line accepts the hold on that tag while only one registry serves it at DIGEST.'
 }
 
 # One word of the pass: on standard error as it is decided, and in the step's file.
@@ -326,10 +329,22 @@ function word() { # kind set text [fence]
   if [[ "$1" == held ]]; then HELD["$2"]=1; fi
 }
 
-# F16: a pending commit's record held, with why no run binds it again.
+# F16: a pending commit's record held, with why no run binds it again; accepted when the table
+# accepts every record of the set at the digest survey pulled.
 function hold_record() { # set why
-  word held "$1" "$1: Harbor holds a delivery record the mirror lacks, and no run binds it again ($2): held, nothing \
-written; an operator decides whether it stands"
+  local kind=held settle="held, nothing written; an operator decides whether it stands"
+  if jq -e --arg commit "${1#*@}" --argjson names "${NAMES_OF[${1%@*}]}" --argjson accepted "$(accepted_json)" '
+    [.records[] | select(.commit == $commit and (.name | IN($names[])))]
+    | all(.[]; $accepted["\(.name):\(.commit).delivery"] == .digest)' "$WORK/survey.json" > /dev/null; then
+    kind=accepted settle="$ACCEPTED_TEXT"
+  fi
+  word "$kind" "$1" "$1: Harbor holds a delivery record the mirror lacks, and no run binds it again ($2): $settle"
+}
+
+function accepted_json() {
+  local tag
+  for tag in "${!ACCEPTED[@]}"; do printf '%s\t%s\n' "$tag" "${ACCEPTED[$tag]}"; done |
+    jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}'
 }
 
 # A file written beside its final name and moved into place whole: what jq prints.
@@ -398,6 +413,11 @@ function read_table() {
       registries["$key"]="${BASH_REMATCH[2]}"
       continue
     fi
+    if [[ "$line" =~ $ACCEPT_ROW ]]; then
+      [[ ! -v "ACCEPTED[${BASH_REMATCH[1]}]" ]] || die "the delivery table $path accepts ${BASH_REMATCH[1]} twice: nothing read"
+      ACCEPTED["${BASH_REMATCH[1]}"]="${BASH_REMATCH[4]}"
+      continue
+    fi
     if [[ "$line" =~ $STAGE_ROW ]]; then
       [[ -z "$STAGE_PREFIX" ]] || die "the delivery table $path names stage twice: nothing read"
       STAGE_PREFIX="${BASH_REMATCH[1]}"
@@ -445,6 +465,9 @@ function read_table() {
   done
   for name in "${!DUAL[@]}"; do
     [[ -v "OWNER[$name]" ]] || die "the delivery table $path names a profile for unowned $name: nothing read"
+  done
+  for name in "${!ACCEPTED[@]}"; do
+    [[ -v "OWNER[${name%%:*}]" ]] || die "the delivery table $path accepts a tag of unowned ${name%%:*}: nothing read"
   done
   MIRROR="$mirror/$project"
   BUILD_HARBOR="${registries["source-registry"]:-$HARBOR_AUTHORITY}/$project"
@@ -680,8 +703,13 @@ the other registry"
             "$HARBOR/$name:$tag: Harbor lists it and neither Harbor nor the mirror serves it: lost"
           ;;
         "pass absent served")
-          word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
+          if [[ "${ACCEPTED["$name:$tag"]:-}" == "$mirror" ]]; then
+            word accepted "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
+list it: $ACCEPTED_TEXT"
+          else
+            word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
 list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror"
+          fi
           ;;
         "restore absent served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
         "pass served absent" | "restore served absent" | "restore lost served" | "restore lost absent") ;;
@@ -1661,7 +1689,7 @@ function fetch() {
   IFS= read -r TOKEN < "${ARG["--github-token-file"]}" || :
   API="${ARG["--github-api"]:-https://api.github.com}" ANSWER="$STEP_DIR/answer" SETS='[]'
   printf -v NOW '%(%s)T' -1
-  while IFS= read -r held; do HELD["$held"]=1; done < <(jq -r '.words[] | select(.kind == "held") | .set' "$WORK/survey.json")
+  while IFS= read -r held; do HELD["$held"]=1; done < <(jq -r '.words[] | select(.kind | IN("held", "accepted")) | .set' "$WORK/survey.json")
   for builder in "${BUILDERS[@]}"; do
     fetch_builder "$builder"
     # An owed set is named with its labels on every pass, bound or not (A18 §4).
@@ -1681,27 +1709,27 @@ function earlier_holds() {
   for file in "$@"; do
     while IFS=$'\t' read -r kind set; do
       case "$kind" in
-        held) HELD["$set"]=1 ;;
+        held | accepted) HELD["$set"]=1 ;;
         refused) FENCED["$set"]=1 ;;
       esac
     done < <(jq -r --arg step "$file" '.words[]
-      | select(.kind == "held" or ($step == "survey" and .kind == "refused" and .fence == true))
+      | select(.kind == "held" or .kind == "accepted" or ($step == "survey" and .kind == "refused" and .fence == true))
       | select(.set | type == "string" and length > 0) | [.kind, .set] | @tsv' "$WORK/$file.json")
   done
 }
 
 # Only the final step counts the pass's words; earlier words stay in their own files.
 function delivery_result() {
-  local file delivered refused held stale
+  local file delivered refused held stale accepted
   local -a files=()
   for file in survey fetch import mirror; do
     [[ ! -f "$WORK/$file.json" ]] || files+=("$WORK/$file.json")
   done
-  read -r delivered refused held stale < <(jq -rs '
+  read -r delivered refused held stale accepted < <(jq -rs '
     ([.[] | .delivered[]?] | unique | length) as $delivered | [.[] | .words[]] as $words
-    | [$delivered, ($words | map(select(.kind == "refused")) | length),
-      ($words | map(select(.kind == "held")) | length), ($words | map(select(.kind == "stale")) | length)]
+    | [$delivered] + [("refused", "held", "stale", "accepted") as $kind | $words | map(select(.kind == $kind)) | length]
     | @tsv' "${files[@]}")
+  ((accepted == 0)) || printf 'delivery of %s: %s accepted by the delivery table\n' "${HARBOR##*/}" "$accepted"
   printf 'delivery of %s: %s delivered, %s refused, %s held, %s stale\n' \
     "${HARBOR##*/}" "$delivered" "$refused" "$held" "$stale"
   ((refused + held + stale == 0))
@@ -2164,9 +2192,9 @@ function mirror_copy() { # name tag digest
   fi
   copy_tool copy --all --preserve-digests --src-no-creds --dest-authfile "${ARG["--mirror-authfile"]}" \
     "docker://$HARBOR/$name@$digest" "docker://$MIRROR/$name:$tag" > /dev/null || {
-    mirror_refused "$name"
-    return 1
-  }
+      mirror_refused "$name"
+      return 1
+    }
   mirror_digest "$name" "$tag"
   if ((READ_STATUS)); then
     mirror_refused "$name"

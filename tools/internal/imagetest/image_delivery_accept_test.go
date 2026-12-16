@@ -1,0 +1,192 @@
+package imagetest_test
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+)
+
+// accept appends the owner's accept rows to the delivery table the pass reads.
+func (p *imgDelivPublisher) accept(rows ...string) {
+	p.t.Helper()
+	file, err := os.OpenFile(p.table, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		p.t.Fatalf("open table: %v", err)
+	}
+	defer file.Close()
+	for _, row := range rows {
+		if _, err := fmt.Fprintln(file, row); err != nil {
+			p.t.Fatalf("append table: %v", err)
+		}
+	}
+}
+
+func imgDelivAcceptRow(name, tag, digest string) string {
+	return fmt.Sprintf("accept %s:%s %s", name, tag, digest)
+}
+
+// A mirror-only tag the table accepts at its exact digest stays unwritten, is named in the log,
+// and fails no pass; another digest or another tag still holds and fails it.
+func TestHeavyAnAcceptedMirrorOnlyTagIsNamedAndFailsNoPass(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id       string
+		accepted func(seeded string) string
+		extra    bool
+		exit     int
+		held     int
+	}{
+		{"exact digest", func(seeded string) string { return seeded }, false, 0, 0},
+		{"another digest", func(string) string { return imgDelivAnother }, false, 1, 1},
+		{"an unaccepted second tag", func(seeded string) string { return seeded }, true, 1, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewGitHub(t)
+			seeded := p.seed("ghcr.io", imgDelivC3, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("mirror only")}), false)
+			if tc.extra {
+				p.seed("ghcr.io", "v1.0.0", imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("later alias")}), false)
+			}
+			builds := imgDelivWorld(t, p, gh, imgDelivWorldOpts{})
+			builds.qualify(103, imgDelivC3)
+			builds.serve(imgDelivC3)
+			p.freshPass()
+			p.accept(imgDelivAcceptRow(imgDelivName, imgDelivC3, tc.accepted(seeded)))
+			surveyed := p.survey(nil)
+			if surveyed.ExitCode != 0 {
+				t.Fatalf("survey failed (exit %d): %s", surveyed.ExitCode, surveyed.Stderr)
+			}
+			imgDelivAssertJSONEqual(t, p.fetched(gh)["sets"], []any{})
+			p.imported()
+			res, doc := p.mirrored()
+			if res.ExitCode != tc.exit {
+				t.Fatalf("expected exit %d, got %d: %s", tc.exit, res.ExitCode, res.Stderr)
+			}
+			survey := p.document("survey")
+			if got := len(imgDelivWords(survey, "held")); got != tc.held {
+				t.Fatalf("expected %d held words, got %d: %v", tc.held, got, survey["words"])
+			}
+			if tc.exit == 0 {
+				want := fmt.Sprintf("%s:%s is %s in the mirror and Harbor does not list it: accepted by the delivery table, nothing written",
+					imgDelivHarborImage, imgDelivC3, seeded)
+				if got := imgDelivWords(survey, "accepted"); len(got) != 1 || got[0] != want {
+					t.Fatalf("expected accepted word %q, got %v", want, got)
+				}
+				if !strings.Contains(surveyed.Stderr, want) {
+					t.Fatalf("expected the acceptance in the survey log, got %s", surveyed.Stderr)
+				}
+				wantStdout := fmt.Sprintf("delivery of %s: 1 accepted by the delivery table\ndelivery of %s: 0 delivered, 0 refused, 0 held, 0 stale\n",
+					imgDelivProject, imgDelivProject)
+				if res.Stdout != wantStdout {
+					t.Fatalf("expected stdout %q, got %q", wantStdout, res.Stdout)
+				}
+			}
+			if len(p.writes(0)) != 0 {
+				t.Fatalf("expected no writes, got %v", p.writes(0))
+			}
+			imgDelivAssertJSONEqual(t, doc["delivered"], []any{})
+		})
+	}
+}
+
+// A stranded pending set is accepted only when every record alias it holds is accepted at its digest.
+func TestHeavyFetchAcceptsAStrandedSetOnlyWhenEveryRecordIsAccepted(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		id       string
+		accepted []string
+		kind     string
+	}{
+		{"every alias", []string{imgDelivName, imgDelivWorker}, "accepted"},
+		{"one alias of two", []string{imgDelivName}, "held"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewGitHub(t)
+			names := []string{imgDelivName, imgDelivWorker}
+			builds := imgDelivWorld(t, p, gh, imgDelivWorldOpts{targets: []imgDelivTargetPair{{names[0], names[0]}, {names[1], names[1]}}})
+			builds.qualify(103, imgDelivC3)
+			builds.serve(imgDelivC3, imgDelivC2, imgDelivC1, imgDelivC0)
+			never := t.TempDir()
+			var records []map[string]any
+			for _, n := range names {
+				records = append(records, map[string]any{"name": n, "commit": imgDelivC0, "digest": imgDelivAnother, "layout": never})
+			}
+			records = append(records, map[string]any{"name": imgDelivName, "commit": imgDelivC9, "digest": imgDelivAnother, "layout": never})
+			imgDelivWriteSurvey(t, p, imgDelivWriteSurveyOpts{records: records})
+			for _, n := range tc.accepted {
+				p.accept(imgDelivAcceptRow(n, imgDelivC0+".delivery", imgDelivAnother))
+			}
+			doc := p.fetched(gh)
+			text := imgDelivF16(imgDelivC0, "an older set")
+			if tc.kind == "accepted" {
+				text = strings.TrimSuffix(text, "held, nothing written; an operator decides whether it stands") +
+					"accepted by the delivery table, nothing written"
+			}
+			imgDelivAssertJSONEqual(t, doc["words"], []any{
+				map[string]any{"kind": tc.kind, "set": imgDelivBuilder + "@" + imgDelivC0, "text": text},
+				map[string]any{"kind": "held", "set": imgDelivBuilder + "@" + imgDelivC9, "text": imgDelivF16(imgDelivC9, "outside the commits of main this pass reads")},
+			})
+		})
+	}
+}
+
+// An accepted stranded set keeps its Harbor-only members out of the mirror for the whole pass.
+func TestHeavyAnAcceptedStrandedSetIsNeverCopiedToTheMirror(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	gh := imgDelivNewGitHub(t)
+	builds := imgDelivNewBuilds(t, gh, p.root, "none", nil, "", "")
+	builds.serve(imgDelivC3, imgDelivC2, imgDelivC1, imgDelivC0)
+	for _, host := range []string{imgDelivHarbor, "ghcr.io"} {
+		p.seed(host, imgDelivC1, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("delivered")}), false)
+		p.seed(host, imgDelivC1+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"c1"}`)}}, nil), false)
+	}
+	p.seed(imgDelivHarbor, imgDelivC0, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("stranded")}), false)
+	record := p.seed(imgDelivHarbor, imgDelivC0+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"c0"}`)}}, nil), false)
+	p.accept(imgDelivAcceptRow(imgDelivName, imgDelivC0+".delivery", record))
+	res, _ := p.fullPass(gh)
+	if res.ExitCode != 0 {
+		t.Fatalf("expected exit 0, got %d: %s", res.ExitCode, res.Stderr)
+	}
+	if got := imgDelivWords(p.document("fetch"), "accepted"); len(got) != 1 {
+		t.Fatalf("expected one accepted fetch word, got %v", p.document("fetch")["words"])
+	}
+	if _, ok := p.tag("ghcr.io", imgDelivC0); ok {
+		t.Fatalf("an accepted stranded member reached the mirror")
+	}
+	if len(p.writes(0)) != 0 {
+		t.Fatalf("expected no writes, got %v", p.writes(0))
+	}
+}
+
+// An accept row names a tag of an owned name at one digest, once.
+func TestHeavyTheTableRefusesAnAcceptRowForAnUnownedNameOrTwice(t *testing.T) {
+	t.Parallel()
+	digest := "sha256:" + strings.Repeat("a", 64)
+	cases := []struct {
+		id   string
+		rows []string
+		want string
+	}{
+		{"unowned", []string{imgDelivAcceptRow("unowned", imgDelivC0, digest)}, "accepts a tag of unowned unowned"},
+		{"twice", []string{imgDelivAcceptRow(imgDelivName, imgDelivC0, digest), imgDelivAcceptRow(imgDelivName, imgDelivC0, digest)},
+			"accepts " + imgDelivName + ":" + imgDelivC0 + " twice"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			p.accept(tc.rows...)
+			res := p.survey(nil)
+			if res.ExitCode == 0 || !strings.Contains(res.Stderr, tc.want) {
+				t.Fatalf("expected %q, got %d: %s", tc.want, res.ExitCode, res.Stderr)
+			}
+		})
+	}
+}

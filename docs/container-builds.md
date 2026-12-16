@@ -736,13 +736,23 @@ including when a builder-wide limit left later pending records without an indivi
 Mirror and operator restore print `delivery of <project>: <d> delivered, <r> refused, <h> held,
 <s> stale` last on stdout. Refusals count every word, including builder-wide F17 with a null set;
 delivered sets are counted once, and notices do not fail the pass. Earlier words remain in their
-own step files. Any refused, held or stale total makes that final step exit 1.
+own step files. Any refused, held or stale total makes that final step exit 1. Accepted holds, below,
+add `delivery of <project>: <a> accepted by the delivery table` just before that line and fail no pass.
 
 Each step reports its words on standard error and in its file. A hold is per set and stops all
 writes for that set at both registries in the pass. Sets are `<builder>@<commit>` for commit images
 and records and `<name>:<tag>` for other tags. An operator settles a hold by choosing the digest that
 stands and deleting the tag at the other registry, restoring the mirror's tag into Harbor, or
 deleting the mirror's tag.
+
+The obligation owner may instead accept a hold on known history, which writes and moves nothing. A
+table row `accept <name>:<tag> <digest>` accepts survey's hold on a tag the mirror serves at exactly
+that digest and Harbor does not list, and `fetch`'s hold on a pending set once every record of that
+set under its builder's names has a row at the digest survey pulled. An accepted set stays held at
+both registries, an operator restore can still settle it, and each step names the acceptance as an
+`accepted` word on standard error and in its file. Any other digest, tag, record or conflict holds
+as before, so the rows cannot cover records added later. Cluster renders the rows from the owner's
+reviewed acceptance.
 
 Delivery tags are changes of intent, written on the obligation owner's authority by the writers the
 owner selected for that builder, under the enforcement recorded with them. A pass cannot see a tag made after its read, so each creation or
