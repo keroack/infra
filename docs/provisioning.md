@@ -445,39 +445,23 @@ retirement of the legacy installation after its users have drained, then a fresh
 install. macOS's former `~/Library/Developer/Keroack/Packages` base is left intact.
 Frozen Flutter and extraction-metadata repair retain their exact explicit roots.
 
-Remembered roots belong to one catalog digest, so a changed catalog, even by one byte,
-remembers none and resolves each unit to its default. Passive `env` resolves every unit of
+Remembered roots belong to one catalog digest. A changed catalog, even by one byte, resolves
+each unit it has not remembered to its default, unless that default lacks the payload
+identity the catalog wants and a root another catalog remembered holds it: that root then
+serves the package, read-only, and the next install of it there remembers it. A pin bump that
+leaves a package's identity alone therefore keeps it. Passive `env` resolves every unit of
 the platform, so while any unit's default sits under a legacy owned `Packages/UNIT`, whether
 the host uses that unit or not, it returns its watch-only snapshot naming that parent; and
 `project test` refuses tools that resolve to no installation. Once per host and catalog,
 from any checkout at the new pin:
 
-1. Plan the new catalog at the previous catalog's roots, its
-   `State/catalogs/OLD-SHA256/root-overrides-PLATFORM.json` as `--root UNIT=BASE` pairs:
-   `bash provision/packages.sh plan all --root UNIT=BASE...`. A package whose payload
-   identity is unchanged plans `ready` there, and the new catalog shares that payload.
-2. Remember the ready ones, downloading nothing and changing no payload or shell profile:
-
-   ```bash
-   env GITHUB_ACTIONS=true GITHUB_ENV="$OUT/provisioned-environment" \
-     GITHUB_PATH="$OUT/provisioned-path" \
-     bash provision/packages.sh install --require-ready --capability NAME... \
-     --root UNIT=BASE... --elevation never
-   ```
-
-   The capabilities select the packages that planned `ready`, the roots are their units'
-   pairs, and `OUT` is an existing task-owned directory whose files take the publication
-   in place of the profiles. The publication writes the new catalog's
-   `root-overrides-PLATFORM.json` and prepares this checkout's sccache frontend.
-
-3. Install each remaining unit under a legacy owned parent, and each remaining unit the
-   host uses, at a disjoint exact root: its new `VERSION` beside the old one where its pin
+1. Install each unit under a legacy owned parent, and each unit the host uses whose identity
+   changed, at a disjoint exact root: its new `VERSION` beside the old one where its pin
    moved, a new override where its identity changed at the same version. Retiring a legacy
    installation, separately authorized, takes its unit out of this step.
-4. Check that `env --format json` reports no `error` and that `verify` passes for each
-   project's capabilities (`project install-args --root PROJECT --` lists them). Other
-   checkouts at the pin share the record; an explicit install in each prepares its own
-   sccache frontend.
+2. Check that `env --format json` reports no `error` and that `verify` passes for each
+   project's capabilities (`project install-args --root PROJECT --` lists them). An explicit
+   install in each checkout prepares its own sccache frontend.
 
 Flutter requires a writable ASCII-simple root without whitespace or special
 characters. Windows does not substitute an 8.3 alias. If the default path is

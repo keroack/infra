@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,6 +47,75 @@ func TestSuccessfulRootOverridePersistsAcrossInvocations(t *testing.T) {
 	}
 	if _, err := os.Lstat(other); !os.IsNotExist(err) {
 		t.Fatal("relocation touched destination")
+	}
+}
+
+func TestAnInstalledRootServesTheNextCatalogThatWantsItsIdentity(t *testing.T) {
+	cat, err := catalog.Load("../../catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact, server := serveBytes(t, []byte("fake pinned jq executable"))
+	platformID := hostPlatform()
+	artifact.ID = "jq-" + platformID
+	cat.Artifacts[artifact.ID] = artifact
+	layout := testLayout(t)
+	install := func(cat *catalog.Catalog, roots map[string]string) {
+		t.Helper()
+		p := newTestProduction(cat, layout)
+		p.HTTP = server.Client()
+		e := engine.Engine{Catalog: cat, Platform: platformID, Runtime: p}
+		if result, err := e.Execute(engine.Request{Action: engine.ActionInstall, SelectionKind: engine.SelectionPackage, Selection: "jq", Roots: roots}); err != nil || result.Failures != 0 {
+			t.Fatalf("install failed: %#v %v", result, err)
+		}
+	}
+	resolve := func(cat *catalog.Catalog) string {
+		t.Helper()
+		roots, err := newTestProduction(cat, layout).ResolveRoots([]catalog.Package{cat.Packages["jq"]}, platformID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return roots["jq"]
+	}
+	custom := filepath.Join(layout.Home, "custom root")
+	install(cat, map[string]string{"jq": custom})
+	defaultRoot := filepath.Join(layout.Packages, "jq", packageVersion(cat.Packages["jq"], platformID))
+
+	// A pin bump that leaves jq's identity alone keeps it where it is installed.
+	next := *cat
+	next.Digest = strings.Repeat("f", 64)
+	if got := resolve(&next); got != custom {
+		t.Fatalf("the next catalog lost the installed root: %s", got)
+	}
+	e := engine.Engine{Catalog: &next, Platform: platformID, Runtime: newTestProduction(&next, layout)}
+	if result, err := e.Execute(engine.Request{Action: engine.ActionVerify, SelectionKind: engine.SelectionPackage, Selection: "jq"}); err != nil || result.Failures != 0 {
+		t.Fatalf("the next catalog cannot verify the installed root: %#v %v", result, err)
+	}
+
+	// A catalog that wants another identity does not adopt it.
+	changed := next
+	changed.Digest = strings.Repeat("e", 64)
+	changed.Artifacts = maps.Clone(cat.Artifacts)
+	other := artifact
+	other.SHA256 = strings.Repeat("0", 64)
+	changed.Artifacts[artifact.ID] = other
+	if got := resolve(&changed); got != defaultRoot {
+		t.Fatalf("a catalog adopted a root with another identity: %s", got)
+	}
+
+	// A root a catalog remembers stays its own.
+	own := next
+	own.Digest = strings.Repeat("0", 64)
+	ownRoot := filepath.Join(layout.Home, "own root")
+	install(&own, map[string]string{"jq": ownRoot})
+	if got := resolve(&own); got != ownRoot {
+		t.Fatalf("another catalog's root displaced this catalog's remembered root: %s", got)
+	}
+
+	// An install at the catalog's default stays what selects it.
+	install(&next, map[string]string{"jq": defaultRoot})
+	if got := resolve(&next); got != defaultRoot {
+		t.Fatalf("another catalog's root displaced this catalog's default install: %s", got)
 	}
 }
 

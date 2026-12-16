@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -49,6 +50,7 @@ func (p *Production) ResolveRoots(packages []catalog.Package, platformID string,
 		}
 		selected[unit] = base
 	}
+	p.inheritRootBases(packages, platformID, selected)
 	for _, pkg := range packages {
 		for _, unit := range packageRootUnits(pkg, platformID) {
 			unitPackage := pkg
@@ -101,10 +103,59 @@ func rootAddress(root, platformID string) (string, error) {
 }
 
 func (p *Production) rootBasesPath(platformID string) (string, error) {
+	return p.catalogRootBasesPath(p.Catalog.Digest, platformID)
+}
+
+func (p *Production) catalogRootBasesPath(digest, platformID string) (string, error) {
 	if _, ok := p.Catalog.Platforms[platformID]; !ok {
 		return "", fmt.Errorf("unknown root platform: %s", platformID)
 	}
-	return filepath.Join(p.Layout.State, "catalogs", p.Catalog.Digest, "root-overrides-"+platformID+".json"), nil
+	return filepath.Join(p.Layout.State, "catalogs", digest, "root-overrides-"+platformID+".json"), nil
+}
+
+// inheritRootBases selects, for a package this catalog has neither remembered nor installed at
+// its default, a root another catalog remembered that holds the identity this catalog wants, so a
+// pin bump that leaves a package alone keeps finding it. It reads, and remembers nothing.
+func (p *Production) inheritRootBases(packages []catalog.Package, platformID string, selected map[string]string) {
+	catalogs, _ := os.ReadDir(filepath.Join(p.Layout.State, "catalogs"))
+	records := make([]map[string]string, 0, len(catalogs))
+	for _, entry := range catalogs {
+		bases, _, _ := p.readCatalogRootBases(entry.Name(), platformID)
+		records = append(records, bases)
+	}
+	for _, pkg := range packages {
+		units := packageRootUnits(pkg, platformID)
+		candidates := slices.DeleteFunc(slices.Clone(records), func(bases map[string]string) bool {
+			return slices.ContainsFunc(units, func(unit string) bool { return bases[unit] == "" })
+		})
+		if len(candidates) == 0 || slices.ContainsFunc(units, func(unit string) bool { return selected[unit] != "" }) {
+			continue
+		}
+		identity := desiredManagedIdentity(p, pkg, platformID)
+		holds := func(bases map[string]string) bool {
+			for _, unit := range units {
+				owner, err := readOwner(bases[unit], pkg.ID, unit, platformID)
+				if err != nil || owner.Identity != identity {
+					return false
+				}
+			}
+			return true
+		}
+		defaults := map[string]string{}
+		for _, unit := range units {
+			defaults[unit] = p.defaultRootBase(unit, platformID)
+		}
+		if holds(defaults) {
+			continue
+		}
+		for _, bases := range candidates {
+			if holds(bases) {
+				for _, unit := range units {
+					selected[unit] = bases[unit]
+				}
+			}
+		}
+	}
 }
 
 func (p *Production) validateRootBase(unit, base, platformID string) error {
@@ -122,14 +173,18 @@ func (p *Production) validateRememberedRootBase(unit, base, platformID string) e
 }
 
 func (p *Production) readRootBases(platformID string) (map[string]string, fileState, error) {
-	path, err := p.rootBasesPath(platformID)
+	return p.readCatalogRootBases(p.Catalog.Digest, platformID)
+}
+
+func (p *Production) readCatalogRootBases(digest, platformID string) (map[string]string, fileState, error) {
+	path, err := p.catalogRootBasesPath(digest, platformID)
 	if err != nil {
 		return nil, fileState{}, err
 	}
 	root, err := physicalDirectory(p.Layout.State, false)
 	if err == nil {
 		defer root.Close()
-		root, err = directDirectory(root, filepath.Join("catalogs", p.Catalog.Digest), false)
+		root, err = directDirectory(root, filepath.Join("catalogs", digest), false)
 		if err == nil {
 			defer root.Close()
 		}
