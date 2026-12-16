@@ -49,7 +49,7 @@ var sharedAutoPriorOutput = []byte("prior=é=kept")
 
 // sharedAutoRunnerImageBuildx maps each runner image tag to the Buildx version it ships.
 var sharedAutoRunnerImageBuildx = map[string]string{
-	"2.339.0": "0.39.1",
+	"2.339.1": "0.39.1",
 }
 
 // sharedAutoCleanEnv builds a FullEnv map matching no_ambient_cache_bindings
@@ -2168,9 +2168,10 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 		t.Fatalf("timeout-minutes:\ngot:  %v\nwant: %v", gotTimeout, wantTimeout)
 	}
 	container := job["container"].(map[string]any)
-	runnerRe := regexp.MustCompile(`^ghcr\.io/actions/actions-runner:2\.339\.0@sha256:[0-9a-f]{64}$`)
-	if !runnerRe.MatchString(fmt.Sprint(container["image"])) {
-		t.Fatalf("container image %q does not match pinned pattern", container["image"])
+	quality := infratest.ReadYAML[map[string]any](t, infratest.RepoPath(t, "scaffold", "templates", "toolchain", "bake", ".github", "workflows", "quality.yaml"))
+	arc := quality["jobs"].(map[string]any)["checks-arc"].(map[string]any)
+	if want := arc["container"].(map[string]any)["image"]; container["image"] != want {
+		t.Fatalf("image workflow uses %q, Quality uses %q", container["image"], want)
 	}
 	steps := job["steps"].([]any)
 	if len(steps) < 3 {

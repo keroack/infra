@@ -416,7 +416,7 @@ func TestRealCatalogLinuxX64MeasuredInstallBounds(t *testing.T) {
 		{"jdk", "25.0.5.1+2", 600_182_784, decemberTrial},
 		{"jq", "1.8.2", 2_338_816, smallTools},
 		{"kind", "0.33.0", 10_608_640, smallTools},
-		{"kubectl", "1.37.4", 61_992_960, decemberTrial},
+		{"kubectl", "1.38.0", 60_854_272, "the isolated Linux x64 install of 16 December 2026"},
 		{"node", "26.15.0", 312_778_752, decemberTrial},
 		{"opentofu", "1.13.11", 184_573_952, smallTools},
 		{"python", "3.14.11", 138_661_888, decemberTrial},
