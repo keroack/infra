@@ -8,42 +8,42 @@
   "platform": "linux/amd64",
   "layer_cache_decoder": {
     "go": {
-      "archive_sha256": "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40",
-      "version": "1.27.3"
+      "archive_sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+      "version": "1.27.5"
     },
-    "notices_sha256": "5f65943cf0658e67d31ac20b3bc3bfa73fc51856cc2a7f21cda168b8b4ae4eee",
+    "notices_sha256": "8997399e6caf2120abaa9dc6460d5f7c21d25734009115abb1b279dc46a5cf13",
     "platforms": {
       "darwin/amd64": {
-        "sha256": "05c9455591cf59fca268c769b8cfe34549d0ae68b35a534b15d4bde6329fafab",
-        "size": 14626752
+        "sha256": "9efbe76c39b9e0191fc76f2db395b125e250ebdd5d24249824d1dc3849aa8f3c",
+        "size": 14657184
       },
       "darwin/arm64": {
-        "sha256": "b670cb2ee23e986c631f3463b22450e12915de885fba0c34598d353a13fbc8be",
-        "size": 13712770
+        "sha256": "f8d67bb88dc178cd1dabe7ff33c9584e7b567df5dec5c3a4b15bc1ab872bfe7f",
+        "size": 13747602
       },
       "linux/amd64": {
-        "sha256": "a7b15627be25ab02a758551a62fd129db5761838aa355febdf9378d31a2b5489",
-        "size": 14114976
+        "sha256": "74d1e6c01b29f5631301bba76b8c3afccfe933cab7c1e899b4a7682810fc79a3",
+        "size": 14139552
       },
       "linux/arm64": {
-        "sha256": "7cb6434e5bc6a58d8ae92f952b9856a19be42b30d2f54142c9e3d8f5977910aa",
+        "sha256": "d7286272a8c8abcc1dbd25f02f839f1999d135ebf6caaa5ab3ff7444008342cc",
         "size": 13238432
       },
       "windows/amd64": {
-        "sha256": "f4f864f48fcca32bcf753558fb5d1c63261c59d61a72118ce91569cc0da04c9e",
-        "size": 14581248
+        "sha256": "ba48791b722f87638e33d460811418310a68c1c96e7ad75eeec6c2be720e9771",
+        "size": 14611968
       }
     },
-    "producer": "7afaa8778999dbe0e49b74197db6c19ccddd6828",
+    "producer": "d57563d10b497dc6c1a18c576b16df6b41e1f77b",
     "source": {
       "buildkit": {
-        "archive_sha256": "114a26e1a3d30fdb875ac869b404c09264b8f7bd7a085106b89b18dabd8dd651",
-        "commit": "8c579433824224dc64a158cf8734495b6e2b186a",
-        "version": "v0.34.2"
+        "archive_sha256": "0827665ca1560fa68978d53f9c2b7ea8b4c952f2c1a22d794bd749cd39af7483",
+        "commit": "44bd8481ac316b532d5514834d7796cfcd1f4ec6",
+        "version": "v0.35.2"
       },
-      "go_mod_sha256": "86df30123d44a291a5da6090e7e8b2e2f6258d41ef130582db7593c005bdf627",
-      "go_sum_sha256": "620763d59f7d3bba315c14dbd04e7f40034a9e1a571a09c21c1769903a7ce40d"
+      "go_mod_sha256": "c79d29390ae3dd7cca5a55a9b8e0b29952c2be1fa0684669b2f1bc50a7e3dce1",
+      "go_sum_sha256": "3fcbae8132156b6d5a900fadc89d6f7e73661e7a820349c3b8875a622330a340"
     },
-    "version": "0.5.0+7afaa8778999dbe0e49b74197db6c19ccddd6828"
+    "version": "0.19.1+d57563d10b497dc6c1a18c576b16df6b41e1f77b"
   }
 }
