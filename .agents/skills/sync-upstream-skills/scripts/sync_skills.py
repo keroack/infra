@@ -17,14 +17,17 @@ import yaml
 
 KNOWN_SOURCES: dict[str, str] = {
     "android": "https://github.com/android/skills.git",
+    "buf": "https://github.com/bufbuild/claude-plugins.git",
     "chrome-devtools": "https://github.com/ChromeDevTools/chrome-devtools-mcp.git",
     "cloudflare": "https://github.com/cloudflare/skills.git",
+    "docker": "https://github.com/docker/skills.git",
     "flutter": "https://github.com/flutter/agent-plugins.git",
     "microsoft": "https://github.com/microsoft/skills.git",
     "modern-web": "https://github.com/GoogleChrome/modern-web-guidance.git",
     "playwright": "https://github.com/microsoft/playwright-cli.git",
     "stripe": "https://github.com/stripe/ai.git",
     "tailscale": "https://github.com/tailscale/tailscale-skill.git",
+    "terraform": "https://github.com/hashicorp/agent-skills.git",
 }
 PRESET_ALIASES: dict[str, str] = {
     "playwright-cli": "playwright",
@@ -34,7 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 SKILLS_ROOT = REPO_ROOT / "scaffold" / "skills"
 
 SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SKIP_NAMES = frozenset({".git", ".DS_Store"})
+SKIP_NAMES = frozenset({".git", ".DS_Store", "skill.yaml"})
 # Upstream subtrees bundled only for a skill's external CLI package and never read by SKILL.md.
 SKILL_EXCLUDE_DIRS: dict[str, frozenset[str]] = {
     "modern-web-guidance": frozenset({"guides"}),
@@ -326,6 +329,24 @@ def _copy_entry(src: Path, dst: Path, source_root: Path) -> None:
         shutil.copy2(src, dst)
 
 
+class _OpenAIYamlDumper(yaml.SafeDumper):
+    """Indent sequences and wrap long strings so openai.yaml passes yamllint --strict."""
+
+    def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
+        super().increase_indent(flow, False)
+
+
+def _represent_openai_str(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
+    if "\n" in value:
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|")
+    if len(value) > 85:
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=">")
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value)
+
+
+_OpenAIYamlDumper.add_representer(str, _represent_openai_str)
+
+
 def ensure_openai_metadata(
     skill_path: Path, skill_name: str, description: str, allow_implicit: bool = True
 ) -> None:
@@ -355,6 +376,46 @@ def ensure_openai_metadata(
         )
         openai_yaml.write_text(content, encoding="utf-8")
         print(f"  [metadata] Created {openai_yaml.relative_to(REPO_ROOT)}")
+        return
+
+    raw = yaml.safe_load(openai_yaml.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return
+    changed = False
+    iface = raw.get("interface")
+    if not isinstance(iface, dict):
+        iface = {}
+        raw["interface"] = iface
+        changed = True
+    token = f"${skill_name}"
+    prompt = iface.get("default_prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        iface["default_prompt"] = f"Use {token} to perform {skill_name} tasks."
+        changed = True
+    elif token not in prompt:
+        if re.match(r"(?i)^use this skill\b", prompt):
+            iface["default_prompt"] = re.sub(r"(?i)^use this skill\b", f"Use {token}", prompt, count=1)
+        else:
+            iface["default_prompt"] = f"Use {token}: {prompt}"
+        changed = True
+    policy = raw.get("policy")
+    if not isinstance(policy, dict):
+        policy = {}
+        raw["policy"] = policy
+        changed = True
+    if policy.get("allow_implicit_invocation") is not allow_implicit:
+        policy["allow_implicit_invocation"] = allow_implicit
+        changed = True
+    if changed:
+        dumped = yaml.dump(
+            raw,
+            Dumper=_OpenAIYamlDumper,
+            sort_keys=False,
+            width=100,
+            allow_unicode=True,
+        )
+        openai_yaml.write_text(normalize_markdown(dumped), encoding="utf-8")
+        print(f"  [metadata] Normalized {openai_yaml.relative_to(REPO_ROOT)}")
 
 
 def _is_descendant(candidate: Path, ancestors: list[Path]) -> bool:

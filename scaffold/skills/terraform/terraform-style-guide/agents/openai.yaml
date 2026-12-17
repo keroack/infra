@@ -1,0 +1,8 @@
+interface:
+  display_name: "Terraform Style Guide"
+  short_description: "Generate Terraform HCL code following HashiCorp's official style conventions..."
+  default_prompt: >-
+    Use $terraform-style-guide to perform terraform-style-guide tasks.
+
+policy:
+  allow_implicit_invocation: true

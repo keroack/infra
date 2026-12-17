@@ -278,8 +278,8 @@ func TestDockerComposeCatalogPinsTheOfficialLinuxExecutables(t *testing.T) {
 		t.Fatalf("unexpected packages depending on docker-compose: %v", deps)
 	}
 	registry := infratest.ReadText(t, infratest.RepoPath(t, "scaffold", "templates", "registry.toml"))
-	if strings.Contains(registry, "docker-compose") {
-		t.Fatalf("registry.toml should not mention docker-compose")
+	if strings.Contains(registry, `"docker-compose"`) {
+		t.Fatalf("registry.toml should not request the docker-compose capability")
 	}
 }
 

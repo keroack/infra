@@ -7,3 +7,4 @@ repos:
         entry: gofmt -l -w
         language: system
         types: [go]
+        exclude: (^|/)Dockerfile\.go$

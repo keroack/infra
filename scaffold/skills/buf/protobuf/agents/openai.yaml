@@ -1,0 +1,8 @@
+interface:
+  display_name: "Protobuf"
+  short_description: "Use when working with Protocol Buffer (.proto) files, buf.yaml..."
+  default_prompt: >-
+    Use $protobuf to perform protobuf tasks.
+
+policy:
+  allow_implicit_invocation: true

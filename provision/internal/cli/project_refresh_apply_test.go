@@ -352,7 +352,7 @@ func TestContractProjectRefreshMigratesLegacySkillLinksAndRetiresInfraOnlySkills
 	categorizedTarget := func(skill string) string { return "../../third_party/keroack/infra/scaffold/skills/keroack/" + skill }
 
 	// Seed legacy .agents/skills/<name> symlinks, a flat scaffold/skills/<name> symlink, an
-	// unselected-tier skill, and retired sync-upstream-skills.
+	// unselected-tier skill, retired sync-upstream-skills, and retired categorized flutter-visual-inspection.
 	for _, skill := range []string{"draft-goal", "old-tier", "sync-upstream-skills"} {
 		for _, provider := range []string{".agents", ".claude"} {
 			refreshRuleLink(t, root, provider+"/skills/"+skill, legacyAgentsTarget(skill), true)
@@ -360,6 +360,7 @@ func TestContractProjectRefreshMigratesLegacySkillLinksAndRetiresInfraOnlySkills
 	}
 	for _, provider := range []string{".agents", ".claude"} {
 		refreshRuleLink(t, root, provider+"/skills/grilling", legacyFlatTarget("grilling"), true)
+		refreshRuleLink(t, root, provider+"/skills/flutter-visual-inspection", categorizedTarget("flutter-visual-inspection"), true)
 	}
 	refreshRuleLink(t, root, ".agents/skills/foreign", "../../foreign/foreign", true)
 	refreshGit(t, root, "commit", "-qm", "legacy skill links")
@@ -369,7 +370,8 @@ func TestContractProjectRefreshMigratesLegacySkillLinksAndRetiresInfraOnlySkills
 		!strings.Contains(out, ".agents/skills/draft-goal is missing or is not the managed Git symlink") ||
 		!strings.Contains(out, ".agents/skills/grilling is missing or is not the managed Git symlink") ||
 		!strings.Contains(out, ".agents/skills/old-tier is an obsolete managed link") ||
-		!strings.Contains(out, ".agents/skills/sync-upstream-skills is an obsolete managed link") {
+		!strings.Contains(out, ".agents/skills/sync-upstream-skills is an obsolete managed link") ||
+		!strings.Contains(out, ".agents/skills/flutter-visual-inspection is an obsolete managed link") {
 		t.Fatalf("legacy --check diagnostics: %d\nout=%s\nstderr=%s", status, out, stderr)
 	}
 
@@ -387,7 +389,7 @@ func TestContractProjectRefreshMigratesLegacySkillLinksAndRetiresInfraOnlySkills
 				t.Fatalf("migrated %s index mode: %s", link, got)
 			}
 		}
-		for _, retired := range []string{"old-tier", "sync-upstream-skills"} {
+		for _, retired := range []string{"old-tier", "sync-upstream-skills", "flutter-visual-inspection"} {
 			rLink := provider + "/skills/" + retired
 			if _, err := os.Lstat(filepath.Join(root, rLink)); !os.IsNotExist(err) || refreshGit(t, root, "ls-files", "--", rLink) != "" {
 				t.Fatalf("retired legacy %s remains: %v", rLink, err)

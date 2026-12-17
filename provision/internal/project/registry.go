@@ -417,7 +417,7 @@ func ReadRegistry(input io.Reader) (*Registry, error) {
 		if meta.IsDefined("toolchains", name, "mode-check") || meta.IsDefined("toolchains", name, "mode-join") {
 			return nil, fmt.Errorf("registry: %s inherits mode-check and mode-join from %s", name, toolchain.ComponentOf)
 		}
-		for _, key := range []string{"exclude-deferred", "test-suffix", "targets"} {
+		for _, key := range []string{"exclude-deferred", "test-suffix", "targets", "links"} {
 			if meta.IsDefined("toolchains", name, key) {
 				return nil, fmt.Errorf("registry: %s inherits %s from %s", name, key, toolchain.ComponentOf)
 			}
@@ -425,6 +425,7 @@ func ReadRegistry(input io.Reader) (*Registry, error) {
 		toolchain.ModeCheck, toolchain.ModeJoin = source.ModeCheck, source.ModeJoin
 		toolchain.ExcludeDeferred = slices.Clone(source.ExcludeDeferred)
 		toolchain.TestSuffix = source.TestSuffix
+		toolchain.Links = slices.Clone(source.Links)
 		if toolchain.Trees || toolchain.PlatformsFile != "" {
 			toolchain.Targets = source.Targets
 		}
@@ -846,6 +847,23 @@ func (r *Registry) checkExcludeDeferred(name string, toolchain *Toolchain) error
 	return nil
 }
 
+// describeMarker names what a detected project renders, uniting its own part's, its components'
+// and any explicit project.links link sets.
+func (r *Registry) describeMarker(marker *Marker) *Description {
+	var extra []string
+	for _, name := range slices.Sorted(maps.Keys(marker.Components)) {
+		found := marker.detected.components[name]
+		if toolchain := r.Toolchains[found.toolchain]; toolchain != nil {
+			extra = append(extra, toolchain.Links...)
+		}
+		for _, option := range found.options {
+			extra = append(extra, option.Links...)
+		}
+	}
+	extra = append(extra, marker.Project.Links...)
+	return r.describe(marker.detected.toolchain, marker.detected.options, extra)
+}
+
 // DescribeProject describes what root renders as its parts' toolchains are detected: its own
 // part's, its marker's name and the platforms it builds for, without planning its lanes.
 func (r *Registry) DescribeProject(root string) (*Description, error) {
@@ -853,7 +871,7 @@ func (r *Registry) DescribeProject(root string) (*Description, error) {
 	if err != nil {
 		return nil, err
 	}
-	description := r.describe(marker.detected.toolchain, marker.detected.options, marker.Project.Links)
+	description := r.describeMarker(marker)
 	description.Name, description.Selected = marker.Project.Name, marker.detected.platforms
 	return description, nil
 }

@@ -270,7 +270,7 @@ print(json.dumps(out))
 	if err := json.Unmarshal([]byte(res.Stdout), &got); err != nil {
 		t.Fatalf("unmarshal probe output %q: %v", res.Stdout, err)
 	}
-	for _, want := range []string{"android", "chrome-devtools", "cloudflare", "flutter", "microsoft", "modern-web", "playwright", "stripe", "tailscale"} {
+	for _, want := range []string{"android", "buf", "chrome-devtools", "cloudflare", "docker", "flutter", "microsoft", "modern-web", "playwright", "stripe", "tailscale", "terraform"} {
 		found := false
 		for _, p := range got.Presets {
 			if p == want {
@@ -288,5 +288,34 @@ print(json.dumps(out))
 	}
 	if len(got.RepoURL) != 3 || got.RepoURL[0] != "https://github.com/org/repo.git" || got.RepoURL[1] != nil {
 		t.Errorf("resolve_source(repo URL) = %#v, want inferred_ref=nil so default branch is used", got.RepoURL)
+	}
+}
+
+func TestHeavySyncSkillsNormalizesUpstreamOpenAIMetadata(t *testing.T) {
+	t.Parallel()
+	fakeRepo := syncSkillsInitFakeRepo(t)
+	upstream := filepath.Join(t.TempDir(), "upstream")
+	infratest.WriteText(t, filepath.Join(upstream, "skills", "sample-docker", "SKILL.md"),
+		"---\nname: sample-docker\ndescription: Build containers.\ndisable-model-invocation: true\n---\n\n# Docker\n")
+	infratest.WriteText(t, filepath.Join(upstream, "skills", "sample-docker", "agents", "openai.yaml"),
+		"interface:\n  display_name: Sample Docker\n  short_description: Build containers.\n  default_prompt: Use this skill when building containers.\ndependencies:\n  tools:\n    - type: mcp\n      value: docker-docs\npolicy:\n  allow_implicit_invocation: true\n")
+
+	res := syncSkillsRun(t, fakeRepo, "--source", upstream, "--category", "docker", "--skill", "sample-docker")
+	if res.ExitCode != 0 {
+		t.Fatalf("sync failed (exit %d): stdout=%s stderr=%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	metaPath := filepath.Join(fakeRepo, "scaffold", "skills", "docker", "sample-docker", "agents", "openai.yaml")
+	meta := infratest.ReadYAML[map[string]any](t, metaPath)
+	iface, _ := meta["interface"].(map[string]any)
+	prompt, _ := iface["default_prompt"].(string)
+	if !strings.Contains(prompt, "$sample-docker") {
+		t.Errorf("normalized default_prompt = %q, want it to contain $sample-docker", prompt)
+	}
+	policy, _ := meta["policy"].(map[string]any)
+	if policy["allow_implicit_invocation"] != false {
+		t.Errorf("normalized allow_implicit_invocation = %#v, want false", policy["allow_implicit_invocation"])
+	}
+	if _, ok := meta["dependencies"]; !ok {
+		t.Errorf("normalized openai.yaml dropped upstream dependencies field: %#v", meta)
 	}
 }

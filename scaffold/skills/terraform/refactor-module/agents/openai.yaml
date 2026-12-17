@@ -1,0 +1,8 @@
+interface:
+  display_name: "Refactor Module"
+  short_description: "Transform monolithic Terraform configurations into reusable, maintainable..."
+  default_prompt: >-
+    Use $refactor-module to perform refactor-module tasks.
+
+policy:
+  allow_implicit_invocation: true

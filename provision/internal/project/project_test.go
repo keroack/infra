@@ -2240,11 +2240,11 @@ func TestDescribeNamesTheStartersLinksAndReservedNames(t *testing.T) {
 	registry := loadRegistry(t)
 	flutter, _ := registry.Describe("flutter-app", "")
 	if !slices.Equal(flutter.Rules, []string{"bash", "powershell", "python", "python-uv", "dart", "dart-pub", "flutter", "flutter-hot-reload", "flutter-pub"}) ||
-		!slices.Contains(flutter.Skills, "flutter-visual-inspection") || !slices.Contains(flutter.Skills, "android-cli") || !slices.Contains(flutter.Reserved, "go-router") {
+		!slices.Contains(flutter.Skills, "dart-add-unit-test") || !slices.Contains(flutter.Skills, "android-cli") || !slices.Contains(flutter.Reserved, "go-router") {
 		t.Fatalf("%+v", flutter)
 	}
 	terminal, _ := registry.Describe("dart-tui", "")
-	if slices.Contains(terminal.Rules, "flutter") || slices.Contains(terminal.Skills, "android-cli") || !slices.Contains(terminal.Skills, "flutter-visual-inspection") {
+	if slices.Contains(terminal.Rules, "flutter") || slices.Contains(terminal.Skills, "android-cli") || !slices.Contains(terminal.Skills, "dart-add-unit-test") {
 		t.Fatalf("%+v", terminal)
 	}
 	service, _ := registry.Describe("python-service", "")
@@ -2298,18 +2298,18 @@ func TestDescribeProjectSelectsAndValidatesOptInLinks(t *testing.T) {
 		t.Fatalf("baseline opt-in selection: skills=%v known=%v", baseline.Skills, baseline.KnownSkills)
 	}
 
-	writeMarker("[project]\nschema = 1\nname = \"demo\"\nlinks = [\"cloudflare\", \"tailscale\"]\n")
+	writeMarker("[project]\nschema = 1\nname = \"demo\"\nlinks = [\"buf\", \"cloudflare\", \"docker\", \"playwright\", \"stripe\", \"tailscale\", \"terraform\", \"web\"]\n")
 	opted, err := registry.DescribeProject(root)
 	if err != nil {
 		t.Fatalf("opted-in DescribeProject: %v", err)
 	}
-	for _, skill := range []string{"cloudflare", "cf-cli", "wrangler", "workers-best-practices", "turnstile-spin", "web-perf", "cloudflare-one", "gateway-workers", "tailscale"} {
+	for _, skill := range []string{"protobuf", "cloudflare", "cf-cli", "wrangler", "workers-best-practices", "turnstile-spin", "web-perf", "cloudflare-one", "gateway-workers", "docker-build-strategies", "docker-docs", "playwright-cli", "stripe-best-practices", "stripe-docs", "tailscale", "refactor-module", "terraform-style-guide", "terraform-test", "chrome-devtools", "modern-web-guidance"} {
 		if !slices.Contains(opted.Skills, skill) {
 			t.Fatalf("opted-in Skills missing %q: %v", skill, opted.Skills)
 		}
 	}
 
-	writeMarker("[project]\nschema = 1\nname = \"demo\"\nlinks = [\"universal\", \"cloudflare\", \"tailscale\"]\n")
+	writeMarker("[project]\nschema = 1\nname = \"demo\"\nlinks = [\"universal\", \"buf\", \"cloudflare\", \"docker\", \"playwright\", \"stripe\", \"tailscale\", \"terraform\", \"web\"]\n")
 	deduped, err := registry.DescribeProject(root)
 	if err != nil {
 		t.Fatalf("overlapping DescribeProject: %v", err)
@@ -2328,6 +2328,72 @@ func TestDescribeProjectSelectsAndValidatesOptInLinks(t *testing.T) {
 				t.Fatalf("DescribeProject accepted %s project.links", name)
 			}
 		})
+	}
+}
+
+// A polyglot repository without a root toolchain inherits the rule and skill link sets of its
+// components' toolchains (such as dart-tests and flutter-tests), deduplicated across components.
+func TestDescribeProjectIncludesComponentToolchainLinks(t *testing.T) {
+	registry := loadRegistry(t)
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("services/core/Cargo.toml", "[package]\nname = \"core\"\nversion = \"0.1.0\"\n")
+	write("contracts/pubspec.yaml", "name: demo_contracts\n")
+	write("contracts/pubspec.lock", "packages: {}\n")
+	write("clients/gui/pubspec.yaml", "name: demo_gui\ndependencies:\n  flutter:\n    sdk: flutter\n")
+	write("clients/gui/pubspec.lock", "packages: {}\n")
+
+	write(".keroack/project.toml", "[project]\nschema = 1\nname = \"poly\"\n\n[components.core]\npath = \"services/core/Cargo.toml\"\n\n[components.contracts]\npath = \"contracts/pubspec.yaml\"\n")
+	dartOnly, err := registry.DescribeProject(root)
+	if err != nil {
+		t.Fatalf("dart-only DescribeProject: %v", err)
+	}
+	if !slices.Contains(dartOnly.Rules, "dart") || !slices.Contains(dartOnly.Skills, "dart-add-unit-test") {
+		t.Fatalf("dart component did not link dart set: rules=%v skills=%v", dartOnly.Rules, dartOnly.Skills)
+	}
+	if slices.Contains(dartOnly.Rules, "flutter") || slices.Contains(dartOnly.Skills, "flutter-add-widget-test") {
+		t.Fatalf("dart-only component unexpectedly linked flutter set: rules=%v skills=%v", dartOnly.Rules, dartOnly.Skills)
+	}
+
+	write(".keroack/project.toml", "[project]\nschema = 1\nname = \"poly\"\n\n[components.core]\npath = \"services/core/Cargo.toml\"\n\n[components.contracts]\npath = \"contracts/pubspec.yaml\"\n\n[components.gui]\npath = \"clients/gui/pubspec.yaml\"\n")
+	withFlutter, err := registry.DescribeProject(root)
+	if err != nil {
+		t.Fatalf("flutter DescribeProject: %v", err)
+	}
+	for _, rule := range []string{"dart", "dart-pub", "flutter", "flutter-hot-reload", "flutter-pub"} {
+		if !slices.Contains(withFlutter.Rules, rule) {
+			t.Fatalf("flutter component missing rule %q: %v", rule, withFlutter.Rules)
+		}
+	}
+	for _, skill := range []string{"dart-add-unit-test", "flutter-add-widget-test", "chrome-devtools", "android-cli"} {
+		if !slices.Contains(withFlutter.Skills, skill) {
+			t.Fatalf("flutter component missing skill %q: %v", skill, withFlutter.Skills)
+		}
+	}
+	// Deduplicated across dart-tests and flutter-tests (both select the dart link set).
+	sortedSkills := slices.Clone(withFlutter.Skills)
+	slices.Sort(sortedSkills)
+	if len(slices.Compact(sortedSkills)) != len(withFlutter.Skills) {
+		t.Fatalf("duplicate skills across components: %v", withFlutter.Skills)
+	}
+
+	write(".keroack/project.toml", "[project]\nschema = 1\nname = \"poly\"\n\n[components.core]\npath = \"services/core/Cargo.toml\"\n")
+	rustOnly, err := registry.DescribeProject(root)
+	if err != nil {
+		t.Fatalf("rust-only DescribeProject: %v", err)
+	}
+	if slices.Contains(rustOnly.Rules, "dart") || slices.Contains(rustOnly.Skills, "dart-add-unit-test") ||
+		slices.Contains(rustOnly.Rules, "flutter") || slices.Contains(rustOnly.Skills, "flutter-add-widget-test") {
+		t.Fatalf("rust-only component retained dart/flutter links: rules=%v skills=%v", rustOnly.Rules, rustOnly.Skills)
 	}
 }
 

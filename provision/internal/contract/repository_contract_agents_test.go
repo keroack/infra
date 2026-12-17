@@ -29,7 +29,6 @@ var repoConSkills = map[string]bool{
 	"android-cli":                               true,
 	"cf-cli":                                    true,
 	"chrome-devtools":                           true,
-	"chrome-extensions":                         true,
 	"cloudflare":                                true,
 	"cloudflare-email-service":                  true,
 	"cloudflare-one":                            true,
@@ -49,6 +48,11 @@ var repoConSkills = map[string]bool{
 	"dart-use-primary-constructors":             true,
 	"dart-write-documentation":                  true,
 	"debug-optimize-lcp":                        true,
+	"docker-build-strategies":                   true,
+	"docker-compose-patterns":                   true,
+	"docker-destructive-guardrails":             true,
+	"docker-docs":                               true,
+	"docker-project-foundations":                true,
 	"draft-goal":                                false,
 	"durable-objects":                           true,
 	"fastapi-router-py":                         true,
@@ -62,7 +66,6 @@ var repoConSkills = map[string]bool{
 	"flutter-setup-declarative-routing":         true,
 	"flutter-setup-localization":                true,
 	"flutter-use-http-package":                  true,
-	"flutter-visual-inspection":                 true,
 	"frameworks-on-cloudflare":                  true,
 	"gateway-workers":                           true,
 	"grill-me":                                  false,
@@ -70,10 +73,14 @@ var repoConSkills = map[string]bool{
 	"memory-leak-debugging":                     true,
 	"modern-web-guidance":                       true,
 	"playwright-cli":                            true,
+	"protobuf":                                  true,
 	"pydantic-models-py":                        true,
+	"refactor-module":                           true,
 	"stripe-best-practices":                     true,
 	"stripe-docs":                               true,
 	"tailscale":                                 true,
+	"terraform-style-guide":                     true,
+	"terraform-test":                            true,
 	"troubleshooting":                           true,
 	"turnstile-spin":                            true,
 	"web-perf":                                  true,
@@ -502,8 +509,10 @@ func TestActivePortableSkillInventoryIsExact(t *testing.T) {
 	// Consumer-scaffoldable skills live canonically in scaffold/skills/<category>/<name>/.
 	wantCategories := []string{
 		"android",
+		"buf",
 		"chrome-devtools",
 		"cloudflare",
+		"docker",
 		"flutter",
 		"keroack",
 		"microsoft",
@@ -511,6 +520,7 @@ func TestActivePortableSkillInventoryIsExact(t *testing.T) {
 		"playwright",
 		"stripe",
 		"tailscale",
+		"terraform",
 	}
 	scaffoldRoot := filepath.Join(root, "scaffold", "skills")
 	catEntries, err := os.ReadDir(scaffoldRoot)
@@ -658,9 +668,6 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 		"draft-goal",
 		"grill-me",
 		"grilling",
-		"playwright-cli",
-		"stripe-best-practices",
-		"stripe-docs",
 	}
 	gotUniversal := slices.Clone(reg.Links["universal"].Skills)
 	slices.Sort(gotUniversal)
@@ -668,47 +675,55 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 		t.Errorf("universal skills = %v, want %v", gotUniversal, wantUniversal)
 	}
 
-	wantCloudflare := []string{
-		"agents-sdk",
-		"cf-cli",
-		"cloudflare",
-		"cloudflare-email-service",
-		"cloudflare-one",
-		"durable-objects",
-		"frameworks-on-cloudflare",
-		"gateway-workers",
-		"turnstile-spin",
-		"web-perf",
-		"workers-best-practices",
-		"workers-development",
-		"workers-profiling",
-		"wrangler",
-	}
-	gotCloudflare := slices.Clone(reg.Links["cloudflare"].Skills)
-	slices.Sort(gotCloudflare)
-	if !slices.Equal(gotCloudflare, wantCloudflare) {
-		t.Errorf("cloudflare skills = %v, want %v", gotCloudflare, wantCloudflare)
-	}
-
-	wantTailscale := []string{"tailscale"}
-	gotTailscale := slices.Clone(reg.Links["tailscale"].Skills)
-	slices.Sort(gotTailscale)
-	if !slices.Equal(gotTailscale, wantTailscale) {
-		t.Errorf("tailscale skills = %v, want %v", gotTailscale, wantTailscale)
-	}
-
-	wantService := []string{"fastapi-router-py", "pydantic-models-py"}
-	gotService := slices.Clone(reg.Links["service"].Skills)
-	slices.Sort(gotService)
-	if !slices.Equal(gotService, wantService) {
-		t.Errorf("service skills = %v, want %v", gotService, wantService)
+	for tier, want := range map[string][]string{
+		"buf": {"protobuf"},
+		"cloudflare": {
+			"agents-sdk",
+			"cf-cli",
+			"cloudflare",
+			"cloudflare-email-service",
+			"cloudflare-one",
+			"durable-objects",
+			"frameworks-on-cloudflare",
+			"gateway-workers",
+			"turnstile-spin",
+			"web-perf",
+			"workers-best-practices",
+			"workers-development",
+			"workers-profiling",
+			"wrangler",
+		},
+		"docker": {
+			"docker-build-strategies",
+			"docker-compose-patterns",
+			"docker-destructive-guardrails",
+			"docker-docs",
+			"docker-project-foundations",
+		},
+		"playwright": {"playwright-cli"},
+		"service":    {"fastapi-router-py", "pydantic-models-py"},
+		"stripe":     {"stripe-best-practices", "stripe-docs"},
+		"tailscale":  {"tailscale"},
+		"terraform":  {"refactor-module", "terraform-style-guide", "terraform-test"},
+		"web": {
+			"a11y-debugging",
+			"chrome-devtools",
+			"debug-optimize-lcp",
+			"memory-leak-debugging",
+			"modern-web-guidance",
+			"troubleshooting",
+		},
+	} {
+		got := slices.Clone(reg.Links[tier].Skills)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s skills = %v, want %v", tier, got, want)
+		}
 	}
 
 	dartSkills := reg.Links["dart"].Skills
-	dartExpected := map[string]bool{
-		"flutter-visual-inspection": true,
-	}
-	for _, n := range dartSkills {
+	dartExpected := map[string]bool{}
+	for n := range repoConSkills {
 		if strings.HasPrefix(n, "dart-") {
 			dartExpected[n] = true
 		}
@@ -779,32 +794,6 @@ func TestDraftGoalSkillKeepsCompactReadOnlyContract(t *testing.T) {
 		if strings.Contains(body, retired) {
 			t.Errorf("draft-goal SKILL.md still contains retired phrase %q", retired)
 		}
-	}
-}
-
-func TestHeavyFlutterVisualReloadReportsFirstFreshMatchInABusyLog(t *testing.T) {
-	t.Parallel()
-	driver := infratest.RepoPath(t, ".agents", "skills", "flutter-visual-inspection", "scripts", "flutter-visual.sh")
-	root := t.TempDir()
-	state := filepath.Join(root, "build", "flutter-visual")
-	infratest.WriteText(t, filepath.Join(state, "flutter.pid"), "42\n")
-	infratest.WriteText(t, filepath.Join(state, "run.log"), "Reload rejected\n")
-	result := infratest.NewTestEnv(t).Try(t, root, infratest.RequireBash(t), "-c", `
-function git() { pwd; }
-function ps() { echo 'flutter run'; }
-function sleep() { exit 1; }
-function kill() {
-  [[ $1 == -0 ]] && return
-  [[ $1 == -USR1 && $2 == 42 ]] || exit 2
-  awk 'BEGIN {
-    print "app: Reloaded 3 libraries in 12ms"
-    for (i = 0; i < 150000; i++) print "Reload rejected"
-  }' >> "$RUN_LOG"
-}
-source "$1" reload
-`, "bash", infratest.PosixPath(driver))
-	if result.ExitCode != 0 || result.Stdout != "Reloaded 3 libraries in 12ms\n" {
-		t.Fatalf("reload exit %d, output %q, stderr %q", result.ExitCode, result.Stdout, result.Stderr)
 	}
 }
 

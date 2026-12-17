@@ -14,7 +14,7 @@ import (
 
 // retiredLegacySkills were once linked into consumers under .agents/skills/<name> and are now
 // either Infra-only or removed; refresh retires recognized legacy symlinks to them.
-var retiredLegacySkills = []string{"screenshot", "sync-upstream-skills"}
+var retiredLegacySkills = []string{"chrome-extensions", "flutter-visual-inspection", "screenshot", "sync-upstream-skills"}
 
 type managedLink struct {
 	path, target string
@@ -94,7 +94,7 @@ func refreshLinks(selected source, registry *Registry, marker *Marker, own bool)
 	if err != nil {
 		return nil, nil, err
 	}
-	description := registry.describe(marker.detected.toolchain, marker.detected.options, marker.Project.Links)
+	description := registry.describeMarker(marker)
 	// managed are the links rules and skills name: a rule under each provider to that provider's
 	// own file in the pinned Infra, a skill under two to Infra's categorized scaffold/skills directory.
 	managed := func(rules, skills []string, requireSource bool) ([]managedLink, error) {

@@ -78,6 +78,7 @@ repos:
       - id: yamllint
         args: [--strict, "--config-file={infra}/.yamllint.yaml"]
         files: \.ya?ml$
+        exclude: ^scaffold/skills/.+/assets/
 
   - repo: https://github.com/scop/pre-commit-shfmt
     rev: f610ff2b04f2e83e576ee003a985cff981e338fe  # v3.15.0-1

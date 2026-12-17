@@ -69,10 +69,8 @@ var (
 		"draft-goal",
 		"grill-me",
 		"grilling",
-		"playwright-cli",
-		"stripe-best-practices",
-		"stripe-docs",
 	}
+	scafBufSkillNames        = []string{"protobuf"}
 	scafCloudflareSkillNames = []string{
 		"agents-sdk",
 		"cf-cli",
@@ -89,7 +87,18 @@ var (
 		"workers-profiling",
 		"wrangler",
 	}
+	scafDockerSkillNames = []string{
+		"docker-build-strategies",
+		"docker-compose-patterns",
+		"docker-destructive-guardrails",
+		"docker-docs",
+		"docker-project-foundations",
+	}
+	scafPlaywrightSkillNames    = []string{"playwright-cli"}
+	scafStripeSkillNames        = []string{"stripe-best-practices", "stripe-docs"}
 	scafTailscaleSkillNames     = []string{"tailscale"}
+	scafTerraformSkillNames     = []string{"refactor-module", "terraform-style-guide", "terraform-test"}
+	scafWebSkillNames           = []string{"a11y-debugging", "chrome-devtools", "debug-optimize-lcp", "memory-leak-debugging", "modern-web-guidance", "troubleshooting"}
 	scafPythonServiceSkillNames = []string{"fastapi-router-py", "pydantic-models-py"}
 	scafDartSkillNames          = []string{
 		"dart-add-unit-test",
@@ -107,14 +116,9 @@ var (
 		"dart-use-pattern-matching",
 		"dart-use-primary-constructors",
 		"dart-write-documentation",
-		"flutter-visual-inspection",
 	}
 	scafFlutterSkillNames = []string{
-		"a11y-debugging",
 		"android-cli",
-		"chrome-devtools",
-		"chrome-extensions",
-		"debug-optimize-lcp",
 		"flutter-add-integration-test",
 		"flutter-add-widget-preview",
 		"flutter-add-widget-test",
@@ -125,9 +129,6 @@ var (
 		"flutter-setup-declarative-routing",
 		"flutter-setup-localization",
 		"flutter-use-http-package",
-		"memory-leak-debugging",
-		"modern-web-guidance",
-		"troubleshooting",
 	}
 
 	scafUpperTokenRe = regexp.MustCompile(`__[A-Z_]+__`)
@@ -139,7 +140,20 @@ func scafAllRuleNames() []string {
 }
 
 func scafAllSkillNames() []string {
-	return slices.Concat(scafUniversalSkillNames, scafCloudflareSkillNames, scafTailscaleSkillNames, scafPythonServiceSkillNames, scafDartSkillNames, scafFlutterSkillNames)
+	return slices.Concat(
+		scafUniversalSkillNames,
+		scafBufSkillNames,
+		scafCloudflareSkillNames,
+		scafDockerSkillNames,
+		scafPlaywrightSkillNames,
+		scafStripeSkillNames,
+		scafTailscaleSkillNames,
+		scafTerraformSkillNames,
+		scafWebSkillNames,
+		scafPythonServiceSkillNames,
+		scafDartSkillNames,
+		scafFlutterSkillNames,
+	)
 }
 
 func scafStarterRuleNames(starter string) []string {
@@ -163,6 +177,7 @@ func scafStarterSkillNames(starter string) []string {
 	}
 	if starter == "flutter-app" {
 		names = append(names, scafFlutterSkillNames...)
+		names = append(names, scafWebSkillNames...)
 	}
 	return names
 }

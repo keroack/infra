@@ -349,7 +349,7 @@
         },
         "component-of": {
           "type": "string",
-          "description": "The toolchain whose component form this is: its modes are shared, and that toolchain runs as a component only in this form."
+          "description": "The toolchain whose component form this is: its modes and link sets are shared, and that toolchain runs as a component only in this form."
         },
         "mode-check": { "type": "string" },
         "mode-join": { "type": "string" },

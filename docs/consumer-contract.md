@@ -250,7 +250,7 @@ and 0.9 seconds per Node mode. Actual cost depends on collection, building, load
 selected execution.
 
 `project.links` is an optional array of registry link-set names (such as `["cloudflare", "tailscale"]`)
-that a project selects beyond its default and toolchain sets. Unknown or duplicate names are
+that a project selects beyond its default, own-part and component toolchain sets. Unknown or duplicate names are
 refused; removing a name from `project.links` lets `refresh` retire its managed links.
 
 `project.verbatim` is an optional array of exact repository-relative file paths for

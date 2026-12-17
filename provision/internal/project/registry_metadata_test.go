@@ -273,13 +273,17 @@ func TestContractCurrentToolchainsDeclareExistingLaneAndValidationBehavior(t *te
 	}
 }
 
-// A test component's toolchain runs its tests' modes as the toolchain it serves does, from that
-// toolchain's one table; a toolchain names one of its own modes, never one that names another's.
+// A test component's toolchain runs its tests' modes and links its rules and skills as the
+// toolchain it serves does, from that toolchain's one table; a toolchain names one of its own
+// modes, never one that names another's.
 func TestATestComponentToolchainRunsItsModesAsTheToolchainItServes(t *testing.T) {
 	registry := loadRegistry(t)
 	for component, served := range map[string]string{"python-tests": "python", "dart-tests": "dart", "flutter-tests": "flutter"} {
 		if !reflect.DeepEqual(registry.Toolchains[component].Modes, registry.Toolchains[served].Modes) {
 			t.Errorf("%s runs its modes otherwise than %s", component, served)
+		}
+		if !slices.Equal(registry.Toolchains[component].Links, registry.Toolchains[served].Links) {
+			t.Errorf("%s links %v, want %v from %s", component, registry.Toolchains[component].Links, registry.Toolchains[served].Links, served)
 		}
 	}
 	text := string(must(os.ReadFile(registryPath)))
@@ -296,6 +300,15 @@ func TestATestComponentToolchainRunsItsModesAsTheToolchainItServes(t *testing.T)
 			}
 		})
 	}
+	t.Run("redefined links", func(t *testing.T) {
+		input := strings.Replace(text, "component-of = \"dart\"\n", "component-of = \"dart\"\nlinks = [\"dart\"]\n", 1)
+		if input == text {
+			t.Fatal("component-of links fixture did not change")
+		}
+		if _, err := ReadRegistry(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "inherits links from dart") {
+			t.Errorf("component-of must inherit links rather than redefine them: %v", err)
+		}
+	})
 }
 
 func TestRegistryRequiresModeProofCarriersAndSharedSelectors(t *testing.T) {

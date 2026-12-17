@@ -9,7 +9,7 @@
 # detected at the root whose marker file no component's path names; one with a lane can be a
 # component, whose path is a directory holding one such toolchain's markers, or one marker file.
 # `component-of` names the toolchain whose component form this is: it runs that toolchain's
-# modes, and that toolchain runs as a component only in this form.
+# modes and inherits its link sets, and that toolchain runs as a component only in this form.
 # Nothing else branches on a toolchain.
 #
 # A toolchain names its template layers in render order, after the [project] table's, what it
@@ -46,8 +46,9 @@
 # path, none where every test runs (a lane run alone, as CI runs it), which its select, where it
 # has one, turns into its runner's arguments: bash whose positional parameters are the files,
 # printing each argument NUL-terminated, an empty one ending a group the command runs alone.
-# A toolchain's link sets, after the [project] table's, name the rules and skills its projects link
-# to in the pinned Infra, each under .agents and .claude, and each rule under .qwen too.
+# A toolchain's link sets, after the [project] table's, name the rules and skills projects whose
+# own part or components use that toolchain link to in the pinned Infra, each under .agents and
+# .claude, and each rule under .qwen too.
 #
 # Every project carries the shared files as Infra renders them, Infra's own root included: the
 # pre-commit configuration from its layers, each other file from the last of the project's layers
@@ -653,7 +654,7 @@ validation = ["scaffold/agents/flutter.md"]
 layers = ["toolchain/dart", "toolchain/flutter"]
 pre-commit = ["flutter"]
 capabilities = ["flutter"]
-links = ["dart", "flutter"]
+links = ["dart", "flutter", "web"]
 trees = true
 requires = [
   "pubspec.yaml", "pubspec.lock", "analysis_options.yaml", "l10n.yaml", "lib/l10n/app_en.arb",
@@ -1324,16 +1325,16 @@ reserved = [
   "preinstall", "rebuild-cache", "test",
 ]
 
-# Every Dart-toolchain project carries flutter-visual-inspection (a terminal project converted
-# to Flutter already has it); Dart's rules stay off Flutter's, whose files glob
-# *.dart. Only Flutter applications build for Android and the Web, so their skills sit there.
+# Dart's rules stay off Flutter's, whose files glob *.dart. Flutter applications build for
+# Android and the Web, so they select [links.dart], [links.flutter] and [links.web].
 [links.universal]
 rules = ["bash", "powershell", "python", "python-uv"]
-skills = [
-  "draft-goal", "grill-me", "grilling", "playwright-cli", "stripe-best-practices", "stripe-docs",
-]
+skills = ["draft-goal", "grill-me", "grilling"]
 
-# Opt-in Cloudflare skill tier selected through project.links = ["cloudflare"] in .keroack/project.toml.
+# Opt-in tiers selected through project.links in .keroack/project.toml.
+[links.buf]
+skills = ["protobuf"]
+
 [links.cloudflare]
 skills = [
   "agents-sdk", "cf-cli", "cloudflare", "cloudflare-email-service", "cloudflare-one",
@@ -1341,9 +1342,29 @@ skills = [
   "workers-best-practices", "workers-development", "workers-profiling", "wrangler",
 ]
 
-# Opt-in Tailscale skill tier selected through project.links = ["tailscale"] in .keroack/project.toml.
+[links.docker]
+skills = [
+  "docker-build-strategies", "docker-compose-patterns", "docker-destructive-guardrails",
+  "docker-docs", "docker-project-foundations",
+]
+
+[links.playwright]
+skills = ["playwright-cli"]
+
+[links.stripe]
+skills = ["stripe-best-practices", "stripe-docs"]
+
 [links.tailscale]
 skills = ["tailscale"]
+
+[links.terraform]
+skills = ["refactor-module", "terraform-style-guide", "terraform-test"]
+
+[links.web]
+skills = [
+  "a11y-debugging", "chrome-devtools", "debug-optimize-lcp", "memory-leak-debugging",
+  "modern-web-guidance", "troubleshooting",
+]
 
 [links.service]
 skills = ["fastapi-router-py", "pydantic-models-py"]
@@ -1355,18 +1376,17 @@ skills = [
   "dart-generate-test-mocks", "dart-migrate-to-checks-package", "dart-resolve-package-conflicts",
   "dart-run-static-analysis", "dart-setup-ffi-assets", "dart-use-doc-examples",
   "dart-use-ffigen", "dart-use-path-package", "dart-use-pattern-matching",
-  "dart-use-primary-constructors", "dart-write-documentation", "flutter-visual-inspection",
+  "dart-use-primary-constructors", "dart-write-documentation",
 ]
 
 [links.flutter]
 rules = ["flutter", "flutter-hot-reload", "flutter-pub"]
 skills = [
-  "a11y-debugging", "android-cli", "chrome-devtools", "chrome-extensions", "debug-optimize-lcp",
-  "flutter-add-integration-test", "flutter-add-widget-preview", "flutter-add-widget-test",
-  "flutter-apply-architecture-best-practices", "flutter-build-responsive-layout",
-  "flutter-fix-layout-issues", "flutter-implement-json-serialization",
-  "flutter-setup-declarative-routing", "flutter-setup-localization", "flutter-use-http-package",
-  "memory-leak-debugging", "modern-web-guidance", "troubleshooting",
+  "android-cli", "flutter-add-integration-test", "flutter-add-widget-preview",
+  "flutter-add-widget-test", "flutter-apply-architecture-best-practices",
+  "flutter-build-responsive-layout", "flutter-fix-layout-issues",
+  "flutter-implement-json-serialization", "flutter-setup-declarative-routing",
+  "flutter-setup-localization", "flutter-use-http-package",
 ]
 
 # Every lane's environment beneath its own, by the system the lane runs on (Linux under act and
