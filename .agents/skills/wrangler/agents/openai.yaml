@@ -1,0 +1,8 @@
+interface:
+  display_name: "Wrangler"
+  short_description: "Run or troubleshoot Wrangler CLI commands in existing projects that still..."
+  default_prompt: >-
+    Use $wrangler to perform wrangler tasks.
+
+policy:
+  allow_implicit_invocation: true

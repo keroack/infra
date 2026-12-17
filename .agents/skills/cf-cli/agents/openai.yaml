@@ -1,0 +1,8 @@
+interface:
+  display_name: "Cf Cli"
+  short_description: "Cloudflare's official cf CLI (1.0, generally available) — the recommended..."
+  default_prompt: >-
+    Use $cf-cli to perform cf-cli tasks.
+
+policy:
+  allow_implicit_invocation: true

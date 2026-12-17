@@ -1,0 +1,8 @@
+interface:
+  display_name: "Workers Development"
+  short_description: "Run, inspect, and debug Cloudflare Workers during local development with cf..."
+  default_prompt: >-
+    Use $workers-development to perform workers-development tasks.
+
+policy:
+  allow_implicit_invocation: true

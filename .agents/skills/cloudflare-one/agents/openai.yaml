@@ -1,0 +1,8 @@
+interface:
+  display_name: "Cloudflare One"
+  short_description: "Design, configure, troubleshoot, or review Cloudflare One Zero Trust and..."
+  default_prompt: >-
+    Use $cloudflare-one to perform cloudflare-one tasks.
+
+policy:
+  allow_implicit_invocation: true

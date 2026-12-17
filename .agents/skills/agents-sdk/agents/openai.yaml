@@ -1,0 +1,8 @@
+interface:
+  display_name: "Agents Sdk"
+  short_description: "Build, debug, or review Cloudflare Agents SDK applications using the agents..."
+  default_prompt: >-
+    Use $agents-sdk to perform agents-sdk tasks.
+
+policy:
+  allow_implicit_invocation: true

@@ -27,6 +27,8 @@ type Marker struct {
 		Name     string            `toml:"name"`
 		Tools    map[string]string `toml:"tools"`
 		Verbatim []string          `toml:"verbatim"`
+		// Links are optional registry link sets the project selects beyond its default and toolchain sets.
+		Links []string `toml:"links"`
 		// Modes are the modes beyond light the project's tests take, nil where it declares none.
 		Modes           []string            `toml:"modes"`
 		TargetTestModes map[string][]string `toml:"target-test-modes"`
@@ -175,6 +177,14 @@ func (r *Registry) readMarker(root string, tree files, starterToolchain string) 
 		}
 		if _, err := PhysicalFile(root, path); err != nil {
 			return nil, fmt.Errorf("project.verbatim: %w", err)
+		}
+	}
+	for index, set := range project.Links {
+		if _, ok := r.Links[set]; !ok {
+			return nil, fmt.Errorf("project.links names unknown link set %q", set)
+		}
+		if slices.Contains(project.Links[:index], set) {
+			return nil, fmt.Errorf("duplicate project.links entry: %s", set)
 		}
 	}
 	for name, component := range marker.Components {

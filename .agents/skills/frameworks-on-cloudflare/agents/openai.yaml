@@ -1,0 +1,8 @@
+interface:
+  display_name: "Frameworks On Cloudflare"
+  short_description: "Build, migrate, and deploy web-framework applications on Cloudflare Workers"
+  default_prompt: >-
+    Use $frameworks-on-cloudflare to perform frameworks-on-cloudflare tasks.
+
+policy:
+  allow_implicit_invocation: true

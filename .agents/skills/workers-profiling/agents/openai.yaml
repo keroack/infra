@@ -1,0 +1,8 @@
+interface:
+  display_name: "Workers Profiling"
+  short_description: "Profile or debug CPU usage and memory allocation in deployed Cloudflare..."
+  default_prompt: >-
+    Use $workers-profiling to perform workers-profiling tasks.
+
+policy:
+  allow_implicit_invocation: true

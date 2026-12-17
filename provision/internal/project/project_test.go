@@ -2240,7 +2240,7 @@ func TestDescribeNamesTheStartersLinksAndReservedNames(t *testing.T) {
 	registry := loadRegistry(t)
 	flutter, _ := registry.Describe("flutter-app", "")
 	if !slices.Equal(flutter.Rules, []string{"bash", "powershell", "python", "python-uv", "dart", "dart-pub", "flutter", "flutter-hot-reload", "flutter-pub"}) ||
-		!slices.Contains(flutter.Skills, "screenshot") || !slices.Contains(flutter.Skills, "android-cli") || !slices.Contains(flutter.Reserved, "go-router") {
+		!slices.Contains(flutter.Skills, "flutter-visual-inspection") || !slices.Contains(flutter.Skills, "android-cli") || !slices.Contains(flutter.Reserved, "go-router") {
 		t.Fatalf("%+v", flutter)
 	}
 	terminal, _ := registry.Describe("dart-tui", "")
@@ -2271,6 +2271,63 @@ func TestDescribeProjectReadsTheMarkerAlone(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(root, ".keroack/project.toml"), []byte("[project]\nschema = 2\n"), 0o644)
 	if _, err := registry.DescribeProject(root); err == nil {
 		t.Fatal("described a marker of an unsupported schema")
+	}
+}
+
+// A project may opt into registry link sets in project.links (such as cloudflare) without
+// duplicating sets it already inherits, and unknown or repeated names are refused.
+func TestDescribeProjectSelectsAndValidatesOptInLinks(t *testing.T) {
+	registry := loadRegistry(t)
+	root := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(root, ".keroack"), 0o755)
+
+	writeMarker := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, ".keroack/project.toml"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeMarker("[project]\nschema = 1\nname = \"demo\"\n")
+	baseline, err := registry.DescribeProject(root)
+	if err != nil {
+		t.Fatalf("baseline DescribeProject: %v", err)
+	}
+	if slices.Contains(baseline.Skills, "cloudflare") || !slices.Contains(baseline.KnownSkills, "cloudflare") ||
+		slices.Contains(baseline.Skills, "tailscale") || !slices.Contains(baseline.KnownSkills, "tailscale") {
+		t.Fatalf("baseline opt-in selection: skills=%v known=%v", baseline.Skills, baseline.KnownSkills)
+	}
+
+	writeMarker("[project]\nschema = 1\nname = \"demo\"\nlinks = [\"cloudflare\", \"tailscale\"]\n")
+	opted, err := registry.DescribeProject(root)
+	if err != nil {
+		t.Fatalf("opted-in DescribeProject: %v", err)
+	}
+	for _, skill := range []string{"cloudflare", "cf-cli", "wrangler", "workers-best-practices", "turnstile-spin", "web-perf", "cloudflare-one", "gateway-workers", "tailscale"} {
+		if !slices.Contains(opted.Skills, skill) {
+			t.Fatalf("opted-in Skills missing %q: %v", skill, opted.Skills)
+		}
+	}
+
+	writeMarker("[project]\nschema = 1\nname = \"demo\"\nlinks = [\"universal\", \"cloudflare\", \"tailscale\"]\n")
+	deduped, err := registry.DescribeProject(root)
+	if err != nil {
+		t.Fatalf("overlapping DescribeProject: %v", err)
+	}
+	if !slices.Equal(deduped.Rules, opted.Rules) || !slices.Equal(deduped.Skills, opted.Skills) {
+		t.Fatalf("overlapping project.links duplicated entries: rules=%v/%v skills=%v/%v", deduped.Rules, opted.Rules, deduped.Skills, opted.Skills)
+	}
+
+	for name, body := range map[string]string{
+		"unknown":   "[project]\nschema = 1\nname = \"demo\"\nlinks = [\"nonexistent\"]\n",
+		"duplicate": "[project]\nschema = 1\nname = \"demo\"\nlinks = [\"cloudflare\", \"cloudflare\"]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeMarker(body)
+			if _, err := registry.DescribeProject(root); err == nil {
+				t.Fatalf("DescribeProject accepted %s project.links", name)
+			}
+		})
 	}
 }
 

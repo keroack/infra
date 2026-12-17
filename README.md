@@ -268,8 +268,9 @@ claimed file; Python also governs `pyproject.toml` and `uv.lock`, and Flutter
 adds to the Dart base. Repository pins take precedence over language defaults.
 
 The scaffold's managed-link maps own the skill and language-rule inventory: the
-universal tier reaches every project, Dart additions reach Dart and Flutter projects, and
-Flutter additions reach Flutter projects. Inspect those maps and
+universal tier reaches every project, Dart additions reach Dart and Flutter projects,
+Flutter additions reach Flutter projects, and opt-in tiers such as `cloudflare` and
+`tailscale` are selected through `project.links` in `.keroack/project.toml`. Inspect those maps and
 the linked file rather than maintaining another name catalog. `draft-goal` is user-invoked, inspects
 read-only, and returns a shortest-sufficient goal command without activating it.
 The vendored `playwright-cli` needs Node 18+, which provisioning does not install.

@@ -25,7 +25,7 @@ func refreshLinks(registry *Registry, marker *Marker, own bool) ([]managedLink, 
 	if own {
 		return nil, nil, nil
 	}
-	description := registry.describe(marker.detected.toolchain, marker.detected.options)
+	description := registry.describe(marker.detected.toolchain, marker.detected.options, marker.Project.Links)
 	// managed are the links rules and skills name: a rule under each provider to that provider's
 	// own file in the pinned Infra, a skill under two to Infra's one directory.
 	managed := func(rules, skills []string) ([]managedLink, error) {

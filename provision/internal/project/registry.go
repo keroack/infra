@@ -743,7 +743,7 @@ func (r *Registry) Describe(name, platforms string) (*Description, error) {
 			options = append(options, option)
 		}
 	}
-	out := r.describe(starter.Toolchain, options)
+	out := r.describe(starter.Toolchain, options, nil)
 	out.Layers = slices.Concat(r.Project.Layers, toolchain.Layers, starter.Layers)
 	out.Reserved = sorted(starter.Reserved)
 	if platforms == "" {
@@ -758,9 +758,9 @@ func (r *Registry) Describe(name, platforms string) (*Description, error) {
 	return out, err
 }
 
-// describe names what a project whose own part is the named toolchain, with options, renders: its
-// layers, platforms and link sets.
-func (r *Registry) describe(name string, options []*Option) *Description {
+// describe names what a project whose own part is the named toolchain, with options and any
+// opt-in project link sets, renders: its layers, platforms and link sets.
+func (r *Registry) describe(name string, options []*Option, extraLinks []string) *Description {
 	toolchain := r.toolchain(name)
 	out := &Description{Schema: 2, Toolchain: name, Layers: append(append([]string{}, r.Project.Layers...), toolchain.Layers...),
 		Platforms: toolchain.targets(), Selected: []string{}, Rules: []string{}, Skills: []string{},
@@ -769,7 +769,13 @@ func (r *Registry) describe(name string, options []*Option) *Description {
 	for _, option := range options {
 		out.Layers, links = append(out.Layers, option.Layers...), append(links, option.Links...)
 	}
+	links = append(links, extraLinks...)
+	seen := map[string]bool{}
 	for _, set := range links {
+		if seen[set] {
+			continue
+		}
+		seen[set] = true
 		out.Rules = append(out.Rules, r.Links[set].Rules...)
 		out.Skills = append(out.Skills, r.Links[set].Skills...)
 	}
@@ -847,7 +853,7 @@ func (r *Registry) DescribeProject(root string) (*Description, error) {
 	if err != nil {
 		return nil, err
 	}
-	description := r.describe(marker.detected.toolchain, marker.detected.options)
+	description := r.describe(marker.detected.toolchain, marker.detected.options, marker.Project.Links)
 	description.Name, description.Selected = marker.Project.Name, marker.detected.platforms
 	return description, nil
 }

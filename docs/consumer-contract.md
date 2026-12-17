@@ -249,6 +249,10 @@ Rust mode, 10 milliseconds plus preflight for CTest, 1.7 seconds for Dart, 2.8 s
 and 0.9 seconds per Node mode. Actual cost depends on collection, building, loading and any
 selected execution.
 
+`project.links` is an optional array of registry link-set names (such as `["cloudflare", "tailscale"]`)
+that a project selects beyond its default and toolchain sets. Unknown or duplicate names are
+refused; removing a name from `project.links` lets `refresh` retire its managed links.
+
 `project.verbatim` is an optional array of exact repository-relative file paths for
 originals kept byte for byte. Each path must be nonempty, printable and canonical, with
 no empty, `.` or `..` segments, and name a regular file reached through real directories.

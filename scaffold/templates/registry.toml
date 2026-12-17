@@ -1325,7 +1325,7 @@ reserved = [
 ]
 
 # Every Dart-toolchain project carries flutter-visual-inspection (a terminal project converted
-# to Flutter already has it) and screenshot; Dart's rules stay off Flutter's, whose files glob
+# to Flutter already has it); Dart's rules stay off Flutter's, whose files glob
 # *.dart. Only Flutter applications build for Android and the Web, so their skills sit there.
 [links.universal]
 rules = ["bash", "powershell", "python", "python-uv"]
@@ -1333,6 +1333,18 @@ skills = [
   "draft-goal", "grill-me", "grilling", "playwright-cli", "stripe-best-practices", "stripe-docs",
   "sync-upstream-skills",
 ]
+
+# Opt-in Cloudflare skill tier selected through project.links = ["cloudflare"] in .keroack/project.toml.
+[links.cloudflare]
+skills = [
+  "agents-sdk", "cf-cli", "cloudflare", "cloudflare-email-service", "cloudflare-one",
+  "durable-objects", "frameworks-on-cloudflare", "gateway-workers", "turnstile-spin", "web-perf",
+  "workers-best-practices", "workers-development", "workers-profiling", "wrangler",
+]
+
+# Opt-in Tailscale skill tier selected through project.links = ["tailscale"] in .keroack/project.toml.
+[links.tailscale]
+skills = ["tailscale"]
 
 [links.service]
 skills = ["fastapi-router-py", "pydantic-models-py"]
@@ -1345,7 +1357,6 @@ skills = [
   "dart-run-static-analysis", "dart-setup-ffi-assets", "dart-use-doc-examples",
   "dart-use-ffigen", "dart-use-path-package", "dart-use-pattern-matching",
   "dart-use-primary-constructors", "dart-write-documentation", "flutter-visual-inspection",
-  "screenshot",
 ]
 
 [links.flutter]

@@ -444,7 +444,7 @@ names; a caller's `KEROACK_TRIGGER` names the run's trigger, and act's state in 
 placement the trampoline reads is the engine's state's `cache-placement.env`. The direnv library is
 `tools/cmd/project/use-keroack.sh`, defining `use_keroack`. The verification workflow is
 the quality stub, whose jobs run the `bake` action. `project.toml`
-adds `project.verbatim` as an array of exact file paths, `components.<name>` tables with
+adds `project.links` as an array of opt-in registry link-set names, `project.verbatim` as an array of exact file paths, `components.<name>` tables with
 `path`, a directory or one marker file in it, `hooks` with `pre-sync` and
 `post-sync`, and `[[artifacts]]` with `name`, `url`, `sha256` and `size`; the pytest test-mode
 plugin is `tools/pytest/keroack_pytest_modes.py`; the registry's `[[modes]]` table (`name`, `label`, `triggers`, `once`, `blocking`,

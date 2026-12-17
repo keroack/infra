@@ -3,6 +3,7 @@
 """Synchronize external agent skills from an upstream repository into keroack/infra."""
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -15,11 +16,13 @@ from pathlib import Path
 import yaml
 
 KNOWN_SOURCES: dict[str, str] = {
+    "cloudflare": "https://github.com/cloudflare/skills.git",
     "flutter": "https://github.com/flutter/agent-plugins.git",
     "microsoft": "https://github.com/microsoft/skills.git",
     "playwright": "https://github.com/microsoft/playwright-cli.git",
     "playwright-cli": "https://github.com/microsoft/playwright-cli.git",
     "stripe": "https://github.com/stripe/ai.git",
+    "tailscale": "https://github.com/tailscale/tailscale-skill.git",
 }
 DEFAULT_UPSTREAM_URL = KNOWN_SOURCES["flutter"]
 DEFAULT_UPSTREAM_REF = "main"
@@ -99,7 +102,9 @@ def sanitize_frontmatter(content: str) -> str:
     if fm_raw.get("disable-model-invocation") is True:
         clean_dict["disable-model-invocation"] = True
 
-    clean_yaml = yaml.safe_dump(clean_dict, sort_keys=False, width=1000).strip()
+    clean_yaml = yaml.safe_dump(
+        clean_dict, sort_keys=False, width=1000, allow_unicode=True
+    ).strip()
     return f"---\n{clean_yaml}\n---\n{body}"
 
 
@@ -126,13 +131,19 @@ def ensure_openai_metadata(skill_path: Path, skill_name: str, description: str) 
     openai_yaml = agents_dir / "openai.yaml"
     if not openai_yaml.exists():
         display_name = " ".join(word.capitalize() for word in skill_name.split("-"))
-        short_desc = description.split(".")[0].strip() if description else skill_name
+        normalized = " ".join(description.split())
+        short_desc = (
+            re.split(r"\.(?:\s|$)", normalized, maxsplit=1)[0].strip() if normalized else skill_name
+        )
         if len(short_desc) > 80:
-            short_desc = short_desc[:77] + "..."
+            trimmed = short_desc[:77]
+            if " " in trimmed:
+                trimmed = trimmed.rsplit(" ", 1)[0]
+            short_desc = trimmed.rstrip(",;:-—") + "..."
         content = (
             "interface:\n"
-            f'  display_name: "{display_name}"\n'
-            f'  short_description: "{short_desc}"\n'
+            f"  display_name: {json.dumps(display_name, ensure_ascii=False)}\n"
+            f"  short_description: {json.dumps(short_desc, ensure_ascii=False)}\n"
             "  default_prompt: >-\n"
             f"    Use ${skill_name} to perform {skill_name} tasks.\n\n"
             "policy:\n"

@@ -283,6 +283,55 @@ func TestContractProjectRefreshRetiresTheLinksItStagedBeforeAnyCommit(t *testing
 	}
 }
 
+// A project that selects an optional link set through project.links in .keroack/project.toml
+// receives its managed skill links on refresh and loses them cleanly once it drops the opt-in.
+func TestContractProjectRefreshAppliesAndRetiresOptInProjectLinks(t *testing.T) {
+	root, infra := refreshConsumer(t)
+	registry := strings.Replace(refreshRegistry, `[toolchains.demo]`, "[links.extra]\nskills = [\"cloudflare\"]\n[toolchains.demo]", 1)
+	refreshWrite(t, infra, "scaffold/templates/registry.toml", registry)
+	refreshWrite(t, infra, ".agents/skills/cloudflare/SKILL.md", "source")
+	refreshGit(t, infra, "add", ".")
+	refreshGit(t, infra, "commit", "-qm", "optional link set")
+	pin := refreshGit(t, infra, "rev-parse", "HEAD")
+	refreshGit(t, root, "update-index", "--cacheinfo", "160000,"+pin+",third_party/keroack/infra")
+
+	marker, err := os.ReadFile(filepath.Join(root, ".keroack/project.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opted := strings.Replace(string(marker), "name = \"demo\"\n", "name = \"demo\"\nlinks = [\"extra\"]\n", 1)
+	refreshWrite(t, root, ".keroack/project.toml", opted)
+
+	if status, out, stderr := refreshApply(t, "../../..", root); status != 0 {
+		t.Fatalf("opt-in apply: %d %s %s", status, out, stderr)
+	}
+	links := []string{".agents/skills/cloudflare", ".claude/skills/cloudflare"}
+	for _, link := range links {
+		if target, err := os.Readlink(filepath.Join(root, link)); err != nil || target != "../../third_party/keroack/infra/.agents/skills/cloudflare" {
+			t.Fatalf("opt-in link %s = %q, %v", link, target, err)
+		}
+		if got := refreshGit(t, root, "ls-files", "--stage", "--", link); !strings.HasPrefix(got, "120000 ") {
+			t.Fatalf("opt-in link mode %s: %s", link, got)
+		}
+	}
+
+	refreshWrite(t, root, ".keroack/project.toml", string(marker))
+	status, out, stderr := refreshRun(t, "../../..", root)
+	for _, link := range links {
+		if status != 1 || !strings.Contains(out, link+" is an obsolete managed link") {
+			t.Fatalf("opt-out --check missed %s: %d %s %s", link, status, out, stderr)
+		}
+	}
+	if status, out, stderr := refreshApply(t, "../../..", root); status != 0 || !strings.Contains(out, "removed "+links[0]) || !strings.Contains(out, "removed "+links[1]) {
+		t.Fatalf("opt-out apply: %d %s %s", status, out, stderr)
+	}
+	for _, link := range links {
+		if _, err := os.Lstat(filepath.Join(root, link)); !os.IsNotExist(err) || refreshGit(t, root, "ls-files", "--", link) != "" {
+			t.Fatalf("retired opt-in link %s remains: %v", link, err)
+		}
+	}
+}
+
 func TestContractProjectRefreshRetriesObsoleteLinkRetirement(t *testing.T) {
 	if runtime.GOOS == "linux" && os.Geteuid() == 0 && os.Getenv("REFRESH_RETIREMENT_DAC_CHILD") != "1" {
 		executable, err := os.Executable()

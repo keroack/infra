@@ -73,6 +73,23 @@ var (
 		"stripe-docs",
 		"sync-upstream-skills",
 	}
+	scafCloudflareSkillNames = []string{
+		"agents-sdk",
+		"cf-cli",
+		"cloudflare",
+		"cloudflare-email-service",
+		"cloudflare-one",
+		"durable-objects",
+		"frameworks-on-cloudflare",
+		"gateway-workers",
+		"turnstile-spin",
+		"web-perf",
+		"workers-best-practices",
+		"workers-development",
+		"workers-profiling",
+		"wrangler",
+	}
+	scafTailscaleSkillNames     = []string{"tailscale"}
 	scafPythonServiceSkillNames = []string{"fastapi-router-py", "pydantic-models-py"}
 	scafDartSkillNames          = []string{
 		"dart-add-unit-test",
@@ -91,7 +108,6 @@ var (
 		"dart-use-primary-constructors",
 		"dart-write-documentation",
 		"flutter-visual-inspection",
-		"screenshot",
 	}
 	scafFlutterSkillNames = []string{
 		"a11y-debugging",
@@ -123,7 +139,7 @@ func scafAllRuleNames() []string {
 }
 
 func scafAllSkillNames() []string {
-	return slices.Concat(scafUniversalSkillNames, scafPythonServiceSkillNames, scafDartSkillNames, scafFlutterSkillNames)
+	return slices.Concat(scafUniversalSkillNames, scafCloudflareSkillNames, scafTailscaleSkillNames, scafPythonServiceSkillNames, scafDartSkillNames, scafFlutterSkillNames)
 }
 
 func scafStarterRuleNames(starter string) []string {

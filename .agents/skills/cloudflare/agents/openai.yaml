@@ -1,0 +1,8 @@
+interface:
+  display_name: "Cloudflare"
+  short_description: "Discover and choose Cloudflare products for apps, APIs, AI agents, storage..."
+  default_prompt: >-
+    Use $cloudflare to perform cloudflare tasks.
+
+policy:
+  allow_implicit_invocation: true

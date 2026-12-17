@@ -1,0 +1,8 @@
+interface:
+  display_name: "Turnstile Spin"
+  short_description: "Set up, repair, or migrate to Cloudflare Turnstile bot verification in an..."
+  default_prompt: >-
+    Use $turnstile-spin to perform turnstile-spin tasks.
+
+policy:
+  allow_implicit_invocation: true

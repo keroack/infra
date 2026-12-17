@@ -1,0 +1,8 @@
+interface:
+  display_name: "Tailscale"
+  short_description: "Guide for installing, configuring, and managing Tailscale, headscale, and..."
+  default_prompt: >-
+    Use $tailscale to perform tailscale tasks.
+
+policy:
+  allow_implicit_invocation: true

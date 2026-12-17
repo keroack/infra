@@ -1,0 +1,8 @@
+interface:
+  display_name: "Gateway Workers"
+  short_description: "Build, debug, or review Cloudflare Workers invoked by the Forward action in..."
+  default_prompt: >-
+    Use $gateway-workers to perform gateway-workers tasks.
+
+policy:
+  allow_implicit_invocation: true

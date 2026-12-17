@@ -25,9 +25,14 @@ import (
 
 var repoConSkills = map[string]bool{
 	"a11y-debugging":                            true,
+	"agents-sdk":                                true,
 	"android-cli":                               true,
+	"cf-cli":                                    true,
 	"chrome-devtools":                           true,
 	"chrome-extensions":                         true,
+	"cloudflare":                                true,
+	"cloudflare-email-service":                  true,
+	"cloudflare-one":                            true,
 	"dart-add-unit-test":                        true,
 	"dart-build-cli-app":                        true,
 	"dart-collect-coverage":                     true,
@@ -45,6 +50,7 @@ var repoConSkills = map[string]bool{
 	"dart-write-documentation":                  true,
 	"debug-optimize-lcp":                        true,
 	"draft-goal":                                false,
+	"durable-objects":                           true,
 	"fastapi-router-py":                         true,
 	"flutter-add-integration-test":              true,
 	"flutter-add-widget-preview":                true,
@@ -57,17 +63,25 @@ var repoConSkills = map[string]bool{
 	"flutter-setup-localization":                true,
 	"flutter-use-http-package":                  true,
 	"flutter-visual-inspection":                 true,
+	"frameworks-on-cloudflare":                  true,
+	"gateway-workers":                           true,
 	"grill-me":                                  false,
 	"grilling":                                  true,
 	"memory-leak-debugging":                     true,
 	"modern-web-guidance":                       true,
 	"playwright-cli":                            true,
 	"pydantic-models-py":                        true,
-	"screenshot":                                true,
 	"stripe-best-practices":                     true,
 	"stripe-docs":                               true,
 	"sync-upstream-skills":                      false,
+	"tailscale":                                 true,
 	"troubleshooting":                           true,
+	"turnstile-spin":                            true,
+	"web-perf":                                  true,
+	"workers-best-practices":                    true,
+	"workers-development":                       true,
+	"workers-profiling":                         true,
+	"wrangler":                                  true,
 }
 
 var repoConRulePaths = map[string][]string{
@@ -569,6 +583,35 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 		t.Errorf("universal skills = %v, want %v", gotUniversal, wantUniversal)
 	}
 
+	wantCloudflare := []string{
+		"agents-sdk",
+		"cf-cli",
+		"cloudflare",
+		"cloudflare-email-service",
+		"cloudflare-one",
+		"durable-objects",
+		"frameworks-on-cloudflare",
+		"gateway-workers",
+		"turnstile-spin",
+		"web-perf",
+		"workers-best-practices",
+		"workers-development",
+		"workers-profiling",
+		"wrangler",
+	}
+	gotCloudflare := slices.Clone(reg.Links["cloudflare"].Skills)
+	slices.Sort(gotCloudflare)
+	if !slices.Equal(gotCloudflare, wantCloudflare) {
+		t.Errorf("cloudflare skills = %v, want %v", gotCloudflare, wantCloudflare)
+	}
+
+	wantTailscale := []string{"tailscale"}
+	gotTailscale := slices.Clone(reg.Links["tailscale"].Skills)
+	slices.Sort(gotTailscale)
+	if !slices.Equal(gotTailscale, wantTailscale) {
+		t.Errorf("tailscale skills = %v, want %v", gotTailscale, wantTailscale)
+	}
+
 	wantService := []string{"fastapi-router-py", "pydantic-models-py"}
 	gotService := slices.Clone(reg.Links["service"].Skills)
 	slices.Sort(gotService)
@@ -579,7 +622,6 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 	dartSkills := reg.Links["dart"].Skills
 	dartExpected := map[string]bool{
 		"flutter-visual-inspection": true,
-		"screenshot":                true,
 	}
 	for _, n := range dartSkills {
 		if strings.HasPrefix(n, "dart-") {
