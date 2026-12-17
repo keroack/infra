@@ -1239,8 +1239,8 @@ func TestHeavyPreCommitNoSymbolicLinkEntersRepositoryArchive(t *testing.T) {
 				".agents/rules/python.md": infraRel + "/.agents/rules/python.md",
 				".claude/rules/python.md": infraRel + "/.claude/rules/python.md",
 				".qwen/rules/python.md":   infraRel + "/.qwen/rules/python.md",
-				".agents/skills/grilling": infraRel + "/scaffold/skills/grilling",
-				".claude/skills/grilling": infraRel + "/scaffold/skills/grilling",
+				".agents/skills/grilling": infraRel + "/scaffold/skills/keroack/grilling",
+				".claude/skills/grilling": infraRel + "/scaffold/skills/keroack/grilling",
 				".agents/worktrees":       "../.claude/worktrees",
 			}
 			for link, target := range links {

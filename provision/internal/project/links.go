@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,11 +18,63 @@ var retiredLegacySkills = []string{"screenshot", "sync-upstream-skills"}
 
 type managedLink struct {
 	path, target string
-	legacy       []string
+	skill        string
 }
 
 func (l managedLink) matchesTarget(target string) bool {
-	return target == l.target || slices.Contains(l.legacy, target)
+	if target == l.target {
+		return true
+	}
+	if l.skill == "" {
+		return false
+	}
+	prefix := "../../" + infraPath + "/"
+	rel, ok := strings.CutPrefix(target, prefix)
+	if !ok {
+		return false
+	}
+	if rel == ".agents/skills/"+l.skill || rel == "scaffold/skills/"+l.skill {
+		return true
+	}
+	rest, ok := strings.CutPrefix(rel, "scaffold/skills/")
+	if !ok {
+		return false
+	}
+	category, name, ok := strings.Cut(rest, "/")
+	return ok && category != "" && category != "." && category != ".." && !strings.Contains(name, "/") && name == l.skill
+}
+
+// discoverSkillPaths maps each consumer skill name to its canonical scaffold/skills/<category>/<name>
+// path within selected.
+func discoverSkillPaths(selected source) (map[string]string, error) {
+	paths := map[string]string{}
+	files, err := selected.files("scaffold/skills")
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return paths, nil
+		}
+		return nil, err
+	}
+	for _, file := range files {
+		rel, ok := strings.CutPrefix(file, "scaffold/skills/")
+		if !ok {
+			continue
+		}
+		rel, ok = strings.CutSuffix(rel, "/SKILL.md")
+		if !ok {
+			continue
+		}
+		parts := strings.Split(rel, "/")
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("scaffold skill %s must live at scaffold/skills/<category>/<name>/SKILL.md", file)
+		}
+		skill := parts[1]
+		if prev, dup := paths[skill]; dup {
+			return nil, fmt.Errorf("duplicate scaffold skill %q at %s and scaffold/skills/%s", skill, prev, rel)
+		}
+		paths[skill] = "scaffold/skills/" + rel
+	}
+	return paths, nil
 }
 
 type linkIndexEntry struct{ flag, mode, blob, stage string }
@@ -33,14 +86,18 @@ type linkPublication struct {
 	repair bool
 }
 
-func refreshLinks(registry *Registry, marker *Marker, own bool) ([]managedLink, []managedLink, error) {
+func refreshLinks(selected source, registry *Registry, marker *Marker, own bool) ([]managedLink, []managedLink, error) {
 	if own {
 		return nil, nil, nil
 	}
+	skillPaths, err := discoverSkillPaths(selected)
+	if err != nil {
+		return nil, nil, err
+	}
 	description := registry.describe(marker.detected.toolchain, marker.detected.options, marker.Project.Links)
 	// managed are the links rules and skills name: a rule under each provider to that provider's
-	// own file in the pinned Infra, a skill under two to Infra's one directory.
-	managed := func(rules, skills []string) ([]managedLink, error) {
+	// own file in the pinned Infra, a skill under two to Infra's categorized scaffold/skills directory.
+	managed := func(rules, skills []string, requireSource bool) ([]managedLink, error) {
 		var out []managedLink
 		for _, name := range rules {
 			if err := renderingPath(name); err != nil {
@@ -61,29 +118,36 @@ func refreshLinks(registry *Registry, marker *Marker, own bool) ([]managedLink, 
 			if strings.Contains(name, "/") {
 				return nil, fmt.Errorf("skill name must be one path segment: %s", name)
 			}
+			rel, ok := skillPaths[name]
+			if !ok {
+				if requireSource {
+					return nil, fmt.Errorf("skill %q not found under scaffold/skills/<category>/%s/SKILL.md", name, name)
+				}
+				rel = "scaffold/skills/" + name
+			}
 			for _, provider := range []string{".claude", ".agents"} {
 				out = append(out, managedLink{
 					path:   provider + "/skills/" + name,
-					target: "../../" + infraPath + "/scaffold/skills/" + name,
-					legacy: []string{"../../" + infraPath + "/.agents/skills/" + name},
+					target: "../../" + infraPath + "/" + rel,
+					skill:  name,
 				})
 			}
 		}
 		return out, nil
 	}
-	selected, err := managed(description.Rules, description.Skills)
+	selectedLinks, err := managed(description.Rules, description.Skills, true)
 	if err != nil {
 		return nil, nil, err
 	}
 	seen := map[string]bool{}
-	links := slices.DeleteFunc(append([]managedLink{{path: ".claude/CLAUDE.md", target: "../AGENTS.md"}}, selected...), func(link managedLink) bool {
+	links := slices.DeleteFunc(append([]managedLink{{path: ".claude/CLAUDE.md", target: "../AGENTS.md"}}, selectedLinks...), func(link managedLink) bool {
 		duplicate := seen[link.path]
 		seen[link.path] = true
 		return duplicate
 	})
 	// What the registry's link sets name and the project does not select is obsolete, along with
 	// recognized legacy symlinks to retired Infra-only or removed skills.
-	known, err := managed(description.KnownRules, description.KnownSkills)
+	known, err := managed(description.KnownRules, description.KnownSkills, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -95,7 +159,7 @@ func refreshLinks(registry *Registry, marker *Marker, own bool) ([]managedLink, 
 		for _, provider := range []string{".claude", ".agents"} {
 			p := provider + "/skills/" + name
 			if !knownPaths[p] {
-				known = append(known, managedLink{path: p, target: "../../" + infraPath + "/.agents/skills/" + name})
+				known = append(known, managedLink{path: p, target: "../../" + infraPath + "/.agents/skills/" + name, skill: name})
 				knownPaths[p] = true
 			}
 		}

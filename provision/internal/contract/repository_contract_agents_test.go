@@ -154,8 +154,8 @@ func repoConProviderProjections() map[string]string {
 		out[".claude/skills/"+name] = "../../.agents/skills/" + name
 	}
 	for _, name := range repoConInfraWorkflowSkills {
-		out[".agents/skills/"+name] = "../../scaffold/skills/" + name
-		out[".claude/skills/"+name] = "../../scaffold/skills/" + name
+		out[".agents/skills/"+name] = "../../scaffold/skills/keroack/" + name
+		out[".claude/skills/"+name] = "../../scaffold/skills/keroack/" + name
 	}
 	// Qwen Code reads the same rules through its own links.
 	qwenRules := map[string]string{}
@@ -293,7 +293,7 @@ func repoConRequirePython(t testing.TB) string {
 func repoConRunDraftGoalValidator(t testing.TB, raw []byte) (infratest.CmdResult, repoConDraftGoalResult) {
 	t.Helper()
 	python := repoConRequirePython(t)
-	validator := infratest.RepoPath(t, "scaffold", "skills", "draft-goal", "scripts", "validate_goal.py")
+	validator := infratest.RepoPath(t, "scaffold", "skills", "keroack", "draft-goal", "scripts", "validate_goal.py")
 	res := infratest.TryCmd(t, infratest.CmdOptions{StdinBytes: raw}, python, validator)
 	var payload repoConDraftGoalResult
 	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
@@ -499,20 +499,59 @@ func TestActivePortableSkillInventoryIsExact(t *testing.T) {
 		}
 	}
 
-	// Consumer-scaffoldable skills live canonically in scaffold/skills/.
+	// Consumer-scaffoldable skills live canonically in scaffold/skills/<category>/<name>/.
+	wantCategories := []string{
+		"android",
+		"chrome-devtools",
+		"cloudflare",
+		"flutter",
+		"keroack",
+		"microsoft",
+		"modern-web",
+		"playwright",
+		"stripe",
+		"tailscale",
+	}
 	scaffoldRoot := filepath.Join(root, "scaffold", "skills")
-	entries, err := os.ReadDir(scaffoldRoot)
+	catEntries, err := os.ReadDir(scaffoldRoot)
 	if err != nil {
 		t.Fatalf("read %s: %v", scaffoldRoot, err)
 	}
-	var directories, active []string
-	for _, e := range entries {
-		if !e.IsDir() {
+	var categories []string
+	for _, ce := range catEntries {
+		if !ce.IsDir() {
+			t.Errorf("unexpected non-directory entry under scaffold/skills: %s", ce.Name())
 			continue
 		}
-		directories = append(directories, e.Name())
-		if repoConIsRegularFile(filepath.Join(scaffoldRoot, e.Name(), "SKILL.md")) {
-			active = append(active, e.Name())
+		categories = append(categories, ce.Name())
+	}
+	slices.Sort(categories)
+	if !slices.Equal(categories, wantCategories) {
+		t.Fatalf("scaffold/skills categories = %v, want %v", categories, wantCategories)
+	}
+
+	var directories, active []string
+	skillDirs := map[string]string{}
+	for _, cat := range categories {
+		catDir := filepath.Join(scaffoldRoot, cat)
+		entries, err := os.ReadDir(catDir)
+		if err != nil {
+			t.Fatalf("read %s: %v", catDir, err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				t.Errorf("unexpected non-directory entry under scaffold/skills/%s: %s", cat, e.Name())
+				continue
+			}
+			skillDir := filepath.Join(catDir, e.Name())
+			if prev, dup := skillDirs[e.Name()]; dup {
+				t.Errorf("duplicate skill %q in %s and %s", e.Name(), prev, skillDir)
+			}
+			skillDirs[e.Name()] = skillDir
+			directories = append(directories, e.Name())
+			if repoConIsRegularFile(filepath.Join(skillDir, "SKILL.md")) {
+				active = append(active, e.Name())
+			}
 		}
 	}
 	slices.Sort(directories)
@@ -525,7 +564,7 @@ func TestActivePortableSkillInventoryIsExact(t *testing.T) {
 		t.Fatalf("scaffold/skills active = %v, want %v", active, wantSkills)
 	}
 	for _, name := range wantSkills {
-		validateSkillDir(name, filepath.Join(scaffoldRoot, name), repoConSkills[name])
+		validateSkillDir(name, skillDirs[name], repoConSkills[name])
 	}
 
 	// Infra's own .agents/skills holds only Infra-local skills plus symlinks to workflow skills.
@@ -683,7 +722,7 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 
 func TestDraftGoalSkillKeepsCompactReadOnlyContract(t *testing.T) {
 	t.Parallel()
-	skillPath := infratest.RepoPath(t, "scaffold", "skills", "draft-goal", "SKILL.md")
+	skillPath := infratest.RepoPath(t, "scaffold", "skills", "keroack", "draft-goal", "SKILL.md")
 	content := infratest.ReadText(t, skillPath)
 	_, body := repoConFrontmatter(t, content, skillPath)
 	normalized := repoConNormalizeWhitespace(body)

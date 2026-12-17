@@ -36,19 +36,20 @@ uv run --locked python .agents/skills/sync-upstream-skills/scripts/sync_skills.p
 Options:
 - `--source <preset_url_or_path>`: Source preset (`all`, `android`, `chrome-devtools`, `cloudflare`, `flutter`, `microsoft`, `modern-web`, `playwright`, `playwright-cli`, `stripe`, `tailscale`), git URL, GitHub tree URL, or directory path (default: `flutter`).
 - `--ref <git_ref>`: Target git branch, tag, or commit SHA (default: upstream default branch).
+- `--category <name>`: Target category folder under `scaffold/skills/<category>/` (defaults to the canonical preset name; required when importing a new skill from a non-preset source).
 - `--skill <name>`: Sync one specific skill by name (repeatable).
 - `--all`: Sync all discovered upstream skills, including new skills not yet in the repository.
 - `--dry-run`: Inspect upstream additions and diffs without mutating local files.
 
-When `--skill` and `--all` are omitted, the script safely defaults to only updating skills that already exist locally in `scaffold/skills/`.
+When `--skill` and `--all` are omitted, the script safely defaults to only updating skills that already exist locally in `scaffold/skills/<preset>/`.
 
 The script automatically discovers skills anywhere in the upstream repository, sanitizes frontmatters to conform to the strict repository contract schema (`name`, `description`, optional `disable-model-invocation`), and creates `agents/openai.yaml` metadata.
 
 ### 3. Contract Registration and Projection
 For each new or updated skill:
-- Canonical body resides in `scaffold/skills/<name>/` (Infra itself only loads `sync-upstream-skills` plus symlinks to Infra workflow skills under `.agents/skills/` and `.claude/skills/`; consumers receive skills via `setup.sh refresh`).
+- Canonical body resides in `scaffold/skills/<category>/<name>/` (grouped by upstream preset, with Keroack-authored skills under `scaffold/skills/keroack/`; Infra itself only loads `sync-upstream-skills` plus symlinks to Infra workflow skills under `.agents/skills/` and `.claude/skills/`, and consumers receive skills via `setup.sh refresh`).
 - Ensure `SKILL.md` frontmatter contains valid `name` and `description`.
-- Ensure `scaffold/skills/<name>/agents/openai.yaml` exists with matching interface and policy definitions.
+- Ensure `scaffold/skills/<category>/<name>/agents/openai.yaml` exists with matching interface and policy definitions.
 - Register `<name>: true` (or `false` if human-only) in `repoConSkills` within `provision/internal/contract/repository_contract_agents_test.go`.
 - Name the skill in the link sets of `scaffold/templates/registry.toml` whose projects link it.
 

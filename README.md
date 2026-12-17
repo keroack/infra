@@ -259,10 +259,10 @@ compaction hook re-arms Codex's rules.
 
 ### Rules, skills, and validation
 
-`.agents/rules/` and `scaffold/skills/` own canonical consumer bodies (while
+`.agents/rules/` and `scaffold/skills/<category>/<name>/` own canonical consumer bodies (while
 `.agents/skills/sync-upstream-skills/` stays Infra-only and `.agents/skills/` links only
-Infra's own workflow skills); `.claude/rules/`, `.qwen/rules/` and `.claude/skills/` are
-real Git symlink projections. A rule's `paths` is a list (Claude Code,
+Infra's own workflow skills from `scaffold/skills/keroack/`); `.claude/rules/`, `.qwen/rules/`
+and `.claude/skills/` are real Git symlink projections. A rule's `paths` is a list (Claude Code,
 Qwen Code) and its `globs` the same patterns as one comma string (Antigravity). Materialized
 text targets are not equivalent imports. `.codex/rules/` holds Codex's command policy, not
 conventions. Language rules are toolchain-scoped. Read only the matching

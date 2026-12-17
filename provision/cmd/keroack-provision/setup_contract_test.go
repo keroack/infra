@@ -175,7 +175,15 @@ func setupConLoadRegistry(t testing.TB) *setupConRegistry {
 	for _, linkSet := range reg.links {
 		entry := doc.Links[linkSet]
 		for _, skill := range entry.Skills {
-			sources = append(sources, fmt.Sprintf("scaffold/skills/%s/SKILL.md", skill))
+			matches, err := filepath.Glob(filepath.Join(repoRoot, "scaffold", "skills", "*", skill, "SKILL.md"))
+			if err != nil || len(matches) != 1 {
+				t.Fatalf("resolve scaffold skill %q: matches=%v err=%v", skill, matches, err)
+			}
+			rel, err := filepath.Rel(repoRoot, matches[0])
+			if err != nil {
+				t.Fatalf("rel %s: %v", matches[0], err)
+			}
+			sources = append(sources, filepath.ToSlash(rel))
 		}
 	}
 	reg.infraSources = sources

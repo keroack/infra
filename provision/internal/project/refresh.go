@@ -91,7 +91,7 @@ func resolveRefresh(root, infra string) (*refreshInputs, error) {
 	if err != nil {
 		return nil, err
 	}
-	links, obsolete, err := refreshLinks(registry, marker, own)
+	links, obsolete, err := refreshLinks(selected, registry, marker, own)
 	if err != nil {
 		return nil, err
 	}

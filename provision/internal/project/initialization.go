@@ -338,7 +338,7 @@ func initializeProject(root, infra string, markerData []byte, selected *commitSo
 	if err != nil {
 		return nil, err
 	}
-	links, obsolete, err := refreshLinks(registry, marker, false)
+	links, obsolete, err := refreshLinks(selected, registry, marker, false)
 	if err != nil {
 		return nil, err
 	}

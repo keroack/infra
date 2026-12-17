@@ -54,7 +54,7 @@ func TestRefreshRendersMatchTheirGoldenFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			links, obsolete, err := refreshLinks(registry, marker, false)
+			links, obsolete, err := refreshLinks(worktreeSource{infraRoot}, registry, marker, false)
 			if err != nil {
 				t.Fatal(err)
 			}

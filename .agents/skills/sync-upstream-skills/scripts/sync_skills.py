@@ -23,9 +23,11 @@ KNOWN_SOURCES: dict[str, str] = {
     "microsoft": "https://github.com/microsoft/skills.git",
     "modern-web": "https://github.com/GoogleChrome/modern-web-guidance.git",
     "playwright": "https://github.com/microsoft/playwright-cli.git",
-    "playwright-cli": "https://github.com/microsoft/playwright-cli.git",
     "stripe": "https://github.com/stripe/ai.git",
     "tailscale": "https://github.com/tailscale/tailscale-skill.git",
+}
+PRESET_ALIASES: dict[str, str] = {
+    "playwright-cli": "playwright",
 }
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -74,22 +76,48 @@ def validate_skill_name(name: str) -> str:
 
 def canonical_presets() -> list[tuple[str, str]]:
     """Return unique (preset_name, url) pairs in sorted preset order."""
-    seen_urls: set[str] = set()
-    result: list[tuple[str, str]] = []
-    for preset in sorted(KNOWN_SOURCES):
-        url = KNOWN_SOURCES[preset]
-        if url not in seen_urls:
-            seen_urls.add(url)
-            result.append((preset, url))
-    return result
+    return [(preset, KNOWN_SOURCES[preset]) for preset in sorted(KNOWN_SOURCES)]
+
+
+def resolve_preset_category(source_arg: str, resolved_url: str) -> str | None:
+    """Return the canonical preset category for a preset name, alias, or matching preset URL."""
+    canonical = PRESET_ALIASES.get(source_arg, source_arg)
+    if canonical in KNOWN_SOURCES:
+        return canonical
+    for preset, url in KNOWN_SOURCES.items():
+        if resolved_url == url:
+            return preset
+    return None
+
+
+def local_skill_categories(category: str | None) -> dict[str, str]:
+    """Map local skill name -> category under scaffold/skills/<category>/<skill>."""
+    found: dict[str, str] = {}
+    if not SKILLS_ROOT.is_dir():
+        return found
+    if category is not None:
+        cat_dir = SKILLS_ROOT / category
+        if cat_dir.is_dir():
+            for p in sorted(cat_dir.iterdir()):
+                if p.is_dir() and (p / "SKILL.md").is_file():
+                    found[p.name] = category
+        return found
+    for cat_dir in sorted(SKILLS_ROOT.iterdir()):
+        if not cat_dir.is_dir() or cat_dir.name == "keroack":
+            continue
+        for p in sorted(cat_dir.iterdir()):
+            if p.is_dir() and (p / "SKILL.md").is_file():
+                found[p.name] = cat_dir.name
+    return found
 
 
 def resolve_source(
     source_arg: str, default_ref: str | None = None
 ) -> tuple[str, str | None, str | None]:
     """Resolve source input to (clone_url_or_dir, inferred_ref, subpath)."""
-    if source_arg in KNOWN_SOURCES:
-        return KNOWN_SOURCES[source_arg], default_ref, None
+    canonical = PRESET_ALIASES.get(source_arg, source_arg)
+    if canonical in KNOWN_SOURCES:
+        return KNOWN_SOURCES[canonical], default_ref, None
 
     cleaned = source_arg
     if cleaned.startswith(("http://", "https://")):
@@ -370,15 +398,16 @@ def discover_skills(source_dir: Path, subpath: str | None = None) -> dict[str, P
     return discovered
 
 
-def sync_skill(source_dir: Path, skill_name: str, dry_run: bool) -> bool:
+def sync_skill(source_dir: Path, category: str, skill_name: str, dry_run: bool) -> bool:
+    validate_skill_name(category)
     validate_skill_name(skill_name)
     source_skill_md = source_dir / "SKILL.md"
     if not source_skill_md.is_file():
-        print(f"  [skip] {skill_name}: missing SKILL.md in upstream")
+        print(f"  [skip] {category}/{skill_name}: missing SKILL.md in upstream")
         return False
 
-    dest_skill_dir = SKILLS_ROOT / skill_name
-    print(f"\nProcessing skill: {skill_name}")
+    dest_skill_dir = SKILLS_ROOT / category / skill_name
+    print(f"\nProcessing skill: {category}/{skill_name}")
 
     if dry_run:
         print(f"  [dry-run] Would sync {source_dir} -> {dest_skill_dir.relative_to(REPO_ROOT)}")
@@ -408,7 +437,9 @@ def sync_skill(source_dir: Path, skill_name: str, dry_run: bool) -> bool:
     # Normalize markdown line endings / trailing whitespace so synced docs stay hook-clean.
     for md_file in dest_skill_dir.rglob("*.md"):
         if md_file.is_file() and not md_file.is_symlink() and md_file.name != "SKILL.md":
-            md_file.write_text(normalize_markdown(md_file.read_text(encoding="utf-8")), encoding="utf-8")
+            md_file.write_text(
+                normalize_markdown(md_file.read_text(encoding="utf-8")), encoding="utf-8"
+            )
 
     # Restore preserved Native gap headers on scripts overwritten by upstream sync.
     for rel_path, gap_line in preserved_gaps.items():
@@ -433,13 +464,14 @@ def sync_skill(source_dir: Path, skill_name: str, dry_run: bool) -> bool:
     # Ensure OpenAI metadata
     ensure_openai_metadata(dest_skill_dir, skill_name, desc, allow_implicit=allow_implicit)
 
-    print(f"  [synced] Successfully updated scaffold/skills/{skill_name}")
+    print(f"  [synced] Successfully updated scaffold/skills/{category}/{skill_name}")
     return True
 
 
 def sync_from_source(
     source_arg: str,
     explicit_ref: str | None,
+    explicit_category: str | None,
     requested_skills: list[str] | None,
     sync_all: bool,
     dry_run: bool,
@@ -447,6 +479,10 @@ def sync_from_source(
     """Sync from one source. Returns (exit_code, synced_count)."""
     try:
         resolved_source, inferred_ref, subpath = resolve_source(source_arg)
+        if explicit_category is not None:
+            category: str | None = validate_skill_name(explicit_category)
+        else:
+            category = resolve_preset_category(source_arg, resolved_source)
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1, 0
@@ -482,6 +518,7 @@ def sync_from_source(
             print(f"No valid skills found in {skills_source}")
             return 1, 0
 
+        existing_map = local_skill_categories(category)
         if requested_skills:
             try:
                 target_skills = sorted({validate_skill_name(name) for name in requested_skills})
@@ -501,10 +538,7 @@ def sync_from_source(
             target_skills = list(available_skills.keys())
             print(f"Syncing skill specified by source path: {target_skills[0]}")
         else:
-            local_skills = {
-                p.name for p in SKILLS_ROOT.iterdir() if p.is_dir() and (p / "SKILL.md").is_file()
-            }
-            target_skills = sorted(local_skills.intersection(available_skills.keys()))
+            target_skills = sorted(set(existing_map).intersection(available_skills.keys()))
             if not target_skills:
                 print(
                     "No matching existing local skills found in upstream source.\n"
@@ -518,8 +552,16 @@ def sync_from_source(
 
         synced_count = 0
         for skill_name in target_skills:
+            dest_category = category or existing_map.get(skill_name)
+            if not dest_category:
+                print(
+                    f"Error: --category is required when importing new skill '{skill_name}' "
+                    "from a non-preset source.",
+                    file=sys.stderr,
+                )
+                return 1, synced_count
             skill_src = available_skills[skill_name]
-            if sync_skill(skill_src, skill_name, dry_run):
+            if sync_skill(skill_src, dest_category, skill_name, dry_run):
                 synced_count += 1
         return 0, synced_count
     finally:
@@ -528,6 +570,7 @@ def sync_from_source(
 
 
 def main() -> int:
+    all_presets = sorted({*KNOWN_SOURCES.keys(), *PRESET_ALIASES.keys()})
     parser = argparse.ArgumentParser(
         description="Synchronize skills from an upstream source into keroack/infra."
     )
@@ -536,13 +579,18 @@ def main() -> int:
         default="flutter",
         help=(
             "Upstream Git repository URL, local path, 'all', or preset name "
-            f"({', '.join(sorted(KNOWN_SOURCES.keys()))}; default: flutter)"
+            f"({', '.join(all_presets)}; default: flutter)"
         ),
     )
     parser.add_argument(
         "--ref",
         default=None,
         help="Target Git branch, tag, or commit SHA (default: repository default branch)",
+    )
+    parser.add_argument(
+        "--category",
+        default=None,
+        help="Target category directory under scaffold/skills/ (default: preset name)",
     )
     parser.add_argument(
         "--skill",
@@ -562,24 +610,24 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.source == "all":
-        if args.ref is not None or args.all or args.skills:
+        if args.ref is not None or args.category is not None or args.all or args.skills:
             print(
                 "Error: --source all updates existing local skills across all presets "
-                "and cannot be combined with --ref, --all, or --skill.",
+                "and cannot be combined with --ref, --category, --all, or --skill.",
                 file=sys.stderr,
             )
             return 2
         total_synced = 0
         for preset, _url in canonical_presets():
             print(f"\n=== Preset: {preset} ===")
-            code, count = sync_from_source(preset, None, None, False, args.dry_run)
+            code, count = sync_from_source(preset, None, preset, None, False, args.dry_run)
             if code != 0:
                 return code
             total_synced += count
         print(f"\nSummary: {total_synced} skill(s) processed across all presets.")
     else:
         code, total_synced = sync_from_source(
-            args.source, args.ref, args.skills, args.all, args.dry_run
+            args.source, args.ref, args.category, args.skills, args.all, args.dry_run
         )
         if code != 0:
             return code

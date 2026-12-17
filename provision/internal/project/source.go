@@ -137,7 +137,7 @@ func (s *commitSource) files(directory string) ([]string, error) {
 		}
 	}
 	if len(names) == 0 {
-		return nil, fmt.Errorf("source layer %s is missing", directory)
+		return nil, fmt.Errorf("source layer %s is missing: %w", directory, fs.ErrNotExist)
 	}
 	slices.Sort(names)
 	return names, nil

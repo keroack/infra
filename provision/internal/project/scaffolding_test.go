@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -166,11 +167,28 @@ func scafStarterSkillNames(starter string) []string {
 	return names
 }
 
+var scafSkillRelPaths = sync.OnceValue(func() map[string]string {
+	out := map[string]string{}
+	matches, _ := filepath.Glob(filepath.Join("..", "..", "..", "scaffold", "skills", "*", "*", "SKILL.md"))
+	for _, m := range matches {
+		skillDir := filepath.Dir(m)
+		category := filepath.Base(filepath.Dir(skillDir))
+		name := filepath.Base(skillDir)
+		out[name] = category + "/" + name
+	}
+	return out
+})
+
 func scafSkillLinks(names []string) map[string]string {
+	relPaths := scafSkillRelPaths()
 	out := map[string]string{}
 	for _, provider := range []string{"claude", "agents"} {
 		for _, name := range names {
-			out[fmt.Sprintf(".%s/skills/%s", provider, name)] = fmt.Sprintf("../../%s/scaffold/skills/%s", scafInfraSubmodule, name)
+			rel := relPaths[name]
+			if rel == "" {
+				rel = name
+			}
+			out[fmt.Sprintf(".%s/skills/%s", provider, name)] = fmt.Sprintf("../../%s/scaffold/skills/%s", scafInfraSubmodule, rel)
 		}
 	}
 	return out
