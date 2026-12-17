@@ -11,25 +11,40 @@ import stat
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
 KNOWN_SOURCES: dict[str, str] = {
+    "android": "https://github.com/android/skills.git",
+    "chrome-devtools": "https://github.com/ChromeDevTools/chrome-devtools-mcp.git",
     "cloudflare": "https://github.com/cloudflare/skills.git",
     "flutter": "https://github.com/flutter/agent-plugins.git",
     "microsoft": "https://github.com/microsoft/skills.git",
+    "modern-web": "https://github.com/GoogleChrome/modern-web-guidance.git",
     "playwright": "https://github.com/microsoft/playwright-cli.git",
     "playwright-cli": "https://github.com/microsoft/playwright-cli.git",
     "stripe": "https://github.com/stripe/ai.git",
     "tailscale": "https://github.com/tailscale/tailscale-skill.git",
 }
-DEFAULT_UPSTREAM_URL = KNOWN_SOURCES["flutter"]
-DEFAULT_UPSTREAM_REF = "main"
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-SKILLS_ROOT = REPO_ROOT / ".agents" / "skills"
-CLAUDE_SKILLS_ROOT = REPO_ROOT / ".claude" / "skills"
+SKILLS_ROOT = REPO_ROOT / "scaffold" / "skills"
+
+SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+SKIP_NAMES = frozenset({".git", ".DS_Store"})
+# Upstream subtrees bundled only for a skill's external CLI package and never read by SKILL.md.
+SKILL_EXCLUDE_DIRS: dict[str, frozenset[str]] = {
+    "modern-web-guidance": frozenset({"guides"}),
+}
+
+PREAMBLE_RE = re.compile(
+    r"\A"
+    r"(?:#![^\r\n]+\r?\n)?"
+    r"(?:#[^\r\n]*coding[:=][ \t]*[-\w.]+[^\r\n]*\r?\n)?"
+    r"(?:(?i:#requires)[ \t]+\S[^\r\n]*\r?\n)*"
+)
+NATIVE_GAP_LINE_RE = re.compile(r"^(?:#|// #|(?i:@?rem) #) Native gap:[ \t]+\S[^\r\n]*$")
 
 
 def temporary_root() -> Path:
@@ -51,24 +66,53 @@ def temporary_root() -> Path:
     return root
 
 
-def resolve_source(source_arg: str, default_ref: str) -> tuple[str, str, str | None]:
-    """Resolve source input to (clone_url_or_dir, git_ref, target_skill_hint)."""
+def validate_skill_name(name: str) -> str:
+    if not name or name in {".", ".."} or not SKILL_NAME_RE.match(name):
+        raise ValueError(f"invalid skill name: {name!r}")
+    return name
+
+
+def canonical_presets() -> list[tuple[str, str]]:
+    """Return unique (preset_name, url) pairs in sorted preset order."""
+    seen_urls: set[str] = set()
+    result: list[tuple[str, str]] = []
+    for preset in sorted(KNOWN_SOURCES):
+        url = KNOWN_SOURCES[preset]
+        if url not in seen_urls:
+            seen_urls.add(url)
+            result.append((preset, url))
+    return result
+
+
+def resolve_source(
+    source_arg: str, default_ref: str | None = None
+) -> tuple[str, str | None, str | None]:
+    """Resolve source input to (clone_url_or_dir, inferred_ref, subpath)."""
     if source_arg in KNOWN_SOURCES:
         return KNOWN_SOURCES[source_arg], default_ref, None
 
-    # GitHub tree URL: https://github.com/<org>/<repo>/tree/<ref>/<subpath>
+    cleaned = source_arg
+    if cleaned.startswith(("http://", "https://")):
+        cleaned = cleaned.split("?", 1)[0].split("#", 1)[0]
+
+    # GitHub tree URL: https://github.com/<org>/<repo>/tree/<ref>[/<subpath>]
     tree_match = re.match(
-        r"^https?://github\.com/([^/]+)/([^/]+)/tree/([^/]+)(?:/(.+))?/?$", source_arg
+        r"^https?://github\.com/([^/]+)/([^/]+)/tree/([^/]+)(?:/(.+))?/?$", cleaned
     )
     if tree_match:
-        owner, repo, branch, subpath = tree_match.groups()
+        owner, repo, branch, raw_subpath = tree_match.groups()
         repo_clean = repo.removesuffix(".git")
         git_url = f"https://github.com/{owner}/{repo_clean}.git"
-        skill_hint = subpath.rstrip("/").split("/")[-1] if subpath else None
-        return git_url, branch, skill_hint
+        subpath: str | None = None
+        if raw_subpath:
+            parts = [p for p in PurePosixPath(raw_subpath.strip("/")).parts if p not in ("", ".")]
+            if any(p == ".." for p in parts):
+                raise ValueError(f"unsafe subpath in source URL: {raw_subpath!r}")
+            subpath = "/".join(parts) if parts else None
+        return git_url, branch, subpath
 
     # GitHub repository URL: https://github.com/<org>/<repo>[.git]
-    repo_match = re.match(r"^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$", source_arg)
+    repo_match = re.match(r"^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$", cleaned)
     if repo_match:
         owner, repo = repo_match.groups()
         return f"https://github.com/{owner}/{repo}.git", default_ref, None
@@ -76,56 +120,187 @@ def resolve_source(source_arg: str, default_ref: str) -> tuple[str, str, str | N
     return source_arg, default_ref, None
 
 
+def clone_source(url: str, ref: str | None, dest_dir: str) -> None:
+    if ref is None:
+        subprocess.run(
+            ["git", "clone", "--depth", "1", url, dest_dir],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return
+
+    subprocess.run(["git", "init", "-q", dest_dir], check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", "-C", dest_dir, "remote", "add", "origin", url],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    shallow = subprocess.run(
+        ["git", "-C", dest_dir, "fetch", "--depth", "1", "origin", ref],
+        capture_output=True,
+        text=True,
+    )
+    if shallow.returncode == 0:
+        subprocess.run(
+            ["git", "-C", dest_dir, "checkout", "-q", "FETCH_HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return
+
+    # Fallback for unadvertised commit SHAs or remotes that reject shallow object fetches.
+    subprocess.run(
+        ["git", "-C", dest_dir, "fetch", "origin"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "-C", dest_dir, "checkout", "-q", ref],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def normalize_newlines(content: str) -> str:
+    return content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def normalize_markdown(content: str) -> str:
+    normalized = normalize_newlines(content)
+    lines = [line.rstrip(" \t") for line in normalized.split("\n")]
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
 def parse_frontmatter(content: str) -> tuple[dict[str, object], str]:
-    match = re.match(r"\A---\n(.*?)\n---\n", content, flags=re.DOTALL)
+    normalized = normalize_newlines(content)
+    match = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", normalized, flags=re.DOTALL)
     if not match:
-        return {}, content
+        return {}, normalized
     try:
         data = yaml.safe_load(match.group(1))
     except Exception:
-        return {}, content
+        return {}, normalized
     if not isinstance(data, dict):
-        return {}, content
-    return data, content[match.end() :]
+        return {}, normalized
+    return data, normalized[match.end() :]
 
 
-def sanitize_frontmatter(content: str) -> str:
+class _FrontmatterDumper(yaml.SafeDumper):
+    """Preserve readable literal blocks for multiline strings and double quotes for apostrophes."""
+
+
+def _represent_frontmatter_str(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
+    if "\n" in value:
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|")
+    if "'" in value and '"' not in value:
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style='"')
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value)
+
+
+_FrontmatterDumper.add_representer(str, _represent_frontmatter_str)
+
+
+def sanitize_frontmatter(content: str, skill_name: str | None = None) -> str:
     fm_raw, body = parse_frontmatter(content)
     if not fm_raw:
-        return content
+        return normalize_markdown(content)
 
     clean_dict: dict[str, object] = {}
-    if "name" in fm_raw:
-        clean_dict["name"] = fm_raw["name"]
+    resolved_name = skill_name if skill_name is not None else fm_raw.get("name")
+    if resolved_name is not None:
+        clean_dict["name"] = resolved_name
     if "description" in fm_raw:
         clean_dict["description"] = fm_raw["description"]
     if fm_raw.get("disable-model-invocation") is True:
         clean_dict["disable-model-invocation"] = True
 
-    clean_yaml = yaml.safe_dump(
-        clean_dict, sort_keys=False, width=1000, allow_unicode=True
+    clean_yaml = yaml.dump(
+        clean_dict,
+        Dumper=_FrontmatterDumper,
+        sort_keys=False,
+        width=1000,
+        allow_unicode=True,
     ).strip()
-    return f"---\n{clean_yaml}\n---\n{body}"
+    body_lines = [line.rstrip(" \t") for line in body.split("\n")]
+    clean_body = "\n".join(body_lines).rstrip("\n")
+    if clean_body:
+        return f"---\n{clean_yaml}\n---\n{clean_body}\n"
+    return f"---\n{clean_yaml}\n---\n"
 
 
-def ensure_claude_symlink(skill_name: str) -> None:
-    CLAUDE_SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
-    symlink_path = CLAUDE_SKILLS_ROOT / skill_name
-    target_rel = f"../../.agents/skills/{skill_name}"
-    if symlink_path.is_symlink():
-        if os.readlink(symlink_path) == target_rel:
+def extract_native_gap_line(content: str) -> str | None:
+    preamble = PREAMBLE_RE.match(content)
+    pos = preamble.end() if preamble else 0
+    rest = content[pos:]
+    first_line = rest.splitlines()[0] if rest else ""
+    if NATIVE_GAP_LINE_RE.match(first_line):
+        return first_line
+    return None
+
+
+def insert_native_gap_line(content: str, gap_line: str) -> str:
+    if extract_native_gap_line(content) is not None:
+        return content
+    preamble = PREAMBLE_RE.match(content)
+    pos = preamble.end() if preamble else 0
+    newline = "\r\n" if "\r\n" in content[: pos or len(content)] else "\n"
+    return f"{content[:pos]}{gap_line}{newline}{content[pos:]}"
+
+
+def snapshot_native_gaps(skill_dir: Path) -> dict[Path, str]:
+    gaps: dict[Path, str] = {}
+    if not skill_dir.is_dir():
+        return gaps
+    for path in skill_dir.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        gap = extract_native_gap_line(text)
+        if gap is not None:
+            gaps[path.relative_to(skill_dir)] = gap
+    return gaps
+
+
+def _remove_path(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
+    else:
+        shutil.rmtree(path)
+
+
+def _copy_entry(src: Path, dst: Path, source_root: Path) -> None:
+    if dst.exists() or dst.is_symlink():
+        _remove_path(dst)
+    if src.is_symlink():
+        resolved = src.resolve()
+        if not resolved.exists() or not resolved.is_relative_to(source_root):
+            print(f"  [skip] Ignored unsafe or broken symlink: {src.relative_to(source_root)}")
             return
-        symlink_path.unlink()
-    elif symlink_path.exists():
-        if symlink_path.is_dir():
-            shutil.rmtree(symlink_path)
+        if resolved.is_dir():
+            shutil.copytree(resolved, dst)
         else:
-            symlink_path.unlink()
-    os.symlink(target_rel, symlink_path)
-    print(f"  [symlink] Created .claude/skills/{skill_name} -> {target_rel}")
+            shutil.copy2(resolved, dst)
+    elif src.is_dir():
+        dst.mkdir(parents=True, exist_ok=True)
+        for child in sorted(src.iterdir()):
+            if child.name in SKIP_NAMES:
+                continue
+            _copy_entry(child, dst / child.name, source_root)
+    else:
+        shutil.copy2(src, dst)
 
 
-def ensure_openai_metadata(skill_path: Path, skill_name: str, description: str) -> None:
+def ensure_openai_metadata(
+    skill_path: Path, skill_name: str, description: str, allow_implicit: bool = True
+) -> None:
     agents_dir = skill_path / "agents"
     agents_dir.mkdir(parents=True, exist_ok=True)
     openai_yaml = agents_dir / "openai.yaml"
@@ -140,6 +315,7 @@ def ensure_openai_metadata(skill_path: Path, skill_name: str, description: str) 
             if " " in trimmed:
                 trimmed = trimmed.rsplit(" ", 1)[0]
             short_desc = trimmed.rstrip(",;:-—") + "..."
+        implicit_str = "true" if allow_implicit else "false"
         content = (
             "interface:\n"
             f"  display_name: {json.dumps(display_name, ensure_ascii=False)}\n"
@@ -147,28 +323,55 @@ def ensure_openai_metadata(skill_path: Path, skill_name: str, description: str) 
             "  default_prompt: >-\n"
             f"    Use ${skill_name} to perform {skill_name} tasks.\n\n"
             "policy:\n"
-            "  allow_implicit_invocation: true\n"
+            f"  allow_implicit_invocation: {implicit_str}\n"
         )
         openai_yaml.write_text(content, encoding="utf-8")
         print(f"  [metadata] Created {openai_yaml.relative_to(REPO_ROOT)}")
 
 
-def discover_skills(source_dir: Path) -> dict[str, Path]:
+def _is_descendant(candidate: Path, ancestors: list[Path]) -> bool:
+    return any(candidate != parent and candidate.is_relative_to(parent) for parent in ancestors)
+
+
+def discover_skills(source_dir: Path, subpath: str | None = None) -> dict[str, Path]:
+    resolved_root = source_dir.resolve()
+    search_root = resolved_root
+    if subpath:
+        search_root = (resolved_root / subpath).resolve()
+        if not search_root.is_relative_to(resolved_root) or not search_root.is_dir():
+            raise FileNotFoundError(f"source subpath not found: {subpath}")
+
     discovered: dict[str, Path] = {}
+    discovered_dirs: list[Path] = []
     skill_files = sorted(
-        source_dir.rglob("SKILL.md"),
-        key=lambda p: (len(p.relative_to(source_dir).parts), p.relative_to(source_dir).parts),
+        search_root.rglob("SKILL.md"),
+        key=lambda p: (len(p.relative_to(search_root).parts), p.relative_to(search_root).parts),
     )
     for skill_file in skill_files:
-        parts = skill_file.relative_to(source_dir).parts
+        parts = skill_file.relative_to(search_root).parts
         if any(part == ".git" for part in parts):
             continue
-        skill_dir = skill_file.parent
-        discovered.setdefault(skill_dir.name, skill_dir)
+        skill_dir = skill_file.parent.resolve()
+        if _is_descendant(skill_dir, discovered_dirs):
+            continue
+
+        if skill_dir == resolved_root:
+            fm, _ = parse_frontmatter(skill_file.read_text(encoding="utf-8"))
+            raw_name = str(fm.get("name", "")).strip()
+            if not raw_name:
+                continue
+            skill_name = validate_skill_name(raw_name)
+        else:
+            skill_name = validate_skill_name(skill_dir.name)
+
+        if skill_name not in discovered:
+            discovered[skill_name] = skill_dir
+            discovered_dirs.append(skill_dir)
     return discovered
 
 
 def sync_skill(source_dir: Path, skill_name: str, dry_run: bool) -> bool:
+    validate_skill_name(skill_name)
     source_skill_md = source_dir / "SKILL.md"
     if not source_skill_md.is_file():
         print(f"  [skip] {skill_name}: missing SKILL.md in upstream")
@@ -181,33 +384,147 @@ def sync_skill(source_dir: Path, skill_name: str, dry_run: bool) -> bool:
         print(f"  [dry-run] Would sync {source_dir} -> {dest_skill_dir.relative_to(REPO_ROOT)}")
         return True
 
+    preserved_gaps = snapshot_native_gaps(dest_skill_dir)
+    upstream_has_agents = (source_dir / "agents").exists()
+
     dest_skill_dir.mkdir(parents=True, exist_ok=True)
+    source_root = source_dir.resolve()
+    excluded_top = SKIP_NAMES | SKILL_EXCLUDE_DIRS.get(skill_name, frozenset())
+    upstream_names = {item.name for item in source_dir.iterdir() if item.name not in excluded_top}
 
-    # Sync files
-    for item in source_dir.iterdir():
-        dest_item = dest_skill_dir / item.name
-        if item.is_dir():
-            if dest_item.exists():
-                shutil.rmtree(dest_item)
-            shutil.copytree(item, dest_item)
-        else:
-            shutil.copy2(item, dest_item)
+    # Prune stale entries removed upstream, while preserving locally-generated agents/ metadata.
+    for existing in sorted(dest_skill_dir.iterdir()):
+        if existing.name == "agents" and not upstream_has_agents:
+            continue
+        if existing.name not in upstream_names:
+            _remove_path(existing)
 
-    # Sanitize frontmatter
+    # Sync files cleanly across type swaps (file <-> dir) without copying .git metadata.
+    for item in sorted(source_dir.iterdir()):
+        if item.name in excluded_top:
+            continue
+        _copy_entry(item, dest_skill_dir / item.name, source_root)
+
+    # Normalize markdown line endings / trailing whitespace so synced docs stay hook-clean.
+    for md_file in dest_skill_dir.rglob("*.md"):
+        if md_file.is_file() and not md_file.is_symlink() and md_file.name != "SKILL.md":
+            md_file.write_text(normalize_markdown(md_file.read_text(encoding="utf-8")), encoding="utf-8")
+
+    # Restore preserved Native gap headers on scripts overwritten by upstream sync.
+    for rel_path, gap_line in preserved_gaps.items():
+        target = dest_skill_dir / rel_path
+        if target.is_file() and not target.is_symlink():
+            try:
+                updated = insert_native_gap_line(target.read_text(encoding="utf-8"), gap_line)
+                target.write_text(updated, encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                pass
+
+    # Sanitize frontmatter and enforce canonical skill name.
     dest_skill_md = dest_skill_dir / "SKILL.md"
     content = dest_skill_md.read_text(encoding="utf-8")
-    sanitized = sanitize_frontmatter(content)
+    sanitized = sanitize_frontmatter(content, skill_name=skill_name)
     dest_skill_md.write_text(sanitized, encoding="utf-8")
 
     fm, _ = parse_frontmatter(sanitized)
     desc = str(fm.get("description", ""))
+    allow_implicit = not (fm.get("disable-model-invocation") is True)
 
-    # Ensure provider projection and metadata
-    ensure_claude_symlink(skill_name)
-    ensure_openai_metadata(dest_skill_dir, skill_name, desc)
+    # Ensure OpenAI metadata
+    ensure_openai_metadata(dest_skill_dir, skill_name, desc, allow_implicit=allow_implicit)
 
-    print(f"  [synced] Successfully updated .agents/skills/{skill_name}")
+    print(f"  [synced] Successfully updated scaffold/skills/{skill_name}")
     return True
+
+
+def sync_from_source(
+    source_arg: str,
+    explicit_ref: str | None,
+    requested_skills: list[str] | None,
+    sync_all: bool,
+    dry_run: bool,
+) -> tuple[int, int]:
+    """Sync from one source. Returns (exit_code, synced_count)."""
+    try:
+        resolved_source, inferred_ref, subpath = resolve_source(source_arg)
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1, 0
+
+    target_ref = explicit_ref if explicit_ref is not None else inferred_ref
+    source_path = Path(resolved_source)
+
+    if source_path.is_dir():
+        skills_source = source_path
+        cleanup_temp = False
+        temp_dir = None
+    else:
+        temp_dir = tempfile.mkdtemp(prefix="skills-sync.", dir=temporary_root())
+        cleanup_temp = True
+        ref_label = target_ref or "default branch"
+        print(f"Cloning {resolved_source} (ref: {ref_label}) into temporary workspace...")
+        try:
+            clone_source(resolved_source, target_ref, temp_dir)
+        except subprocess.CalledProcessError as err:
+            print(f"Error cloning repository: {err.stderr}", file=sys.stderr)
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            return 1, 0
+        skills_source = Path(temp_dir)
+
+    try:
+        try:
+            available_skills = discover_skills(skills_source, subpath=subpath)
+        except (FileNotFoundError, ValueError) as err:
+            print(f"Error discovering skills: {err}", file=sys.stderr)
+            return 1, 0
+
+        if not available_skills:
+            print(f"No valid skills found in {skills_source}")
+            return 1, 0
+
+        if requested_skills:
+            try:
+                target_skills = sorted({validate_skill_name(name) for name in requested_skills})
+            except ValueError as err:
+                print(f"Error: {err}", file=sys.stderr)
+                return 1, 0
+            missing = [name for name in target_skills if name not in available_skills]
+            if missing:
+                print(
+                    f"Error: requested skill(s) not found in source: {', '.join(missing)}",
+                    file=sys.stderr,
+                )
+                return 1, 0
+        elif sync_all:
+            target_skills = sorted(available_skills.keys())
+        elif subpath and len(available_skills) == 1:
+            target_skills = list(available_skills.keys())
+            print(f"Syncing skill specified by source path: {target_skills[0]}")
+        else:
+            local_skills = {
+                p.name for p in SKILLS_ROOT.iterdir() if p.is_dir() and (p / "SKILL.md").is_file()
+            }
+            target_skills = sorted(local_skills.intersection(available_skills.keys()))
+            if not target_skills:
+                print(
+                    "No matching existing local skills found in upstream source.\n"
+                    "Use '--skill <name>' to vendor a new skill or '--all' to import everything."
+                )
+                return 0, 0
+            print(
+                f"Syncing {len(target_skills)} existing local skill(s) found in upstream source: "
+                f"{', '.join(target_skills)}"
+            )
+
+        synced_count = 0
+        for skill_name in target_skills:
+            skill_src = available_skills[skill_name]
+            if sync_skill(skill_src, skill_name, dry_run):
+                synced_count += 1
+        return 0, synced_count
+    finally:
+        if cleanup_temp and temp_dir and os.path.exists(temp_dir):
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def main() -> int:
@@ -218,14 +535,14 @@ def main() -> int:
         "--source",
         default="flutter",
         help=(
-            "Upstream Git repository URL, local path, or preset name "
-            f"({', '.join(KNOWN_SOURCES.keys())}; default: flutter)"
+            "Upstream Git repository URL, local path, 'all', or preset name "
+            f"({', '.join(sorted(KNOWN_SOURCES.keys()))}; default: flutter)"
         ),
     )
     parser.add_argument(
         "--ref",
-        default=DEFAULT_UPSTREAM_REF,
-        help=f"Target Git ref/branch/tag (default: {DEFAULT_UPSTREAM_REF})",
+        default=None,
+        help="Target Git branch, tag, or commit SHA (default: repository default branch)",
     )
     parser.add_argument(
         "--skill",
@@ -236,7 +553,7 @@ def main() -> int:
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Sync all discovered upstream skills (including new ones not in .agents/skills/)",
+        help="Sync all discovered upstream skills (including new ones not in scaffold/skills/)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Inspect changes without writing to disk"
@@ -244,84 +561,38 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    resolved_source, inferred_ref, skill_hint = resolve_source(args.source, DEFAULT_UPSTREAM_REF)
-    target_ref = args.ref if args.ref != DEFAULT_UPSTREAM_REF else inferred_ref
-    source_path = Path(resolved_source)
-
-    if source_path.is_dir():
-        skills_source = source_path
-        cleanup_temp = False
-        temp_dir = None
+    if args.source == "all":
+        if args.ref is not None or args.all or args.skills:
+            print(
+                "Error: --source all updates existing local skills across all presets "
+                "and cannot be combined with --ref, --all, or --skill.",
+                file=sys.stderr,
+            )
+            return 2
+        total_synced = 0
+        for preset, _url in canonical_presets():
+            print(f"\n=== Preset: {preset} ===")
+            code, count = sync_from_source(preset, None, None, False, args.dry_run)
+            if code != 0:
+                return code
+            total_synced += count
+        print(f"\nSummary: {total_synced} skill(s) processed across all presets.")
     else:
-        temp_dir = tempfile.mkdtemp(prefix="skills-sync.", dir=temporary_root())
-        cleanup_temp = True
-        print(f"Cloning {resolved_source} (ref: {target_ref}) into temporary workspace...")
-        try:
-            subprocess.run(
-                ["git", "clone", "--depth", "1", "--branch", target_ref, resolved_source, temp_dir],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-        except subprocess.CalledProcessError as err:
-            print(f"Error cloning repository: {err.stderr}", file=sys.stderr)
-            shutil.rmtree(temp_dir, ignore_errors=True)
-            return 1
+        code, total_synced = sync_from_source(
+            args.source, args.ref, args.skills, args.all, args.dry_run
+        )
+        if code != 0:
+            return code
+        print(f"\nSummary: {total_synced} skill(s) processed.")
 
-        skills_source = Path(temp_dir)
-
-    try:
-        available_skills = discover_skills(skills_source)
-
-        if not available_skills:
-            print(f"No valid skills found in {skills_source}")
-            return 1
-
-        if args.skills:
-            target_skills = args.skills
-        elif args.all:
-            target_skills = list(available_skills.keys())
-        elif skill_hint and skill_hint in available_skills:
-            target_skills = [skill_hint]
-            print(f"Syncing skill specified by source path: {skill_hint}")
-        else:
-            local_skills = {
-                p.name for p in SKILLS_ROOT.iterdir() if p.is_dir() and (p / "SKILL.md").is_file()
-            }
-            target_skills = sorted(list(local_skills.intersection(available_skills.keys())))
-            if not target_skills:
-                print(
-                    "No matching existing local skills found in upstream source.\n"
-                    "Use '--skill <name>' to vendor a new skill or '--all' to import everything."
-                )
-                return 0
-            print(
-                f"Syncing {len(target_skills)} existing local skill(s) found in upstream source: "
-                f"{', '.join(target_skills)}"
-            )
-        synced_count = 0
-
-        for skill_name in sorted(target_skills):
-            skill_src = available_skills.get(skill_name)
-            if not skill_src or not skill_src.is_dir():
-                print(f"Warning: requested skill '{skill_name}' not found in source.")
-                continue
-            if sync_skill(skill_src, skill_name, args.dry_run):
-                synced_count += 1
-
-        print(f"\nSummary: {synced_count} skill(s) processed.")
-        if not args.dry_run:
-            print("Next steps:")
-            print(
-                "1. Update provision/internal/contract/repository_contract_agents_test.go"
-                " (repoConSkills)."
-            )
-            print("2. If scaffolded, name it in scaffold/templates/registry.toml's link sets.")
-            print("3. Run: go test -count=1 ./provision/internal/contract")
-
-    finally:
-        if cleanup_temp and temp_dir and os.path.exists(temp_dir):
-            shutil.rmtree(temp_dir, ignore_errors=True)
+    if not args.dry_run and total_synced > 0:
+        print("Next steps:")
+        print(
+            "1. Update provision/internal/contract/repository_contract_agents_test.go"
+            " (repoConSkills)."
+        )
+        print("2. If scaffolded, name it in scaffold/templates/registry.toml's link sets.")
+        print("3. Run: go test -count=1 ./provision/internal/contract")
 
     return 0
 

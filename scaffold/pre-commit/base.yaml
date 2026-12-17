@@ -66,6 +66,7 @@ repos:
             ^({links})|
             ^\.claude/(agents/|worktrees/)|
             ^\.agents/(roles/|agents/|skills/|PLANS\.md$|TASKS\.md$|plans/|worktrees/)|
+            ^scaffold/skills/|
             ^\.(grok|qwen)/agents/|
             ^\.qwen/worktrees/|
             ^\.zcode/(plans|workflow-drafts|workflow-runs)/
@@ -96,7 +97,7 @@ repos:
     rev: 57b21406f092110c18776e39b0bda50d37c945c8  # v2.4.3
     hooks:
       - id: codespell
-        args: ["--ignore-words-list=crate,fo,mor"]
+        args: ["--ignore-words-list=crate,doubleclick,fo,mor,pre-empts"]
         exclude: (^|/)(uv|pubspec)\.lock$
 
   # The stubs Infra renders are linted where they are written, in Infra's templates too.

@@ -175,7 +175,7 @@ func setupConLoadRegistry(t testing.TB) *setupConRegistry {
 	for _, linkSet := range reg.links {
 		entry := doc.Links[linkSet]
 		for _, skill := range entry.Skills {
-			sources = append(sources, fmt.Sprintf(".agents/skills/%s/SKILL.md", skill))
+			sources = append(sources, fmt.Sprintf("scaffold/skills/%s/SKILL.md", skill))
 		}
 	}
 	reg.infraSources = sources

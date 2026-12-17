@@ -139,7 +139,7 @@ func refreshOutputs(t *testing.T, root string, own bool) {
 	t.Helper()
 	prefix, links := "third_party/keroack/infra/", `\.claude/CLAUDE\.md|\.(claude|agents|qwen)/(rules/[^/]+\.md|skills/[^/]+)`
 	if own {
-		prefix, links = "", `\.claude/(CLAUDE\.md|skills/[^/]+)|\.(claude|qwen)/rules/[^/]+\.md`
+		prefix, links = "", `\.claude/CLAUDE\.md|\.(claude|agents)/skills/[^/]+|\.(claude|qwen)/rules/[^/]+\.md`
 	}
 	for name, text := range map[string]string{
 		".keroack/project.toml": "[project]\nschema = 1\nname = \"demo\"\nverbatim = [\"original.txt\"]\n[components.z]\npath = \"zeta.toml\"\n[components.a]\npath = \"alpha.toml\"\n",

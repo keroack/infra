@@ -11,7 +11,19 @@ import (
 	"strings"
 )
 
-type managedLink struct{ path, target string }
+// retiredLegacySkills were once linked into consumers under .agents/skills/<name> and are now
+// either Infra-only or removed; refresh retires recognized legacy symlinks to them.
+var retiredLegacySkills = []string{"screenshot", "sync-upstream-skills"}
+
+type managedLink struct {
+	path, target string
+	legacy       []string
+}
+
+func (l managedLink) matchesTarget(target string) bool {
+	return target == l.target || slices.Contains(l.legacy, target)
+}
+
 type linkIndexEntry struct{ flag, mode, blob, stage string }
 type linkPublication struct {
 	managedLink
@@ -39,7 +51,7 @@ func refreshLinks(registry *Registry, marker *Marker, own bool) ([]managedLink, 
 			}
 			for _, provider := range []string{".agents", ".claude", ".qwen"} {
 				path := provider + "/rules/" + name + ".md"
-				out = append(out, managedLink{path, "../../" + infraPath + "/" + path})
+				out = append(out, managedLink{path: path, target: "../../" + infraPath + "/" + path})
 			}
 		}
 		for _, name := range skills {
@@ -50,7 +62,11 @@ func refreshLinks(registry *Registry, marker *Marker, own bool) ([]managedLink, 
 				return nil, fmt.Errorf("skill name must be one path segment: %s", name)
 			}
 			for _, provider := range []string{".claude", ".agents"} {
-				out = append(out, managedLink{provider + "/skills/" + name, "../../" + infraPath + "/.agents/skills/" + name})
+				out = append(out, managedLink{
+					path:   provider + "/skills/" + name,
+					target: "../../" + infraPath + "/scaffold/skills/" + name,
+					legacy: []string{"../../" + infraPath + "/.agents/skills/" + name},
+				})
 			}
 		}
 		return out, nil
@@ -59,16 +75,33 @@ func refreshLinks(registry *Registry, marker *Marker, own bool) ([]managedLink, 
 	if err != nil {
 		return nil, nil, err
 	}
-	seen := map[managedLink]bool{}
-	links := slices.DeleteFunc(append([]managedLink{{".claude/CLAUDE.md", "../AGENTS.md"}}, selected...), func(link managedLink) bool {
-		duplicate := seen[link]
-		seen[link] = true
+	seen := map[string]bool{}
+	links := slices.DeleteFunc(append([]managedLink{{path: ".claude/CLAUDE.md", target: "../AGENTS.md"}}, selected...), func(link managedLink) bool {
+		duplicate := seen[link.path]
+		seen[link.path] = true
 		return duplicate
 	})
-	// What the registry's link sets name and the project does not select is obsolete.
+	// What the registry's link sets name and the project does not select is obsolete, along with
+	// recognized legacy symlinks to retired Infra-only or removed skills.
 	known, err := managed(description.KnownRules, description.KnownSkills)
-	obsolete := slices.DeleteFunc(known, func(link managedLink) bool { return slices.Contains(links, link) })
-	return links, obsolete, err
+	if err != nil {
+		return nil, nil, err
+	}
+	knownPaths := map[string]bool{}
+	for _, link := range known {
+		knownPaths[link.path] = true
+	}
+	for _, name := range retiredLegacySkills {
+		for _, provider := range []string{".claude", ".agents"} {
+			p := provider + "/skills/" + name
+			if !knownPaths[p] {
+				known = append(known, managedLink{path: p, target: "../../" + infraPath + "/.agents/skills/" + name})
+				knownPaths[p] = true
+			}
+		}
+	}
+	obsolete := slices.DeleteFunc(known, func(link managedLink) bool { return seen[link.path] })
+	return links, obsolete, nil
 }
 
 func linkGitWith(root, input string, environment []string, args ...string) ([]byte, error) {
@@ -104,9 +137,9 @@ func readLinkIndexWith(root string, environment []string) (map[string][]linkInde
 	return index, nil
 }
 
-// Recognition requires an exact stage-zero Git symlink target. Only the rules and skills the
-// registry's link sets name are considered for obsolete-link removal.
-func recordedLink(tree *publicationTree, link managedLink, index []linkIndexEntry) (bool, error) {
+// Recognition requires an exact stage-zero Git symlink target. When exact is false, legacy
+// Infra-owned targets are recognized too for in-place migration and obsolete-link retirement.
+func recordedLink(tree *publicationTree, link managedLink, index []linkIndexEntry, exact bool) (bool, error) {
 	if len(index) == 0 {
 		return false, nil
 	}
@@ -120,10 +153,11 @@ func recordedLink(tree *publicationTree, link managedLink, index []linkIndexEntr
 	if err != nil {
 		return false, err
 	}
-	if string(data) != link.target {
-		return false, nil
+	target := string(data)
+	if exact {
+		return target == link.target, nil
 	}
-	return true, nil
+	return link.matchesTarget(target), nil
 }
 
 func (inputs *refreshInputs) preflightLinks(tree *publicationTree) ([]linkPublication, error) {
@@ -141,9 +175,10 @@ func (inputs *refreshInputs) preflightLinks(tree *publicationTree) ([]linkPublic
 		if err != nil {
 			return nil, err
 		}
+		var worktreeTarget string
 		if info != nil {
-			target, err := os.Readlink(filepath.Join(tree.root, link.path))
-			if err != nil || target != link.target {
+			worktreeTarget, err = os.Readlink(filepath.Join(tree.root, link.path))
+			if err != nil || !link.matchesTarget(worktreeTarget) {
 				return nil, fmt.Errorf("managed link %s must be a real symlink to %s", link.path, link.target)
 			}
 		}
@@ -151,12 +186,24 @@ func (inputs *refreshInputs) preflightLinks(tree *publicationTree) ([]linkPublic
 		if err != nil {
 			return nil, err
 		}
+		wantBlob := strings.TrimSpace(string(blob))
 		entries := index[link.path]
-		if len(entries) > 0 && (len(entries) != 1 || entries[0].stage != "0" || entries[0].mode != "120000" || entries[0].blob != strings.TrimSpace(string(blob))) {
-			return nil, fmt.Errorf("managed link %s must be a stage-zero Git symlink", link.path)
-		}
-		if len(entries) > 0 && entries[0].flag != "H" {
-			return nil, fmt.Errorf("managed link %s must not have hidden index flags", link.path)
+		indexExact := false
+		if len(entries) > 0 {
+			if len(entries) != 1 || entries[0].stage != "0" || entries[0].mode != "120000" {
+				return nil, fmt.Errorf("managed link %s must be a stage-zero Git symlink", link.path)
+			}
+			recognized, err := recordedLink(tree, link, entries, false)
+			if err != nil {
+				return nil, err
+			}
+			if !recognized {
+				return nil, fmt.Errorf("managed link %s must be a stage-zero Git symlink", link.path)
+			}
+			if entries[0].flag != "H" {
+				return nil, fmt.Errorf("managed link %s must not have hidden index flags", link.path)
+			}
+			indexExact = entries[0].blob == wantBlob
 		}
 		for name := range index {
 			lower, path := strings.ToLower(name), strings.ToLower(link.path)
@@ -164,7 +211,7 @@ func (inputs *refreshInputs) preflightLinks(tree *publicationTree) ([]linkPublic
 				return nil, fmt.Errorf("managed link %s has an incompatible index path %s", link.path, name)
 			}
 		}
-		if info != nil && len(entries) > 0 {
+		if info != nil && worktreeTarget == link.target && indexExact {
 			// Git for Windows must recreate directory links after their targets appear.
 			if target, err := os.Stat(filepath.Join(tree.root, filepath.Dir(link.path), filepath.FromSlash(link.target))); windowsGitErr == nil && err == nil && target.IsDir() {
 				pending = append(pending, linkPublication{managedLink: link, index: entries, before: info, repair: true})
@@ -183,7 +230,7 @@ func (inputs *refreshInputs) preflightLinks(tree *publicationTree) ([]linkPublic
 	}
 	for _, link := range inputs.obsolete {
 		entries := index[link.path]
-		recognized, err := recordedLink(tree, link, entries)
+		recognized, err := recordedLink(tree, link, entries, false)
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +246,7 @@ func (inputs *refreshInputs) preflightLinks(tree *publicationTree) ([]linkPublic
 		}
 		if info != nil {
 			target, err := os.Readlink(filepath.Join(tree.root, link.path))
-			if err != nil || target != link.target {
+			if err != nil || !link.matchesTarget(target) {
 				return nil, fmt.Errorf("unclaimed managed link %s is occupied", link.path)
 			}
 		}
@@ -298,7 +345,7 @@ func (link linkPublication) revalidate(tree *publicationTree) error {
 	}
 	if info != nil {
 		target, err := os.Readlink(filepath.Join(tree.root, link.path))
-		if err != nil || target != link.target {
+		if err != nil || !link.matchesTarget(target) {
 			return fmt.Errorf("managed link %s is occupied", link.path)
 		}
 	}

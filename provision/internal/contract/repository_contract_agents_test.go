@@ -73,7 +73,6 @@ var repoConSkills = map[string]bool{
 	"pydantic-models-py":                        true,
 	"stripe-best-practices":                     true,
 	"stripe-docs":                               true,
-	"sync-upstream-skills":                      false,
 	"tailscale":                                 true,
 	"troubleshooting":                           true,
 	"turnstile-spin":                            true,
@@ -82,6 +81,16 @@ var repoConSkills = map[string]bool{
 	"workers-development":                       true,
 	"workers-profiling":                         true,
 	"wrangler":                                  true,
+}
+
+var repoConInfraLocalSkills = map[string]bool{
+	"sync-upstream-skills": false,
+}
+
+var repoConInfraWorkflowSkills = []string{
+	"draft-goal",
+	"grill-me",
+	"grilling",
 }
 
 var repoConRulePaths = map[string][]string{
@@ -141,8 +150,12 @@ func repoConProviderProjections() map[string]string {
 		".claude/rules/python.md":             "../../.agents/rules/python.md",
 		".claude/rules/python-uv.md":          "../../.agents/rules/python-uv.md",
 	}
-	for _, name := range repoConMapKeysSorted(repoConSkills) {
+	for _, name := range repoConMapKeysSorted(repoConInfraLocalSkills) {
 		out[".claude/skills/"+name] = "../../.agents/skills/" + name
+	}
+	for _, name := range repoConInfraWorkflowSkills {
+		out[".agents/skills/"+name] = "../../scaffold/skills/" + name
+		out[".claude/skills/"+name] = "../../scaffold/skills/" + name
 	}
 	// Qwen Code reads the same rules through its own links.
 	qwenRules := map[string]string{}
@@ -280,7 +293,7 @@ func repoConRequirePython(t testing.TB) string {
 func repoConRunDraftGoalValidator(t testing.TB, raw []byte) (infratest.CmdResult, repoConDraftGoalResult) {
 	t.Helper()
 	python := repoConRequirePython(t)
-	validator := infratest.RepoPath(t, ".agents", "skills", "draft-goal", "scripts", "validate_goal.py")
+	validator := infratest.RepoPath(t, "scaffold", "skills", "draft-goal", "scripts", "validate_goal.py")
 	res := infratest.TryCmd(t, infratest.CmdOptions{StdinBytes: raw}, python, validator)
 	var payload repoConDraftGoalResult
 	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
@@ -421,44 +434,18 @@ func repoConAgyAnswer(t testing.TB, sh, command, folder string, env map[string]s
 func TestActivePortableSkillInventoryIsExact(t *testing.T) {
 	t.Parallel()
 	root := infratest.RepoRoot(t)
-	skillsRoot := filepath.Join(root, ".agents", "skills")
-	entries, err := os.ReadDir(skillsRoot)
-	if err != nil {
-		t.Fatalf("read %s: %v", skillsRoot, err)
-	}
 
-	var directories, active []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		directories = append(directories, e.Name())
-		if repoConIsRegularFile(filepath.Join(skillsRoot, e.Name(), "SKILL.md")) {
-			active = append(active, e.Name())
-		}
-	}
-	slices.Sort(directories)
-	slices.Sort(active)
-	wantSkills := repoConMapKeysSorted(repoConSkills)
-	if !slices.Equal(directories, wantSkills) {
-		t.Fatalf("skill directories = %v, want %v", directories, wantSkills)
-	}
-	if !slices.Equal(active, wantSkills) {
-		t.Fatalf("active skills = %v, want %v", active, wantSkills)
-	}
-
-	for _, name := range wantSkills {
-		implicit := repoConSkills[name]
-		skillDir := filepath.Join(skillsRoot, name)
+	validateSkillDir := func(name, skillDir string, implicit bool) {
+		t.Helper()
 		skillPath := filepath.Join(skillDir, "SKILL.md")
 		metadataPath := filepath.Join(skillDir, "agents", "openai.yaml")
 		if !repoConIsRegularFile(skillPath) {
 			t.Errorf("%s missing SKILL.md", name)
-			continue
+			return
 		}
 		if !repoConIsRegularFile(metadataPath) {
 			t.Errorf("%s missing agents/openai.yaml", name)
-			continue
+			return
 		}
 		content := infratest.ReadText(t, skillPath)
 		skillMeta, _ := repoConFrontmatter(t, content, skillPath)
@@ -512,6 +499,64 @@ func TestActivePortableSkillInventoryIsExact(t *testing.T) {
 		}
 	}
 
+	// Consumer-scaffoldable skills live canonically in scaffold/skills/.
+	scaffoldRoot := filepath.Join(root, "scaffold", "skills")
+	entries, err := os.ReadDir(scaffoldRoot)
+	if err != nil {
+		t.Fatalf("read %s: %v", scaffoldRoot, err)
+	}
+	var directories, active []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		directories = append(directories, e.Name())
+		if repoConIsRegularFile(filepath.Join(scaffoldRoot, e.Name(), "SKILL.md")) {
+			active = append(active, e.Name())
+		}
+	}
+	slices.Sort(directories)
+	slices.Sort(active)
+	wantSkills := repoConMapKeysSorted(repoConSkills)
+	if !slices.Equal(directories, wantSkills) {
+		t.Fatalf("scaffold/skills directories = %v, want %v", directories, wantSkills)
+	}
+	if !slices.Equal(active, wantSkills) {
+		t.Fatalf("scaffold/skills active = %v, want %v", active, wantSkills)
+	}
+	for _, name := range wantSkills {
+		validateSkillDir(name, filepath.Join(scaffoldRoot, name), repoConSkills[name])
+	}
+
+	// Infra's own .agents/skills holds only Infra-local skills plus symlinks to workflow skills.
+	infraSkillsRoot := filepath.Join(root, ".agents", "skills")
+	infraEntries, err := os.ReadDir(infraSkillsRoot)
+	if err != nil {
+		t.Fatalf("read %s: %v", infraSkillsRoot, err)
+	}
+	var infraDirs, infraLinks []string
+	for _, e := range infraEntries {
+		if e.Type()&os.ModeSymlink != 0 {
+			infraLinks = append(infraLinks, e.Name())
+		} else if e.IsDir() {
+			infraDirs = append(infraDirs, e.Name())
+		}
+	}
+	slices.Sort(infraDirs)
+	slices.Sort(infraLinks)
+	wantInfraLocal := repoConMapKeysSorted(repoConInfraLocalSkills)
+	if !slices.Equal(infraDirs, wantInfraLocal) {
+		t.Fatalf(".agents/skills local directories = %v, want %v", infraDirs, wantInfraLocal)
+	}
+	wantInfraWorkflow := slices.Clone(repoConInfraWorkflowSkills)
+	slices.Sort(wantInfraWorkflow)
+	if !slices.Equal(infraLinks, wantInfraWorkflow) {
+		t.Fatalf(".agents/skills workflow symlinks = %v, want %v", infraLinks, wantInfraWorkflow)
+	}
+	for _, name := range wantInfraLocal {
+		validateSkillDir(name, filepath.Join(infraSkillsRoot, name), repoConInfraLocalSkills[name])
+	}
+
 	claudeEntries, err := os.ReadDir(filepath.Join(root, ".claude", "skills"))
 	if err != nil {
 		t.Fatalf("read .claude/skills: %v", err)
@@ -521,8 +566,10 @@ func TestActivePortableSkillInventoryIsExact(t *testing.T) {
 		projections = append(projections, e.Name())
 	}
 	slices.Sort(projections)
-	if !slices.Equal(projections, wantSkills) {
-		t.Fatalf(".claude/skills projections = %v, want %v", projections, wantSkills)
+	wantClaude := slices.Concat(wantInfraLocal, wantInfraWorkflow)
+	slices.Sort(wantClaude)
+	if !slices.Equal(projections, wantClaude) {
+		t.Fatalf(".claude/skills projections = %v, want %v", projections, wantClaude)
 	}
 }
 
@@ -575,7 +622,6 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 		"playwright-cli",
 		"stripe-best-practices",
 		"stripe-docs",
-		"sync-upstream-skills",
 	}
 	gotUniversal := slices.Clone(reg.Links["universal"].Skills)
 	slices.Sort(gotUniversal)
@@ -637,7 +683,7 @@ func TestScaffoldSkillTiersPartitionTheActiveInventory(t *testing.T) {
 
 func TestDraftGoalSkillKeepsCompactReadOnlyContract(t *testing.T) {
 	t.Parallel()
-	skillPath := infratest.RepoPath(t, ".agents", "skills", "draft-goal", "SKILL.md")
+	skillPath := infratest.RepoPath(t, "scaffold", "skills", "draft-goal", "SKILL.md")
 	content := infratest.ReadText(t, skillPath)
 	_, body := repoConFrontmatter(t, content, skillPath)
 	normalized := repoConNormalizeWhitespace(body)

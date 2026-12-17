@@ -47,8 +47,9 @@ func renderPreCommit(selected source, marker *Marker, inputs rendering, own bool
 	prefix, links := "third_party/keroack/infra/", `\.claude/CLAUDE\.md|\.(claude|agents|qwen)/(rules/[^/]+\.md|skills/[^/]+)`
 	decoderExclusion := ""
 	if own {
-		// Infra's own .agents files are the canonical ones; its provider folders link to them.
-		prefix, links = "", `\.claude/(CLAUDE\.md|skills/[^/]+)|\.(claude|qwen)/rules/[^/]+\.md`
+		// Infra's own .agents/rules and .agents/skills/sync-upstream-skills are canonical; its
+		// provider links and workflow skill symlinks point to them or scaffold/skills/.
+		prefix, links = "", `\.claude/CLAUDE\.md|\.(claude|agents)/skills/[^/]+|\.(claude|qwen)/rules/[^/]+\.md`
 		decoderExclusion = "        exclude: " + `^\.github/actions/images/bin/layer-cache-decoder-linux-amd64\Z` + "\n"
 	}
 	var verbatim strings.Builder

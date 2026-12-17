@@ -311,6 +311,7 @@ func TestHeavyMypyHookChecksEveryOwnedPythonSource(t *testing.T) {
 			continue
 		}
 		if strings.HasPrefix(p, ".agents/skills/") ||
+			strings.HasPrefix(p, "scaffold/skills/") ||
 			strings.HasPrefix(p, "scaffold/templates/") ||
 			strings.HasPrefix(p, "provision/internal/project/testdata/") {
 			continue
@@ -570,6 +571,7 @@ func TestHeavyPrettierSelectsOwnedText(t *testing.T) {
 				".agents/rules/python.md":                           profile == "root",
 				".agents/rules/python-uv.md":                        profile == "root",
 				".agents/skills/example/SKILL.md":                   false,
+				"scaffold/skills/example/SKILL.md":                  false,
 				"scaffold/templates/starter/example/README.md":      true,
 				"scaffold/templates/starter/example/AGENTS.md":      true,
 				"scaffold/templates/starter/example/notes.markdown": true,

@@ -176,7 +176,7 @@ func (inputs *refreshInputs) check() ([]string, error) {
 		for _, link := range inputs.links {
 			_, physicalErr := tree.inspect(link.path)
 			target, readErr := os.Readlink(filepath.Join(root, link.path))
-			recorded, err := recordedLink(tree, link, index[link.path])
+			recorded, err := recordedLink(tree, link, index[link.path], true)
 			if err != nil {
 				return nil, err
 			}
@@ -185,7 +185,7 @@ func (inputs *refreshInputs) check() ([]string, error) {
 			}
 		}
 		for _, link := range inputs.obsolete {
-			recognized, err := recordedLink(tree, link, index[link.path])
+			recognized, err := recordedLink(tree, link, index[link.path], false)
 			if err != nil {
 				return nil, err
 			}

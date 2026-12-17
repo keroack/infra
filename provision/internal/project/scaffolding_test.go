@@ -71,7 +71,6 @@ var (
 		"playwright-cli",
 		"stripe-best-practices",
 		"stripe-docs",
-		"sync-upstream-skills",
 	}
 	scafCloudflareSkillNames = []string{
 		"agents-sdk",
@@ -171,7 +170,7 @@ func scafSkillLinks(names []string) map[string]string {
 	out := map[string]string{}
 	for _, provider := range []string{"claude", "agents"} {
 		for _, name := range names {
-			out[fmt.Sprintf(".%s/skills/%s", provider, name)] = fmt.Sprintf("../../%s/.agents/skills/%s", scafInfraSubmodule, name)
+			out[fmt.Sprintf(".%s/skills/%s", provider, name)] = fmt.Sprintf("../../%s/scaffold/skills/%s", scafInfraSubmodule, name)
 		}
 	}
 	return out

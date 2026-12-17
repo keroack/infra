@@ -48,6 +48,7 @@ var IsolatedSourcePaths = []string{
 	"tools/internal/lib/temporary.sh",
 	"tools/cmd/project/lint-powershell.ps1",
 	"tools/cmd/project/setup.sh",
+	"scaffold/skills",
 	"scaffold/templates",
 	".agents/rules",
 	".agents/skills",

@@ -28,21 +28,21 @@ repos:
       - id: end-of-file-fixer
         exclude: |
           (?x)^(
-            \.claude/(CLAUDE\.md|skills/[^/]+)|\.(claude|qwen)/rules/[^/]+\.md|
+            \.claude/CLAUDE\.md|\.(claude|agents)/skills/[^/]+|\.(claude|qwen)/rules/[^/]+\.md|
             \.agents/worktrees
           )$
       - id: mixed-line-ending
         args: [--fix=no]
         exclude: |
           (?x)^(
-            \.claude/(CLAUDE\.md|skills/[^/]+)|\.(claude|qwen)/rules/[^/]+\.md|
+            \.claude/CLAUDE\.md|\.(claude|agents)/skills/[^/]+|\.(claude|qwen)/rules/[^/]+\.md|
             \.agents/worktrees
           )$
       # A patch's context lines keep the trailing spaces of the lines they patch.
       - id: trailing-whitespace
         exclude: |
           (?x)^(
-            \.claude/(CLAUDE\.md|skills/[^/]+)|\.(claude|qwen)/rules/[^/]+\.md|
+            \.claude/CLAUDE\.md|\.(claude|agents)/skills/[^/]+|\.(claude|qwen)/rules/[^/]+\.md|
             \.agents/worktrees
           )$
         exclude_types: [diff]
@@ -62,9 +62,10 @@ repos:
           (?x)(
             (^|/)(third_party|node_modules|\.venv|\.dart_tool|\.pub|\.pub-cache|build|dist|coverage|htmlcov)/|
             (^|/)(package-lock\.json|npm-shrinkwrap\.json|app\.[^/]*\.map\.json)$|
-            ^(\.claude/(CLAUDE\.md|skills/[^/]+)|\.(claude|qwen)/rules/[^/]+\.md)|
+            ^(\.claude/CLAUDE\.md|\.(claude|agents)/skills/[^/]+|\.(claude|qwen)/rules/[^/]+\.md)|
             ^\.claude/(agents/|worktrees/)|
             ^\.agents/(roles/|agents/|skills/|PLANS\.md$|TASKS\.md$|plans/|worktrees/)|
+            ^scaffold/skills/|
             ^\.(grok|qwen)/agents/|
             ^\.qwen/worktrees/|
             ^\.zcode/(plans|workflow-drafts|workflow-runs)/
@@ -95,7 +96,7 @@ repos:
     rev: 57b21406f092110c18776e39b0bda50d37c945c8  # v2.4.3
     hooks:
       - id: codespell
-        args: ["--ignore-words-list=crate,fo,mor"]
+        args: ["--ignore-words-list=crate,doubleclick,fo,mor,pre-empts"]
         exclude: (^|/)(uv|pubspec)\.lock$
 
   # The stubs Infra renders are linted where they are written, in Infra's templates too.

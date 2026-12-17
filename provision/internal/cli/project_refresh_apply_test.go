@@ -131,7 +131,7 @@ func refreshLinkConsumer(t *testing.T) (string, string) {
 	root, infra := refreshConsumer(t)
 	registry := strings.Replace(refreshRegistry, `[toolchains.demo]`, "[links.selected]\nrules = [\"bash\"]\nskills = [\"screenshot\"]\n[links.obsolete]\nrules = [\"dart\"]\nskills = [\"retired\", \"kept\", \"own\"]\n[toolchains.demo]\nlinks = [\"selected\"]", 1)
 	refreshWrite(t, infra, "scaffold/templates/registry.toml", registry)
-	for _, name := range []string{".agents/rules/bash.md", ".claude/rules/bash.md", ".qwen/rules/bash.md", ".agents/skills/screenshot/SKILL.md"} {
+	for _, name := range []string{".agents/rules/bash.md", ".claude/rules/bash.md", ".qwen/rules/bash.md", "scaffold/skills/screenshot/SKILL.md"} {
 		refreshWrite(t, infra, name, "source")
 	}
 	refreshGit(t, infra, "add", ".")
@@ -204,7 +204,7 @@ func TestContractProjectRefreshReconcilesOnlyRecognizedLinks(t *testing.T) {
 // engine's form its index does not record, and a directory or a file of that name.
 func TestContractProjectRefreshRetiresTheSkillLinksItNoLongerSelects(t *testing.T) {
 	root, _ := refreshLinkConsumer(t)
-	managed := func(skill string) string { return "../../third_party/keroack/infra/.agents/skills/" + skill }
+	managed := func(skill string) string { return "../../third_party/keroack/infra/scaffold/skills/" + skill }
 	retired := []string{".agents/skills/retired", ".claude/skills/retired"}
 	for _, link := range retired {
 		refreshRuleLink(t, root, link, managed("retired"), true)
@@ -289,7 +289,7 @@ func TestContractProjectRefreshAppliesAndRetiresOptInProjectLinks(t *testing.T) 
 	root, infra := refreshConsumer(t)
 	registry := strings.Replace(refreshRegistry, `[toolchains.demo]`, "[links.extra]\nskills = [\"cloudflare\"]\n[toolchains.demo]", 1)
 	refreshWrite(t, infra, "scaffold/templates/registry.toml", registry)
-	refreshWrite(t, infra, ".agents/skills/cloudflare/SKILL.md", "source")
+	refreshWrite(t, infra, "scaffold/skills/cloudflare/SKILL.md", "source")
 	refreshGit(t, infra, "add", ".")
 	refreshGit(t, infra, "commit", "-qm", "optional link set")
 	pin := refreshGit(t, infra, "rev-parse", "HEAD")
@@ -307,7 +307,7 @@ func TestContractProjectRefreshAppliesAndRetiresOptInProjectLinks(t *testing.T) 
 	}
 	links := []string{".agents/skills/cloudflare", ".claude/skills/cloudflare"}
 	for _, link := range links {
-		if target, err := os.Readlink(filepath.Join(root, link)); err != nil || target != "../../third_party/keroack/infra/.agents/skills/cloudflare" {
+		if target, err := os.Readlink(filepath.Join(root, link)); err != nil || target != "../../third_party/keroack/infra/scaffold/skills/cloudflare" {
 			t.Fatalf("opt-in link %s = %q, %v", link, target, err)
 		}
 		if got := refreshGit(t, root, "ls-files", "--stage", "--", link); !strings.HasPrefix(got, "120000 ") {
@@ -329,6 +329,76 @@ func TestContractProjectRefreshAppliesAndRetiresOptInProjectLinks(t *testing.T) 
 		if _, err := os.Lstat(filepath.Join(root, link)); !os.IsNotExist(err) || refreshGit(t, root, "ls-files", "--", link) != "" {
 			t.Fatalf("retired opt-in link %s remains: %v", link, err)
 		}
+	}
+}
+
+// A refresh upgrades recognized legacy .agents/skills/<name> symlinks to scaffold/skills/<name>,
+// retires obsolete and Infra-only legacy symlinks (such as sync-upstream-skills), and still
+// refuses foreign symlinks occupying a managed skill path.
+func TestContractProjectRefreshMigratesLegacySkillLinksAndRetiresInfraOnlySkills(t *testing.T) {
+	root, infra := refreshConsumer(t)
+	registry := strings.Replace(refreshRegistry, `[toolchains.demo]`,
+		"[links.selected]\nskills = [\"draft-goal\"]\n[links.unselected]\nskills = [\"old-tier\"]\n[toolchains.demo]\nlinks = [\"selected\"]", 1)
+	refreshWrite(t, infra, "scaffold/templates/registry.toml", registry)
+	refreshWrite(t, infra, "scaffold/skills/draft-goal/SKILL.md", "source")
+	refreshGit(t, infra, "add", ".")
+	refreshGit(t, infra, "commit", "-qm", "scaffold skills layout")
+	pin := refreshGit(t, infra, "rev-parse", "HEAD")
+	refreshGit(t, root, "update-index", "--cacheinfo", "160000,"+pin+",third_party/keroack/infra")
+
+	legacyTarget := func(skill string) string { return "../../third_party/keroack/infra/.agents/skills/" + skill }
+	scaffoldTarget := func(skill string) string { return "../../third_party/keroack/infra/scaffold/skills/" + skill }
+
+	// Seed legacy symlinks for an active skill, an unselected-tier skill, and retired sync-upstream-skills.
+	for _, skill := range []string{"draft-goal", "old-tier", "sync-upstream-skills"} {
+		for _, provider := range []string{".agents", ".claude"} {
+			refreshRuleLink(t, root, provider+"/skills/"+skill, legacyTarget(skill), true)
+		}
+	}
+	refreshRuleLink(t, root, ".agents/skills/foreign", "../../foreign/foreign", true)
+	refreshGit(t, root, "commit", "-qm", "legacy skill links")
+
+	status, out, stderr := refreshRun(t, "../../..", root)
+	if status != 1 ||
+		!strings.Contains(out, ".agents/skills/draft-goal is missing or is not the managed Git symlink") ||
+		!strings.Contains(out, ".agents/skills/old-tier is an obsolete managed link") ||
+		!strings.Contains(out, ".agents/skills/sync-upstream-skills is an obsolete managed link") {
+		t.Fatalf("legacy --check diagnostics: %d\nout=%s\nstderr=%s", status, out, stderr)
+	}
+
+	status, out, stderr = refreshApply(t, "../../..", root)
+	if status != 0 {
+		t.Fatalf("legacy migration apply failed: %d\nout=%s\nstderr=%s", status, out, stderr)
+	}
+	for _, provider := range []string{".agents", ".claude"} {
+		link := provider + "/skills/draft-goal"
+		if target, err := os.Readlink(filepath.Join(root, link)); err != nil || target != scaffoldTarget("draft-goal") {
+			t.Fatalf("migrated %s = %q, %v; want %q", link, target, err, scaffoldTarget("draft-goal"))
+		}
+		if got := refreshGit(t, root, "ls-files", "--stage", "--", link); !strings.HasPrefix(got, "120000 ") {
+			t.Fatalf("migrated %s index mode: %s", link, got)
+		}
+		for _, retired := range []string{"old-tier", "sync-upstream-skills"} {
+			rLink := provider + "/skills/" + retired
+			if _, err := os.Lstat(filepath.Join(root, rLink)); !os.IsNotExist(err) || refreshGit(t, root, "ls-files", "--", rLink) != "" {
+				t.Fatalf("retired legacy %s remains: %v", rLink, err)
+			}
+		}
+	}
+	if target, err := os.Readlink(filepath.Join(root, ".agents/skills/foreign")); err != nil || target != "../../foreign/foreign" {
+		t.Fatalf("foreign link altered: %q, %v", target, err)
+	}
+	if status, out, stderr := refreshApply(t, "../../..", root); status != 0 || out != "" {
+		t.Fatalf("migration idempotence: %d %s %s", status, out, stderr)
+	}
+
+	// Foreign symlink occupying an active skill path must still be refused.
+	if err := os.Remove(filepath.Join(root, ".agents/skills/draft-goal")); err != nil {
+		t.Fatal(err)
+	}
+	refreshRuleLink(t, root, ".agents/skills/draft-goal", "../../foreign/draft-goal", true)
+	if status, out, stderr := refreshApply(t, "../../..", root); status != 1 || !strings.Contains(out+stderr, "must be a real symlink") {
+		t.Fatalf("foreign occupant on managed skill accepted: %d %s %s", status, out, stderr)
 	}
 }
 
@@ -517,7 +587,7 @@ func TestContractProjectRefreshApplyPreflightPreservesTreeAndIndex(t *testing.T)
 			refreshWrite(t, root, ".agents/rules/dart.md", "foreign")
 		}},
 		{"occupied obsolete skill", "occupied", func(t *testing.T, root, infra string) {
-			refreshRuleLink(t, root, ".agents/skills/retired", "../../third_party/keroack/infra/.agents/skills/retired", true)
+			refreshRuleLink(t, root, ".agents/skills/retired", "../../third_party/keroack/infra/scaffold/skills/retired", true)
 			os.Remove(filepath.Join(root, ".agents/skills/retired"))
 			refreshWrite(t, root, ".agents/skills/retired", "foreign")
 		}},

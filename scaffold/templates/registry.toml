@@ -1331,7 +1331,6 @@ reserved = [
 rules = ["bash", "powershell", "python", "python-uv"]
 skills = [
   "draft-goal", "grill-me", "grilling", "playwright-cli", "stripe-best-practices", "stripe-docs",
-  "sync-upstream-skills",
 ]
 
 # Opt-in Cloudflare skill tier selected through project.links = ["cloudflare"] in .keroack/project.toml.

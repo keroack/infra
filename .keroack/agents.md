@@ -11,8 +11,9 @@ topic before changing its surface: it owns the detailed contract.
 - `internal/`: `internal/infratest/` holds the shared Go test harness imported by test suites
   under `provision/` and `tools/`.
 - `scaffold/`: `scaffold/templates/` holds static project content and the registry, which
-  the engine's `project create` and `project refresh` render, and `scaffold/agents/` the
-  instructions every AGENTS.md renders. Read `README.md` → Scaffold a project.
+  the engine's `project create` and `project refresh` render, `scaffold/skills/` the
+  consumer-scaffolded agent skills, and `scaffold/agents/` the instructions every
+  AGENTS.md renders. Read `README.md` → Scaffold a project.
 - `provision/`: the engine and `provision/catalog.json`, which owns provisioning identities.
   Read `docs/provisioning.md` and `docs/naming-register.md` before changing them.
 - `tools/`: `tools/cmd/images/build.sh` is the image batch interface and `.github/actions/images`
