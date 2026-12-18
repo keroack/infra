@@ -703,6 +703,17 @@ in explicit restore mode. Every member must name the same Harbor, use the table'
 and satisfy the same ownership, commit and digest checks. Survey reads from the mirror,
 and import checks, writes and reads back the exact record in the destination Harbor.
 
+When `source-registry` names a non-local authority and `restore-peer-registry` matches
+`source-registry`, a regular pass follows peer publications from the mirror without contacting the
+peer Harbor. `survey` keeps accepted holds unchanged and stages unaccepted mirror-only commit tags
+and `<commit>.delivery` records via bounded pulls while still holding non-commit mirror-only tags.
+`fetch` verifies every staged peer commit against `main`'s first parents, bound workflow runs,
+GitHub's `images-receipt.json` (with `stage` validated against `source-registry`), pulled image
+layouts, and peer-authored `.delivery` records, fencing any mismatch; newer qualified commits
+staged at `source-registry` but not yet mirrored wait with a notice. `import` writes only
+`fetch`-verified peer restores to Harbor tags, enforcing peer record eligibility and anonymous
+reader pulls.
+
 A restore trusts the mirror's writer. It checks that a record and its members agree and lie
 inside the table; it does not establish that a pass once accepted them.
 

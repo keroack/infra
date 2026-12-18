@@ -1011,6 +1011,7 @@ func TestHeavyAStepRequiresWholePredecessorDocuments(t *testing.T) {
 	specs := []predSpec{
 		{"fetch", "pass", "survey", "words"},
 		{"fetch", "pass", "survey", "records"},
+		{"fetch", "pass", "survey", "restores"},
 		{"import", "pass", "survey", "words"},
 		{"import", "pass", "survey", "restores"},
 		{"import", "pass", "fetch", "words"},

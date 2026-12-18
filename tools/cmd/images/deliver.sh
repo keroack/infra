@@ -25,7 +25,7 @@ declare -rA STEP_FLAGS=(
 declare -rA STEP_TOOLS=([survey]=skopeo [fetch]='curl tar' [import]=skopeo [mirror]=skopeo)
 # Predecessors, required modes and traversed arrays; fetch's result has no mode.
 declare -rA STEP_NEEDS=(
-  ["fetch:pass"]='survey:pass:words,records'
+  ["fetch:pass"]='survey:pass:words,records,restores'
   ["import:pass"]='survey:pass:words,restores fetch:any:words,sets'
   ["import:restore"]='survey:restore:words,restores'
   ["mirror:pass"]='survey:pass:words fetch:any:words,sets import:pass:words,imported'
@@ -301,7 +301,7 @@ readonly ARTIFACTS_SHAPE="(.artifacts | type == \"array\" and all(.[]; (.id | $I
 
 declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=() ACCEPTED=() EQUIVALENT=()
 declare -a BUILDERS=()
-MODE=pass WORDS='[]' STAGE_PREFIX="" HARBOR_AUTHORITY=""
+MODE=pass WORDS='[]' STAGE_PREFIX="" HARBOR_AUTHORITY="" SOURCE_AUTHORITY="" PEER_FOLLOWER=false
 
 function die() {
   printf '%s\n' "$*" >&2
@@ -317,7 +317,7 @@ function usage() {
     "The delivery table holds one line per key, builder at least once: ${TABLE_KEYS[*]}" \
     'An optional profile NAME dual line selects the dual image profile for a table name.' \
     'An optional source-registry AUTHORITY line sets the producer registry named in descriptors and receipts.' \
-    'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode.' \
+    'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode and enables peer-follower passes when it matches a non-local source-registry.' \
     'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.' \
     'An optional accept NAME:TAG DIGEST line accepts the hold on that tag while only one registry serves it at DIGEST.' \
     'An optional accept-equivalent NAME:TAG HARBOR MIRROR line accepts that conflict while the indexes differ only in child zstd annotations.'
@@ -479,9 +479,14 @@ function read_table() {
     [[ -v "OWNER[${name%%:*}]" ]] || die "the delivery table $path accepts a tag of unowned ${name%%:*}: nothing read"
   done
   MIRROR="$mirror/$project"
-  BUILD_HARBOR="${registries["source-registry"]:-$HARBOR_AUTHORITY}/$project"
+  SOURCE_AUTHORITY="${registries["source-registry"]:-$HARBOR_AUTHORITY}"
+  BUILD_HARBOR="$SOURCE_AUTHORITY/$project"
   RESTORE_PEER_HARBOR="${registries["restore-peer-registry"]:-}"
   [[ -z "$RESTORE_PEER_HARBOR" ]] || RESTORE_PEER_HARBOR+="/$project"
+  PEER_FOLLOWER=false
+  if [[ "$SOURCE_AUTHORITY" != "$HARBOR_AUTHORITY" && "${registries["restore-peer-registry"]:-}" == "$SOURCE_AUTHORITY" ]]; then
+    PEER_FOLLOWER=true
+  fi
 }
 
 function prepare() {
@@ -736,6 +741,8 @@ nothing written; an operator decides which digest stands and deletes the tag at 
           if [[ "${ACCEPTED["$name:$tag"]:-}" == "$mirror" ]]; then
             word accepted "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
 list it: $ACCEPTED_TEXT"
+          elif [[ "$PEER_FOLLOWER" == true && "$tag" =~ $COMMIT_TAG && ! -v "ACCEPTED[$name:$tag]" ]]; then
+            bounded_pull mirror "$name" "$tag" "@$mirror" restores
           else
             word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
 list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror"
@@ -1254,13 +1261,418 @@ function pulled_record() { # layout digest
   RECORDED="$delivery"
 }
 
+function fetch_receipt() { # builder commit binding dir run declared_dual transport
+  local builder="$1" commit="$2" binding="$3" dir="$4" run="$5" declared_dual="$6" transport="$7" id path served digest
+  RECEIPT_FILE="" RECEIPT_JSON=null RECEIPT_EXTRA='[]'
+  read -r id < <(jq -r '.receipt.id // empty' <<< "$binding") || return 0
+  path="/repos/$builder/actions/artifacts/$id/zip"
+  download "$builder" "$commit" "$path" "$dir/download/images-receipt.json" 1048576
+  if [[ "$STATUS" == 410 && ("$declared_dual" == true || "$transport" == staged) ]]; then
+    if [[ "$transport" == staged ]]; then
+      REFUSAL="$builder@$commit run $run: the same-attempt staged producer receipt expired: refused"
+    else
+      REFUSAL="$builder@$commit run $run: the same-attempt dual producer receipt expired: refused"
+    fi
+  fi
+  if [[ "$STATUS" != 410 && -z "$REFUSAL" ]]; then
+    served="$(sha256 "$dir/download/images-receipt.json")" digest="$(jq -r '.receipt.digest // "none"' <<< "$binding")"
+    [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id images-receipt.json: its bytes hash to $served \
+and GitHub records $digest: refused"
+  fi
+  if [[ -n "$REFUSAL" ]]; then
+    WHY="$REFUSAL"
+    return 1
+  fi
+  if [[ "$STATUS" != 410 ]]; then
+    mkdir -p -- "$dir/record/blobs/sha256"
+    store_blob "$dir/record" "$dir/download/images-receipt.json"
+    RECEIPT_FILE="$dir/record/blobs/sha256/${DIGEST#sha256:}"
+    RECEIPT_JSON="$(jq -cn --argjson artifact "$id" --arg digest "$DIGEST" '{artifact: $artifact, digest: $digest}')"
+    RECEIPT_EXTRA="$(jq -cn --arg type "$RECEIPT_TYPE" --arg digest "$DIGEST" --argjson size "$SIZE" \
+      '[{mediaType: $type, digest: $digest, size: $size}]')"
+  fi
+}
+
+function validate_staged_receipt() { # receipt_file commit stage_base members_json
+  [[ -n "$1" ]] && document_fault "$1" &&
+    jq -e --arg commit "$2" --arg build_harbor "$BUILD_HARBOR" --arg stage_base "$3" \
+      --argjson members "$4" '
+      def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
+      . as $root | ($members | map(.target) | sort) as $targets |
+      .schema == 1 and .source_commit == $commit and .git_ref == "refs/heads/main" and
+      (.images | type == "object" and keys == $targets) and
+      (.export | type == "object" and (has("archives") | not) and
+        (.staged | type == "object" and keys == $targets) and
+        (if any($root.images[]; .source == "built") then
+           (.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+"))
+         else
+           (.buildkit == null or (.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+")))
+         end)) and
+      all($members[]; . as $m |
+        (.dual == true) as $dual |
+        $root.images[$m.target] as $img |
+        $root.export.staged[$m.target] as $st |
+        ($img | .repository == ($build_harbor + "/" + $m.name) and .container_client == "remote" and
+          (.source == "built" or .source == "reused") and .published == false and
+          has("digest") and .digest == null and has("reference") and .reference == null and
+          (.recipe_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z")) and
+          (if $dual then (has("platform") | not) and .platforms == ["linux/amd64", "linux/arm64"]
+           else (has("platforms") | not) and .platform == "linux/amd64" end)) and
+        ($st | .ref == ($stage_base + "/" + $m.target + ":build-v2-" + $img.recipe_sha256) and
+          (.digest | digest) and
+          (if $dual then
+             (keys == ["children", "digest", "ref"]) and
+             (.children | type == "object" and keys == ["linux/amd64", "linux/arm64"] and
+               all(.[]; digest) and ([.[]] | unique | length) == 2)
+           else
+             (keys == ["digest", "ref"])
+           end)))
+    ' "$1" > /dev/null 2>&1
+}
+
+function verify_peer_layout() { # layout digest dual(true|false) children_json
+  local layout="$1" digest="$2" dual="$3" expected_children="$4" manifest config child_digest child_manifest child_config observed_children
+  FAULT="" LINK=""
+  if ! document_fault "$layout/index.json" ||
+    ! jq -e --arg digest "$digest" '(.manifests | type == "array" and length == 1) and .manifests[0].digest == $digest' \
+      "$layout/index.json" > /dev/null 2>&1; then
+    FAULT="its pulled layout does not name $digest"
+    return 0
+  fi
+  manifest="$layout/blobs/sha256/${digest#sha256:}"
+  if [[ ! -f "$manifest" || "$(sha256 "$manifest")" != "$digest" ]]; then
+    FAULT="its pulled manifest does not hash to $digest"
+    return 0
+  fi
+  if [[ "$dual" == true ]]; then
+    if ! is_index "$manifest"; then
+      FAULT="its pulled manifest is not an OCI index"
+      return 0
+    fi
+    observed_children="$(jq -c '.manifests | map({key: ("linux/" + .platform.architecture), value: .digest}) | from_entries' "$manifest" 2> /dev/null)" || {
+      FAULT="its pulled index children are unreadable"
+      return 0
+    }
+    if ! jq -ne --argjson a "$observed_children" --argjson b "$expected_children" '$a == $b' > /dev/null 2>&1; then
+      FAULT="its pulled dual index children do not match the producer receipt"
+      return 0
+    fi
+    LINK="$(source_link /dev/null "$manifest")"
+    [[ -z "$LINK" ]] || return 0
+    while IFS= read -r child_digest; do
+      child_manifest="$layout/blobs/sha256/${child_digest#sha256:}"
+      if [[ ! -f "$child_manifest" ]]; then
+        FAULT="child manifest $child_digest is missing"
+        return 0
+      fi
+      child_config="$(jq -r '(.config.digest // "")[7:]' "$child_manifest" 2> /dev/null)" || child_config=""
+      if [[ -z "$child_config" || ! -f "$layout/blobs/sha256/$child_config" ]]; then
+        FAULT="child config for $child_digest is missing"
+        return 0
+      fi
+      LINK="$(source_link "$layout/blobs/sha256/$child_config" "$child_manifest")"
+      [[ -z "$LINK" ]] || return 0
+    done < <(jq -r '.manifests[].digest' "$manifest")
+  else
+    if is_index "$manifest"; then
+      FAULT="its pulled manifest is an OCI index where a single image is declared"
+      return 0
+    fi
+    config="$(jq -r '(.config.digest // "")[7:]' "$manifest" 2> /dev/null)" || config=""
+    if [[ -z "$config" || ! -f "$layout/blobs/sha256/$config" ]]; then
+      FAULT="its pulled config blob is missing"
+      return 0
+    fi
+    LINK="$(source_link "$layout/blobs/sha256/$config" "$manifest")"
+  fi
+}
+
+function verify_archive_member() { # builder commit run member dir receipt_file layout_dir
+  local builder="$1" commit="$2" run="$3" member="$4" dir="$5" receipt_file="$6" layout_dir="$7"
+  local target name id artifact bytes digest path served profile shape
+  read -r target name < <(jq -r '"\(.target) \(.name)"' <<< "$member")
+  read -r id artifact bytes digest < <(jq -r '.artifact | "\(.id) \(.name) \(.size_in_bytes) \(.digest // "none")"' <<< "$member")
+  if ((bytes > MAX_BYTES)); then
+    REFUSAL="$builder@$commit $artifact: $bytes bytes, over the $MAX_BYTES a delivery may carry: refused"
+  else
+    path="/repos/$builder/actions/artifacts/$id/zip"
+    download "$builder" "$commit" "$path" "$dir/download/$artifact" "$MAX_BYTES"
+    case "$STATUS" in
+      410) REFUSAL="$builder@$commit run $run: artifact $artifact has expired: a full re-run of run $run of \
+${LIST[0]}, where GitHub still allows one, builds it again" ;;
+      *)
+        if [[ -z "$REFUSAL" ]]; then
+          served="$(sha256 "$dir/download/$artifact")"
+          [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id $artifact: its bytes hash to $served \
+and GitHub records $digest: refused"
+        fi
+        ;;
+    esac
+  fi
+  if [[ -z "$REFUSAL" ]]; then
+    profile="$OCI_MANIFEST" shape="one linux/amd64 image"
+    if jq -e '.dual == true' <<< "$member" > /dev/null; then
+      profile="$OCI_INDEX" shape="one linux/amd64 and linux/arm64 index"
+    fi
+    verify_archive "$dir/download/$artifact" "$(mktemp -d -p "$dir/download")" "$layout_dir" "$profile"
+    [[ -z "$FAULT" ]] || REFUSAL="$builder@$commit $artifact: not $shape with every blob in the \
+archive ($FAULT): refused"
+    [[ -z "$LINK" ]] || REFUSAL="$builder@$commit $artifact: its configuration links it to $LINK, a repository of \
+$ORG: refused"
+    if [[ -z "$REFUSAL" && "$profile" == "$OCI_INDEX" ]]; then
+      if ! document_fault "$receipt_file" ||
+        ! jq -e --arg commit "$commit" --arg ref refs/heads/main --arg target "$target" --arg repository "$BUILD_HARBOR/$name" \
+          --arg root "$ROOT" --arg archive_sha "${digest#sha256:}" --argjson children "$CHILDREN" \
+          -f "${DESCRIPTOR%/*}/dual-receipt.jq" "$receipt_file" > /dev/null 2>&1; then
+        REFUSAL="$builder@$commit $artifact: its same-attempt producer receipt does not bind the exact dual archive and both children: refused"
+      fi
+    fi
+    rm -rf -- "$dir/download" && mkdir -- "$dir/download"
+  fi
+  [[ -z "$REFUSAL" ]]
+}
+
+function delivery_document() { # builder commit binding images supersedes receipt harbor_prefix
+  jq -cjSn --arg builder "$1" --arg commit "$2" --slurpfile binding <(printf '%s' "$3") \
+    --argjson images "$4" --argjson supersedes "$5" --argjson receipt "$6" --arg build "${LIST[0]}" \
+    --arg checks "${LIST[1]:-}" --arg harbor "$7" --arg mirror "$MIRROR" --arg cluster "$CLUSTER" \
+    --arg fetch "$FETCH_IMAGE" --arg copy "$COPY_IMAGE" --arg statement "$STATEMENT" '$binding[0] as $binding | {schema: 1, builder: $builder,
+      commit: $commit,
+      qualification: {statement: $statement,
+        build: {workflow: $build, run: $binding.run.id, event: $binding.run.event},
+        checks: ($binding.checks | if . then {workflow: $checks, run: .id, event: .event} else null end)},
+      images: [$images[] | ({target, run, digest, harbor: "\($harbor)/\(.name):\($commit)",
+        mirror: "\($mirror)/\(.name):\($commit)"} + (if has("staged") then {staged} else {artifact} end))],
+      supersedes: $supersedes,
+      publisher: {cluster: $cluster, fetch_image: $fetch, copy_image: $copy},
+      receipt: $receipt}'
+}
+
+# Verify one commit staged from the mirror on a peer-follower against main ancestry, GitHub
+# qualification, producer receipt at SOURCE_AUTHORITY, image layout digests, and .delivery records.
+function verify_peer_restore() { # builder commit
+  local builder="$1" commit="$2" dir binding run transport declared_dual=false stage_base
+  local member target name is_dual expected_digest expected_children staged_ref
+  local restore_count restore_digest restore_layout harbor_served
+  local images='[]' document first="" slots="" rec_name rec_tag rec_digest rec_layout
+  local FAULT="" LINK="" ROOT="" CHILDREN=null RECORDED="" RECEIPT_FILE="" RECEIPT_JSON=null RECEIPT_EXTRA='[]'
+  local any_record=false missing_member=false missing_record=false
+  local -a members=() restore_rows=() candidate_entries=()
+  local -A expected_member=()
+  REFUSAL="" WHY=""
+  if jq -e --arg set "$builder@$commit" '.words[] | select(.kind == "refused" and .set == $set)' "$WORK/survey.json" > /dev/null; then
+    word refused "$builder@$commit" "$builder@$commit: survey refused a mirror tag of this set: refused" true
+    return 0
+  fi
+  if jq -e --arg set "$builder@$commit" '.words[] | select(.kind == "held" and .set == $set)' "$WORK/survey.json" > /dev/null; then
+    return 0
+  fi
+  if [[ " ${chain[*]} " != *" $commit "* ]]; then
+    word refused "$builder@$commit" "$builder@$commit: mirror restore commit is not on main's first parents from $head: refused" true
+    return 0
+  fi
+  qualify "$builder" "$commit"
+  [[ -z "$LIMITED" ]] || return 0
+  if [[ "$OUTCOME" != qualified ]]; then
+    word refused "$builder@$commit" "${REFUSAL:-$builder@$commit: $WHY: refused}" true
+    return 0
+  fi
+  binding="$BINDING"
+  run="$(jq .run.id <<< "$binding")"
+  transport="$(jq -r '.transport // "archive"' <<< "$binding")"
+  if jq -e 'any(.members[]; .dual == true)' <<< "$binding" > /dev/null; then declared_dual=true; fi
+  dir="$STEP_DIR/$builder/peer-$commit"
+  rm -rf -- "$dir"
+  mkdir -p -- "$dir/download"
+  if ! fetch_receipt "$builder" "$commit" "$binding" "$dir" "$run" "$declared_dual" "$transport"; then
+    rm -rf -- "$dir"
+    [[ -z "$LIMITED" ]] || return 0
+    word refused "$builder@$commit" "$REFUSAL" true
+    return 0
+  fi
+  mapfile -t members < <(jq -c '.members[]' <<< "$binding")
+  if [[ "$transport" == staged ]]; then
+    stage_base="${SOURCE_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
+    if ! validate_staged_receipt "$RECEIPT_FILE" "$commit" "$stage_base" "$(jq -c '.members' <<< "$binding")"; then
+      rm -rf -- "$dir"
+      word refused "$builder@$commit" "$builder@$commit run $run: its staged producer receipt is invalid or does not match the declared targets: refused" true
+      return 0
+    fi
+    for member in "${members[@]}"; do
+      read -r target name is_dual < <(jq -r '"\(.target) \(.name) \(.dual == true)"' <<< "$member")
+      ROOT="$(jq -r --arg t "$target" '.export.staged[$t].digest' "$RECEIPT_FILE")"
+      CHILDREN="$(jq -c --arg t "$target" '.export.staged[$t].children // null' "$RECEIPT_FILE")"
+      staged_ref="$stage_base/$target@$ROOT"
+      images="$(jq -c --arg target "$target" --arg name "$name" --argjson run "$run" --arg digest "$ROOT" \
+        --arg staged "$staged_ref" --argjson dual "$is_dual" --argjson children "$CHILDREN" '
+        . + [{target: $target, name: $name, run: $run, digest: $digest, staged: $staged, dual: $dual}
+          + (if $children == null then {} else {children: $children} end)]' <<< "$images")"
+      expected_member["$name"]=1
+    done
+  else
+    for member in "${members[@]}"; do
+      read -r target name is_dual < <(jq -r '"\(.target) \(.name) \(.dual == true)"' <<< "$member")
+      if ! verify_archive_member "$builder" "$commit" "$run" "$member" "$dir" "$RECEIPT_FILE" ""; then
+        rm -rf -- "$dir"
+        [[ -z "$LIMITED" ]] || return 0
+        word refused "$builder@$commit" "$REFUSAL" true
+        return 0
+      fi
+      images="$(jq -c --argjson member "$member" --argjson run "$run" --arg digest "$ROOT" --argjson dual "$is_dual" \
+        --argjson children "$CHILDREN" '. + [$member | {target, name, run: $run,
+          artifact: (.artifact | {id, name, digest, bytes: .size_in_bytes}), digest: $digest, dual: $dual}
+          + (if $children == null then {} else {children: $children} end)]' <<< "$images")"
+      expected_member["$name"]=1
+    done
+  fi
+  rm -rf -- "$dir"
+  while IFS=$'\t' read -r rec_name rec_tag; do
+    if [[ ! -v "expected_member[$rec_name]" ]]; then
+      word refused "$builder@$commit" "$MIRROR/$rec_name:$rec_tag: mirror restore names $rec_name, which $builder@$commit does not declare: refused" true
+      return 0
+    fi
+  done < <(jq -r --arg commit "$commit" --argjson names "${NAMES_OF[$builder]}" '
+    (.repositories // {}) as $repos | .restores[] | . as $r
+    | select(($r.name | IN($names[])) and ($r.tag == $commit or $r.tag == ($commit + ".delivery"))
+      and (($repos[$r.name].harbor // {}) | has($r.tag) | not))
+    | [$r.name, $r.tag] | @tsv' "$WORK/survey.json")
+  if jq -e --arg tag "$commit.delivery" --argjson names "${NAMES_OF[$builder]}" '
+    any((.repositories // {}) | to_entries[] | select(.key | IN($names[])) | .value;
+      (.mirror | has($tag)) or (.harbor | has($tag)))' "$WORK/survey.json" > /dev/null; then
+    any_record=true
+  fi
+  while IFS= read -r member; do
+    read -r name expected_digest is_dual < <(jq -r '"\(.name) \(.digest) \(.dual == true)"' <<< "$member")
+    expected_children="$(jq -c '.children // null' <<< "$member")"
+    harbor_served="$(jq -r --arg name "$name" --arg commit "$commit" '(.repositories[$name].harbor[$commit] // "")' "$WORK/survey.json")"
+    mapfile -t restore_rows < <(jq -r --arg name "$name" --arg commit "$commit" '
+      .restores[] | select(.name == $name and .tag == $commit) | "\(.digest)\t\(.layout)"' "$WORK/survey.json")
+    restore_count="${#restore_rows[@]}"
+    if ((restore_count > 1)); then
+      word refused "$builder@$commit" "$MIRROR/$name:$commit: survey lists $restore_count restore entries for it: refused" true
+      return 0
+    elif ((restore_count == 1)); then
+      IFS=$'\t' read -r restore_digest restore_layout <<< "${restore_rows[0]}"
+      if [[ "$restore_digest" != "$expected_digest" ]]; then
+        word refused "$builder@$commit" "$MIRROR/$name:$commit is $restore_digest in the mirror and GitHub run $run binds $expected_digest: refused" true
+        return 0
+      fi
+      verify_peer_layout "$restore_layout" "$expected_digest" "$is_dual" "$expected_children"
+      if [[ -n "$FAULT" ]]; then
+        word refused "$builder@$commit" "$MIRROR/$name:$commit: $FAULT: refused" true
+        return 0
+      fi
+      if [[ -n "$LINK" ]]; then
+        word refused "$builder@$commit" "$MIRROR/$name:$commit: its configuration links it to $LINK, a repository of $ORG: refused" true
+        return 0
+      fi
+      candidate_entries+=("$(jq -cn --arg name "$name" --arg tag "$commit" --arg digest "$expected_digest" '{name: $name, tag: $tag, digest: $digest}')")
+    elif [[ -n "$harbor_served" ]]; then
+      if [[ "$harbor_served" != "$expected_digest" ]]; then
+        word refused "$builder@$commit" "$HARBOR/$name:$commit is $harbor_served in Harbor and GitHub run $run binds $expected_digest: refused" true
+        return 0
+      fi
+    else
+      missing_member=true
+    fi
+  done < <(jq -c '.[]' <<< "$images")
+  if [[ "$missing_member" == true ]]; then
+    if [[ "$any_record" == false && ! -v "mirrored[$commit]" && ! -v "HELD[$builder@$commit]" && " ${walked[*]} " == *" $commit "* ]]; then
+      word notice "$builder@$commit" "$builder@$commit: partially mirrored without delivery records yet: waiting for peer publication"
+      return 0
+    fi
+    word refused "$builder@$commit" "$builder@$commit: mirror restore is missing one or more declared member images: refused" true
+    return 0
+  fi
+  document="$(delivery_document "$builder" "$commit" "$binding" "$images" '[]' "$RECEIPT_JSON" "$BUILD_HARBOR")"
+  while IFS= read -r member; do
+    name="$(jq -r .name <<< "$member")"
+    harbor_served="$(jq -r --arg name "$name" --arg tag "$commit.delivery" '(.repositories[$name].harbor[$tag] // "")' "$WORK/survey.json")"
+    mapfile -t restore_rows < <(jq -r --arg name "$name" --arg tag "$commit.delivery" '
+      .restores[] | select(.name == $name and .tag == $tag) | "\(.digest)\t\(.layout)"' "$WORK/survey.json")
+    restore_count="${#restore_rows[@]}"
+    if ((restore_count > 1)); then
+      word refused "$builder@$commit" "$MIRROR/$name:$commit.delivery: survey lists $restore_count restore entries for it: refused" true
+      return 0
+    elif ((restore_count == 1)); then
+      IFS=$'\t' read -r rec_digest rec_layout <<< "${restore_rows[0]}"
+      first="${first:-$rec_digest}"
+      pulled_record "$rec_layout" "$rec_digest"
+      slots="$(jq -rcS --slurpfile recorded "${RECORDED:-/dev/null}" --arg record "$rec_digest" --arg first "$first" \
+        --arg name "$name" --argjson images "$images" "$STANDS" <<< "$document")"
+      if [[ -n "$slots" ]]; then
+        word refused "$builder@$commit" "$MIRROR/$name:$commit.delivery in the mirror binds ${slots%%$'\n'*} and GitHub run $run binds ${slots#*$'\n'}: refused" true
+        return 0
+      fi
+      candidate_entries+=("$(jq -cn --arg name "$name" --arg tag "$commit.delivery" --arg digest "$rec_digest" '{name: $name, tag: $tag, digest: $digest}')")
+    elif [[ -n "$harbor_served" ]]; then
+      first="${first:-$harbor_served}"
+      if [[ "$harbor_served" != "$first" ]]; then
+        word refused "$builder@$commit" "$HARBOR/$name:$commit.delivery is $harbor_served in Harbor and the mirror binds $first: refused" true
+        return 0
+      fi
+    else
+      missing_record=true
+    fi
+  done < <(jq -c '.[]' <<< "$images")
+  if [[ "$missing_record" == true ]]; then
+    if [[ "$any_record" == false && ! -v "HELD[$builder@$commit]" && " ${walked[*]} " == *" $commit "* ]]; then
+      word notice "$builder@$commit" "$builder@$commit: images present in the mirror without delivery records yet: waiting for peer publication"
+      return 0
+    fi
+    if [[ -n "$first" && ! -v "HELD[$builder@$commit]" && "${chain[0]:-}" == "$commit" ]] &&
+      ! jq -e --arg tag "$commit.delivery" --argjson names "${NAMES_OF[$builder]}" '
+        any((.repositories // {}) | to_entries[] | select(.key | IN($names[])) | .value.harbor; has($tag))' "$WORK/survey.json" > /dev/null; then
+      word notice "$builder@$commit" "$builder@$commit: delivery records partially mirrored: waiting for peer publication"
+      return 0
+    fi
+    word refused "$builder@$commit" "$builder@$commit: mirror restore is missing one or more declared delivery records: refused" true
+    return 0
+  fi
+  if ((${#candidate_entries[@]})); then
+    VERIFIED_RESTORES="$(jq -c --slurpfile add <(printf '%s\n' "${candidate_entries[@]}") '. + $add' <<< "$VERIFIED_RESTORES")"
+  fi
+}
+
+# Validate a newer unmirrored commit on main for a peer-follower: a valid staged or built peer
+# candidate waits with a notice instead of failing the pass during the pre-mirror window.
+function check_peer_candidate() { # builder commit binding
+  local builder="$1" commit="$2" binding="$3" dir run transport declared_dual=false stage_base
+  local RECEIPT_FILE="" RECEIPT_JSON=null RECEIPT_EXTRA='[]'
+  REFUSAL="" WHY=""
+  run="$(jq .run.id <<< "$binding")"
+  transport="$(jq -r '.transport // "archive"' <<< "$binding")"
+  if [[ "$transport" != staged ]]; then
+    word notice "$builder@$commit" "$builder@$commit: built for $SOURCE_AUTHORITY and not yet in the mirror: waiting for peer publication"
+    return 0
+  fi
+  if jq -e 'any(.members[]; .dual == true)' <<< "$binding" > /dev/null; then declared_dual=true; fi
+  dir="$STEP_DIR/$builder/peer-wait-$commit"
+  rm -rf -- "$dir"
+  mkdir -p -- "$dir/download"
+  if ! fetch_receipt "$builder" "$commit" "$binding" "$dir" "$run" "$declared_dual" "$transport"; then
+    rm -rf -- "$dir"
+    return 0
+  fi
+  stage_base="${SOURCE_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
+  if ! validate_staged_receipt "$RECEIPT_FILE" "$commit" "$stage_base" "$(jq -c '.members' <<< "$binding")"; then
+    REFUSAL="$builder@$commit run $run: its staged producer receipt is invalid or does not match the declared targets: refused"
+    WHY="$REFUSAL"
+    rm -rf -- "$dir"
+    return 0
+  fi
+  rm -rf -- "$dir"
+  word notice "$builder@$commit" "$builder@$commit: staged at $SOURCE_AUTHORITY and not yet in the mirror: waiting for peer publication"
+}
+
 # Binds a qualified commit (7.3, steps 3 to 7): each member's verified layout and the set's record,
 # built for the candidate and Harbor's own for a pending commit, whose supersedes is not computed.
 # REFUSAL and WHY say why not.
 function bind() { # builder commit binding supersedes (JSON), null for a pending commit
-  local builder="$1" commit="$2" binding="$3" dir member target name artifact id bytes digest served receipt=null profile shape
-  local record="" layout="" images='[]' extra='[]' document first="" pulled="" slots="" run path
+  local builder="$1" commit="$2" binding="$3" dir member target name served receipt=null
+  local record="" layout="" images='[]' extra='[]' document first="" pulled="" slots="" run
   local declared_dual=false receipt_file="" transport stage_base="" staged_ref="" is_dual
+  local RECEIPT_FILE="" RECEIPT_JSON=null RECEIPT_EXTRA='[]'
   local -a members
   REFUSAL="" WHY=""
   dir="$STEP_DIR/$builder/$commit"
@@ -1274,72 +1686,17 @@ function bind() { # builder commit binding supersedes (JSON), null for a pending
   if jq -e 'any(.members[]; .dual == true)' <<< "$binding" > /dev/null; then declared_dual=true; fi
   if [[ "$4" == null && "$declared_dual" == false && "$transport" != staged ]]; then
     receipt="$(jq -c '.receipt | if .digest then {artifact: .id, digest} else null end' <<< "$binding")"
-  elif read -r id < <(jq -r '.receipt.id // empty' <<< "$binding"); then
-    path="/repos/$builder/actions/artifacts/$id/zip"
-    download "$builder" "$commit" "$path" "$dir/download/images-receipt.json" 1048576
-    if [[ "$STATUS" == 410 && ("$declared_dual" == true || "$transport" == staged) ]]; then
-      if [[ "$transport" == staged ]]; then
-        REFUSAL="$builder@$commit run $run: the same-attempt staged producer receipt expired: refused"
-      else
-        REFUSAL="$builder@$commit run $run: the same-attempt dual producer receipt expired: refused"
-      fi
-    fi
-    if [[ "$STATUS" != 410 && -z "$REFUSAL" ]]; then
-      served="$(sha256 "$dir/download/images-receipt.json")" digest="$(jq -r '.receipt.digest // "none"' <<< "$binding")"
-      [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id images-receipt.json: its bytes hash to $served \
-and GitHub records $digest: refused"
-    fi
-    if [[ -n "$REFUSAL" ]]; then
-      WHY="$REFUSAL"
+  else
+    if ! fetch_receipt "$builder" "$commit" "$binding" "$dir" "$run" "$declared_dual" "$transport"; then
       rm -rf -- "$dir"
       return 0
     fi
-    if [[ "$STATUS" != 410 ]]; then
-      mkdir -p -- "$dir/record/blobs/sha256"
-      store_blob "$dir/record" "$dir/download/images-receipt.json"
-      receipt_file="$dir/record/blobs/sha256/${DIGEST#sha256:}"
-      receipt="$(jq -cn --argjson artifact "$id" --arg digest "$DIGEST" '{artifact: $artifact, digest: $digest}')"
-      extra="$(jq -cn --arg type "$RECEIPT_TYPE" --arg digest "$DIGEST" --argjson size "$SIZE" \
-        '[{mediaType: $type, digest: $digest, size: $size}]')"
-    fi
+    receipt_file="$RECEIPT_FILE" receipt="$RECEIPT_JSON" extra="$RECEIPT_EXTRA"
   fi
   mapfile -t members < <(jq -c '.members[]' <<< "$binding")
   if [[ "$transport" == staged ]]; then
     stage_base="${HARBOR_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
-    if [[ -z "$receipt_file" ]] || ! document_fault "$receipt_file" ||
-      ! jq -e --arg commit "$commit" --arg build_harbor "$BUILD_HARBOR" --arg stage_base "$stage_base" \
-        --argjson members "$(jq -c '.members' <<< "$binding")" '
-        def digest: type == "string" and test("\\Asha256:[0-9a-f]{64}\\z");
-        . as $root | ($members | map(.target) | sort) as $targets |
-        .schema == 1 and .source_commit == $commit and .git_ref == "refs/heads/main" and
-        (.images | type == "object" and keys == $targets) and
-        (.export | type == "object" and (has("archives") | not) and
-          (.staged | type == "object" and keys == $targets) and
-          (if any($root.images[]; .source == "built") then
-             (.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+"))
-           else
-             (.buildkit == null or (.buildkit | type == "string" and test("^v[0-9]+[.][0-9]+[.][0-9]+")))
-           end)) and
-        all($members[]; . as $m |
-          (.dual == true) as $dual |
-          $root.images[$m.target] as $img |
-          $root.export.staged[$m.target] as $st |
-          ($img | .repository == ($build_harbor + "/" + $m.name) and .container_client == "remote" and
-            (.source == "built" or .source == "reused") and .published == false and
-            has("digest") and .digest == null and has("reference") and .reference == null and
-            (.recipe_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z")) and
-            (if $dual then (has("platform") | not) and .platforms == ["linux/amd64", "linux/arm64"]
-             else (has("platforms") | not) and .platform == "linux/amd64" end)) and
-          ($st | .ref == ($stage_base + "/" + $m.target + ":build-v2-" + $img.recipe_sha256) and
-            (.digest | digest) and
-            (if $dual then
-               (keys == ["children", "digest", "ref"]) and
-               (.children | type == "object" and keys == ["linux/amd64", "linux/arm64"] and
-                 all(.[]; digest) and ([.[]] | unique | length) == 2)
-             else
-               (keys == ["digest", "ref"])
-             end)))
-      ' "$receipt_file" > /dev/null 2>&1; then
+    if ! validate_staged_receipt "$receipt_file" "$commit" "$stage_base" "$(jq -c '.members' <<< "$binding")"; then
       REFUSAL="$builder@$commit run $run: its staged producer receipt is invalid or does not match the declared targets: refused"
       WHY="$REFUSAL"
       rm -rf -- "$dir"
@@ -1366,45 +1723,7 @@ deletes the tag where it does not"
   else
     for member in "${members[@]}"; do
       read -r target name < <(jq -r '"\(.target) \(.name)"' <<< "$member")
-      read -r id artifact bytes digest < <(jq -r '.artifact | "\(.id) \(.name) \(.size_in_bytes) \(.digest // "none")"' <<< "$member")
-      if ((bytes > MAX_BYTES)); then
-        REFUSAL="$builder@$commit $artifact: $bytes bytes, over the $MAX_BYTES a delivery may carry: refused"
-      else
-        path="/repos/$builder/actions/artifacts/$id/zip"
-        download "$builder" "$commit" "$path" "$dir/download/$artifact" "$MAX_BYTES"
-        case "$STATUS" in
-          410) REFUSAL="$builder@$commit run $run: artifact $artifact has expired: a full re-run of run $run of \
-${LIST[0]}, where GitHub still allows one, builds it again" ;;
-          *)
-            if [[ -z "$REFUSAL" ]]; then
-              served="$(sha256 "$dir/download/$artifact")"
-              [[ "$served" == "$digest" ]] || REFUSAL="$builder@$commit artifact $id $artifact: its bytes hash to $served \
-and GitHub records $digest: refused"
-            fi
-            ;;
-        esac
-      fi
-      if [[ -z "$REFUSAL" ]]; then
-        profile="$OCI_MANIFEST" shape="one linux/amd64 image"
-        if jq -e '.dual == true' <<< "$member" > /dev/null; then
-          profile="$OCI_INDEX" shape="one linux/amd64 and linux/arm64 index"
-        fi
-        verify_archive "$dir/download/$artifact" "$(mktemp -d -p "$dir/download")" "$dir/images/$target" "$profile"
-        [[ -z "$FAULT" ]] || REFUSAL="$builder@$commit $artifact: not $shape with every blob in the \
-archive ($FAULT): refused"
-        [[ -z "$LINK" ]] || REFUSAL="$builder@$commit $artifact: its configuration links it to $LINK, a repository of \
-$ORG: refused"
-        if [[ -z "$REFUSAL" && "$profile" == "$OCI_INDEX" ]]; then
-          if ! document_fault "$receipt_file" ||
-            ! jq -e --arg commit "$commit" --arg ref refs/heads/main --arg target "$target" --arg repository "$BUILD_HARBOR/$name" \
-              --arg root "$ROOT" --arg archive_sha "${digest#sha256:}" --argjson children "$CHILDREN" \
-              -f "${DESCRIPTOR%/*}/dual-receipt.jq" "$receipt_file" > /dev/null 2>&1; then
-            REFUSAL="$builder@$commit $artifact: its same-attempt producer receipt does not bind the exact dual archive and both children: refused"
-          fi
-        fi
-        rm -rf -- "$dir/download" && mkdir -- "$dir/download"
-      fi
-      if [[ -n "$REFUSAL" ]]; then
+      if ! verify_archive_member "$builder" "$commit" "$run" "$member" "$dir" "$receipt_file" "$dir/images/$target"; then
         WHY="${WHY:-$REFUSAL}"
         rm -rf -- "$dir"
         return 0
@@ -1423,19 +1742,7 @@ deletes the tag where it does not"
     done
   fi
   rmdir -- "$dir/download"
-  document="$(jq -cjSn --arg builder "$builder" --arg commit "$commit" --slurpfile binding <(printf '%s' "$binding") \
-    --argjson images "$images" --argjson supersedes "$4" --argjson receipt "$receipt" --arg build "${LIST[0]}" \
-    --arg checks "${LIST[1]:-}" --arg harbor "$HARBOR" --arg mirror "$MIRROR" --arg cluster "$CLUSTER" \
-    --arg fetch "$FETCH_IMAGE" --arg copy "$COPY_IMAGE" --arg statement "$STATEMENT" '$binding[0] as $binding | {schema: 1, builder: $builder,
-      commit: $commit,
-      qualification: {statement: $statement,
-        build: {workflow: $build, run: $binding.run.id, event: $binding.run.event},
-        checks: ($binding.checks | if . then {workflow: $checks, run: .id, event: .event} else null end)},
-      images: [$images[] | ({target, run, digest, harbor: "\($harbor)/\(.name):\($commit)",
-        mirror: "\($mirror)/\(.name):\($commit)"} + (if has("staged") then {staged} else {artifact} end))],
-      supersedes: $supersedes,
-      publisher: {cluster: $cluster, fetch_image: $fetch, copy_image: $copy},
-      receipt: $receipt}')"
+  document="$(delivery_document "$builder" "$commit" "$binding" "$images" "$4" "$receipt" "$HARBOR")"
   if [[ "$4" == null ]]; then
     while [[ -z "$slots" ]] && read -r name record layout; do
       first="${first:-$record}" pulled="${pulled:-$layout}"
@@ -1501,8 +1808,8 @@ function fetch_builder() {
   local builder="$1" head commit workflow state candidate="" binding="" met=false candidate_met=false outcome="" clock text
   local supersedes searching=true path index sha type boundary labels cut shape projection gap_labels=affected READS=0 GAP=""
   local declared="$STEP_DIR/$1/declared.json" facts="$STEP_DIR/$1/facts.json" placed="$STEP_DIR/$1/placed.json"
-  local -a chain=() walked=() order=() later=()
-  local -A mirrored=() pending=() recorded=()
+  local -a chain=() walked=() order=() later=() peer_commits=()
+  local -A mirrored=() pending=() recorded=() peer_checked=()
   LIMITED="" OWED=""
   read -r -a LIST <<< "${WORKFLOWS[$builder]}"
   BOUND="$STEP_DIR/$builder/bound.json"
@@ -1650,9 +1957,26 @@ contradict its listing: none is taken to be absent, and nothing of $builder is b
     fi
     [[ -z "$WHY" ]] || hold_record "$builder@$commit" "$WHY" "$REFUSAL"
   done
+  if [[ "$PEER_FOLLOWER" == true ]]; then
+    mapfile -t peer_commits < <(jq -r --argjson names "${NAMES_OF[$builder]}" --arg commit_tag "$COMMIT_TAG" '
+      (.repositories // {}) as $repos
+      | [.restores[] | . as $r | select(($r.name | IN($names[])) and ($r.tag | type == "string" and test($commit_tag))
+          and (($repos[$r.name].harbor // {}) | has($r.tag) | not)) | $r.tag[:40]]
+      | unique[]' "$WORK/survey.json")
+    for commit in "${peer_commits[@]}"; do
+      verify_peer_restore "$builder" "$commit"
+      [[ -z "$LIMITED" ]] || return 0
+      peer_checked["$commit"]=1
+    done
+  fi
   for commit in "${walked[@]:cut}"; do
     # supersedes (7.5): the commits walked after the candidate that are neither pending nor recorded.
     [[ -z "$candidate" || -v "pending[$commit]" || -v "recorded[$commit]" ]] || later+=("$commit")
+    if [[ -v "peer_checked[$commit]" ]]; then
+      met=true
+      searching=false
+      continue
+    fi
     if [[ -v "pending[$commit]" ]]; then
       met=true
       [[ -v "HELD[$builder@$commit]" ]] || searching=false
@@ -1681,11 +2005,17 @@ contradict its listing: none is taken to be absent, and nothing of $builder is b
     hold_record "$builder@$commit" "$text"
   done
   if [[ -n "$candidate" ]]; then
-    supersedes="$(jq -c '. as $bound | $ARGS.positional | map(. as $commit
-      | select(all($bound[]; any(.[]; .head_sha == $commit))))' "$BOUND" --args "${later[@]}")"
-    bind "$builder" "$candidate" "$binding" "$supersedes"
-    [[ -z "$LIMITED" ]] || return 0
-    [[ -z "$REFUSAL" ]] || word refused "$builder@$candidate" "$REFUSAL"
+    if [[ "$PEER_FOLLOWER" == true ]]; then
+      check_peer_candidate "$builder" "$candidate" "$binding"
+      [[ -z "$LIMITED" ]] || return 0
+      [[ -z "$REFUSAL" ]] || word refused "$builder@$candidate" "$REFUSAL"
+    else
+      supersedes="$(jq -c '. as $bound | $ARGS.positional | map(. as $commit
+        | select(all($bound[]; any(.[]; .head_sha == $commit))))' "$BOUND" --args "${later[@]}")"
+      bind "$builder" "$candidate" "$binding" "$supersedes"
+      [[ -z "$LIMITED" ]] || return 0
+      [[ -z "$REFUSAL" ]] || word refused "$builder@$candidate" "$REFUSAL"
+    fi
   fi
   case "${CHECKS[$builder]}" in
     none)
@@ -1725,10 +2055,10 @@ success of ${LIST[0]} on main and is undelivered since $clock"
 
 # fetch (4.1, 7): GitHub read under the read token, and each set the walk binds bound.
 function fetch() {
-  local builder held text
+  local builder held text rogue_name rogue_tag
   TOKEN=""
   IFS= read -r TOKEN < "${ARG["--github-token-file"]}" || :
-  API="${ARG["--github-api"]:-https://api.github.com}" ANSWER="$STEP_DIR/answer" SETS='[]'
+  API="${ARG["--github-api"]:-https://api.github.com}" ANSWER="$STEP_DIR/answer" SETS='[]' VERIFIED_RESTORES='[]'
   printf -v NOW '%(%s)T' -1
   while IFS= read -r held; do HELD["$held"]=1; done < <(jq -r '.words[] | select(.kind | IN("held", "accepted")) | .set' "$WORK/survey.json")
   for builder in "${BUILDERS[@]}"; do
@@ -1740,9 +2070,20 @@ function fetch() {
     [[ "$SETS" != *"\"set\":\"$builder@$OWED\""* ]] || text="bound for this pass"
     word notice "$builder@$OWED" "$builder@$OWED: tagged $OWED_LABELS, $text"
   done
+  if [[ "$PEER_FOLLOWER" == true ]]; then
+    while IFS=$'\t' read -r rogue_name rogue_tag; do
+      if [[ -z "$rogue_name" || ! -v "OWNER[$rogue_name]" || ! "$rogue_tag" =~ $COMMIT_TAG ]]; then
+        word refused "${rogue_name:-survey}:${rogue_tag:-unknown}" \
+          "fetch refused ${rogue_name:-unknown}:${rogue_tag:-unknown}: absent-in-Harbor mirror restore is not a table-owned commit tag: refused" true
+      fi
+    done < <(jq -r '(.repositories // {}) as $repos | .restores[] | . as $r
+      | select((($repos[$r.name].harbor // {}) | has($r.tag) | not))
+      | [($r.name // ""), ($r.tag // "")] | @tsv' "$WORK/survey.json")
+  fi
   rm -f -- "$ANSWER" "$STEP_DIR/artifacts.json"
   replace "$WORK/fetch.json" -n --slurpfile sets <(printf '%s' "$SETS") --slurpfile words <(printf '%s' "$WORDS") \
-    '{schema: 1, sets: $sets[0], words: $words[0]}'
+    --slurpfile verified_restores <(printf '%s' "$VERIFIED_RESTORES") \
+    '{schema: 1, sets: $sets[0], words: $words[0]} + (if ($verified_restores[0] | length) > 0 then {verified_restores: $verified_restores[0]} else {} end)'
 }
 
 function earlier_holds() {
@@ -1754,7 +2095,7 @@ function earlier_holds() {
         refused) FENCED["$set"]=1 ;;
       esac
     done < <(jq -r --arg step "$file" '.words[]
-      | select(.kind == "held" or .kind == "accepted" or ($step == "survey" and .kind == "refused" and .fence == true))
+      | select(.kind == "held" or .kind == "accepted" or (($step == "survey" or $step == "fetch") and .kind == "refused" and .fence == true))
       | select(.set | type == "string" and length > 0) | [.kind, .set] | @tsv' "$WORK/$file.json")
   done
 }
@@ -1989,6 +2330,10 @@ function import_destination() { # name tag digest source builder commit [kind: a
   return 1
 }
 
+function is_peer_restore() { # name tag
+  [[ "$MODE" == pass && "$PEER_FOLLOWER" == true && ! -v "HARBOR_LISTED[$1:$2]" ]]
+}
+
 function import_restore() { # name tag digest layout
   local name="$1" tag="$2" expected="$3" layout="$4" reference="$HARBOR/$1:$2" destination status=0 already=false
   SET_ID="$name:$tag"
@@ -1996,6 +2341,9 @@ function import_restore() { # name tag digest layout
   SET_ID="$(set_of "$name" "$tag")"
   [[ ! -v "FENCED[$SET_ID]" ]] || return 0
   [[ ! -v "HELD[$SET_ID]" ]] || return 0
+  if is_peer_restore "$name" "$tag" && [[ "${VERIFIED_PEER["$name:$tag"]:-}" != "$expected" ]]; then
+    return 0
+  fi
   harbor_digest "$reference"
   if ((READ_STATUS == 0)) && [[ "$SERVED" == "$expected" ]]; then
     already=true
@@ -2005,7 +2353,9 @@ function import_restore() { # name tag digest layout
     return 0
   fi
   destination="$HARBOR/$name@$expected"
-  [[ "$MODE" != restore ]] || destination="$reference"
+  if [[ "$MODE" == restore ]] || is_peer_restore "$name" "$tag"; then
+    destination="$reference"
+  fi
   if ((READ_STATUS == 2)); then
     layout_check "$layout" "$expected" "$reference" || return 0
     copy_tool copy --all --preserve-digests --dest-authfile "${ARG["--harbor-authfile"]}" \
@@ -2018,17 +2368,19 @@ function import_restore() { # name tag digest layout
   fi
   if ((READ_STATUS == 0)) && [[ "$SERVED" == "$expected" ]]; then
     if [[ "$tag" =~ $RECORD_TAG ]] || { [[ "$tag" =~ ^$COMMIT$ ]] &&
-      jq -e --arg index "$OCI_INDEX" '.manifests[0].mediaType == $index' "$layout/index.json" > /dev/null 2>&1; }; then
+      { is_peer_restore "$name" "$tag" || jq -e --arg index "$OCI_INDEX" '.manifests[0].mediaType == $index' "$layout/index.json" > /dev/null 2>&1; }; }; then
       if ! import_closure "$name" "$tag" "$expected"; then
-        if [[ "$tag" =~ $RECORD_TAG ]]; then FENCED["$SET_ID"]=1; fi
+        if [[ "$tag" =~ $RECORD_TAG ]] || is_peer_restore "$name" "$tag"; then FENCED["$SET_ID"]=1; fi
         return 0
       fi
     fi
-    if [[ "$MODE" == restore ]]; then
+    if [[ "$MODE" == restore ]] || is_peer_restore "$name" "$tag"; then
       word notice "$SET_ID" "$reference: restored from the mirror as $expected"
     elif [[ "$already" == false ]]; then
       word notice "$SET_ID" "$HARBOR/$name@$expected: Harbor lists it and serves no manifest: restored from the mirror"
     fi
+  elif is_peer_restore "$name" "$tag"; then
+    word held "$SET_ID" "$reference is $SERVED in Harbor and the mirror serves $expected: held, nothing written; an operator decides which digest stands"
   else
     word held "$SET_ID" "$reference: Harbor lists it and serves no manifest, and the mirror's $expected does not \
 restore it: held, nothing written; an operator decides which digest stands"
@@ -2067,6 +2419,9 @@ function restore_record_eligible() { # restore entry
   destination_check restore "$name" "$tag" "" "" || return 1
   SET_ID="$(set_of "$name" "$tag")" owner="${OWNER[$name]}" commit="${tag%.delivery}"
   if [[ "$MODE" == pass && (-v "FENCED[$SET_ID]" || -v "HELD[$SET_ID]") ]]; then return 1; fi
+  if is_peer_restore "$name" "$tag" && [[ "${VERIFIED_PEER["$name:$tag"]:-}" != "$digest" ]]; then
+    return 1
+  fi
   pulled_record "$layout" "$digest"
   if [[ -z "$RECORDED" ]]; then
     finding="its record is unreadable"
@@ -2074,7 +2429,9 @@ function restore_record_eligible() { # restore entry
     and all(.harbor, .digest; type == "string" and length > 0))' "$RECORDED" > /dev/null; then
     finding="its record has no non-empty images array of members with harbor and digest"
   else
-    if [[ "$MODE" == restore && -n "$RESTORE_PEER_HARBOR" ]] &&
+    if is_peer_restore "$name" "$tag"; then
+      prefix="$RESTORE_PEER_HARBOR/"
+    elif [[ ("$MODE" == restore || "$PEER_FOLLOWER" == true) && -n "$RESTORE_PEER_HARBOR" ]] &&
       jq -e --arg prefix "$RESTORE_PEER_HARBOR/" '.images[0].harbor | startswith($prefix)' "$RECORDED" > /dev/null; then
       prefix="$RESTORE_PEER_HARBOR/"
     fi
@@ -2109,11 +2466,22 @@ function restore_record_eligible() { # restore entry
 function import() {
   local entry builder commit name tag digest layout staged bound member complete
   local -a members bindings=() records=()
-  local -A FENCED=() pulled_members=()
+  local -A FENCED=() pulled_members=() VERIFIED_PEER=() HARBOR_LISTED=()
   if [[ "$MODE" == pass ]]; then
     while IFS= read -r bound; do
       whole_set import "$bound" && bindings+=("$bound")
     done < <(jq -c '.sets[]' "$WORK/fetch.json")
+    if [[ "$PEER_FOLLOWER" == true ]]; then
+      while IFS=$'\t' read -r name tag; do
+        [[ -z "$name" || -z "$tag" ]] || HARBOR_LISTED["$name:$tag"]=1
+      done < <(jq -r '(.repositories // {}) | to_entries[] | .key as $name | (.value.harbor // {}) | keys[] | [$name, .] | @tsv' "$WORK/survey.json")
+      while IFS=$'\t' read -r name tag digest; do
+        if [[ -n "$name" && -v "OWNER[$name]" && "$tag" =~ $COMMIT_TAG && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          VERIFIED_PEER["$name:$tag"]="$digest"
+        fi
+      done < <(jq -r '(.verified_restores // []) | if type == "array" then .[] else empty end | objects
+        | select(all(.name, .tag, .digest; type == "string" and length > 0)) | [.name, .tag, .digest] | @tsv' "$WORK/fetch.json")
+    fi
   fi
   earlier_holds survey
   [[ "$MODE" != pass ]] || earlier_holds fetch
