@@ -757,3 +757,119 @@ func TestHeavyNonPeerRegionStillHoldsPassAbsentServed(t *testing.T) {
 		})
 	}
 }
+
+// Peer-follower import refuses (never misclassifies as held with an empty digest) when Harbor
+// copy or post-copy readback fails, fencing sibling members and delivery records for that set,
+// while preserving held classification for a genuine conflicting digest on readback.
+func TestHeavyPeerFollowerRefusesAndFencesImportCopyOrReadbackFailure(t *testing.T) {
+	t.Parallel()
+	cases := []string{
+		"initial read refused fences siblings",
+		"readback missing after copy",
+		"copy refused fences siblings and records",
+		"readback digest conflict still holds",
+	}
+	for _, tc := range cases {
+		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewOfflineGitHub(t)
+
+			primaryImg := imgDelivDualIndex(t, "complete")
+			workerImg := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("worker " + tc)})
+			entries := []imgDelivStagedEntry{
+				{imgDelivName, imgDelivName, primaryImg, "built", true},
+				{imgDelivWorker, imgDelivWorker, workerImg, "built", false},
+			}
+			targets := []imgDelivTargetPair{{imgDelivName, imgDelivName}, {imgDelivWorker, imgDelivWorker}}
+			names := []string{imgDelivName, imgDelivWorker}
+
+			imgDelivWritePeerFollowerTable(t, p, names, "checks", true, "profile "+imgDelivName+" dual")
+			builds := imgDelivNewBuilds(t, gh, p.root, "checks", targets, "", "")
+			imgDelivSetDescriptorPeer(builds, imgDelivPeerHost, entries)
+
+			receiptDoc := imgDelivPeerStagedReceipt(t, imgDelivPeerHost, imgDelivC2, imgDelivPeerStage, entries)
+			receiptBytes := imgDelivCompactJSONBytes(t, receiptDoc)
+			builds.addRun(102, imgDelivC2, imgDelivBuild, 20, map[string]any{"event": "push"})
+			builds.addRun(202, imgDelivC2, imgDelivChecks, 30, map[string]any{"event": "push"})
+			builds.addArtifact(102, 1021, imgDelivC2, "images-receipt.json", receiptBytes, nil)
+			builds.serve(imgDelivC2, imgDelivC1)
+			imgDelivOfflineDeliveryRoutes(t, p, gh)
+
+			rec, _ := imgDelivPeerDeliveryRecord(t, imgDelivPeerRecordOpts{
+				commit:      imgDelivC2,
+				buildRun:    102,
+				checksRun:   202,
+				entries:     entries,
+				receiptID:   1021,
+				receiptData: receiptBytes,
+			})
+			primaryDig := p.seed("ghcr.io", imgDelivC2, primaryImg, false, imgDelivName)
+			p.seed("ghcr.io", imgDelivC2, workerImg, false, imgDelivWorker)
+			p.seed("ghcr.io", imgDelivC2+".delivery", rec, false, imgDelivName)
+			p.seed("ghcr.io", imgDelivC2+".delivery", rec, false, imgDelivWorker)
+
+			if res := p.survey(nil); res.ExitCode != 0 {
+				t.Fatalf("survey failed: %s", res.Stderr)
+			}
+			p.fetched(gh)
+
+			otherImg := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("raced conflict")})
+			otherDig := p.seed(imgDelivHarbor, "raced-other", otherImg, false, imgDelivName)
+			appDest := fmt.Sprintf("docker://%s/%s/%s:%s", imgDelivHarbor, imgDelivProject, imgDelivName, imgDelivC2)
+			switch tc {
+			case "initial read refused fences siblings":
+				p.skopeoControl(map[string]any{
+					"inspect_failure": appDest,
+				})
+			case "readback missing after copy":
+				p.skopeoControl(map[string]any{
+					"omit_registry_blob": map[string]string{imgDelivHarbor: primaryDig},
+				})
+			case "copy refused fences siblings and records":
+				p.skopeoControl(map[string]any{
+					"copy_failure_destination": appDest,
+				})
+			case "readback digest conflict still holds":
+				p.skopeoControl(map[string]any{
+					"after_copy": map[string]string{appDest: otherDig},
+				})
+			}
+
+			res := p.importCmd(nil)
+			if res.ExitCode != 0 {
+				t.Fatalf("import step exited %d: %s", res.ExitCode, res.Stderr)
+			}
+			imp := p.document("import")
+			refused := imgDelivWords(imp, "refused")
+			held := imgDelivWords(imp, "held")
+
+			// Neither sibling worker nor delivery records may enter Harbor after app fails or conflicts.
+			if _, ok := p.tag(imgDelivHarbor, imgDelivC2, imgDelivWorker); ok {
+				t.Fatalf("sibling %s:%s was unexpectedly written after %s", imgDelivWorker, imgDelivC2, tc)
+			}
+			for _, n := range names {
+				if _, ok := p.tag(imgDelivHarbor, imgDelivC2+".delivery", n); ok {
+					t.Fatalf("record %s:%s.delivery was unexpectedly written after %s", n, imgDelivC2, tc)
+				}
+			}
+
+			switch tc {
+			case "initial read refused fences siblings", "readback missing after copy", "copy refused fences siblings and records":
+				if len(held) != 0 {
+					t.Fatalf("expected zero held words for %s, got %v", tc, held)
+				}
+				if len(refused) != 1 {
+					t.Fatalf("expected exactly 1 refused word for %s (fenced before siblings/records), got %d: %v", tc, len(refused), refused)
+				}
+			case "readback digest conflict still holds":
+				if len(refused) != 0 {
+					t.Fatalf("expected zero refused words for conflict, got %v", refused)
+				}
+				if len(held) != 1 || !strings.Contains(held[0], " is "+otherDig+" in Harbor ") {
+					t.Fatalf("held = %v, want single conflict naming %s", held, otherDig)
+				}
+			}
+		})
+	}
+}

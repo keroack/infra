@@ -2336,13 +2336,17 @@ function is_peer_restore() { # name tag
 
 function import_restore() { # name tag digest layout
   local name="$1" tag="$2" expected="$3" layout="$4" reference="$HARBOR/$1:$2" destination status=0 already=false
+  local peer_restore=false
   SET_ID="$name:$tag"
   destination_check restore "$name" "$tag" "" "" || return 0
   SET_ID="$(set_of "$name" "$tag")"
   [[ ! -v "FENCED[$SET_ID]" ]] || return 0
   [[ ! -v "HELD[$SET_ID]" ]] || return 0
-  if is_peer_restore "$name" "$tag" && [[ "${VERIFIED_PEER["$name:$tag"]:-}" != "$expected" ]]; then
-    return 0
+  if is_peer_restore "$name" "$tag"; then
+    peer_restore=true
+    if [[ "${VERIFIED_PEER["$name:$tag"]:-}" != "$expected" ]]; then
+      return 0
+    fi
   fi
   harbor_digest "$reference"
   if ((READ_STATUS == 0)) && [[ "$SERVED" == "$expected" ]]; then
@@ -2350,10 +2354,11 @@ function import_restore() { # name tag digest layout
   fi
   if ((READ_STATUS != 0 && READ_STATUS != 2)); then
     import_refused "$reference"
+    [[ "$peer_restore" != true ]] || FENCED["$SET_ID"]=1
     return 0
   fi
   destination="$HARBOR/$name@$expected"
-  if [[ "$MODE" == restore ]] || is_peer_restore "$name" "$tag"; then
+  if [[ "$MODE" == restore || "$peer_restore" == true ]]; then
     destination="$reference"
   fi
   if ((READ_STATUS == 2)); then
@@ -2362,24 +2367,30 @@ function import_restore() { # name tag digest layout
       "oci:$layout" "docker://$destination" > /dev/null || status=$?
     if ((status)) && [[ "$LAST" != *'configured as immutable'* ]]; then
       import_refused "$reference"
+      [[ "$peer_restore" != true ]] || FENCED["$SET_ID"]=1
       return 0
     fi
     harbor_digest "$reference"
   fi
+  if ((READ_STATUS != 0 && READ_STATUS != 2)) || { ((READ_STATUS == 2)) && [[ "$peer_restore" == true ]]; }; then
+    import_refused "$reference"
+    [[ "$peer_restore" != true ]] || FENCED["$SET_ID"]=1
+    return 0
+  fi
   if ((READ_STATUS == 0)) && [[ "$SERVED" == "$expected" ]]; then
     if [[ "$tag" =~ $RECORD_TAG ]] || { [[ "$tag" =~ ^$COMMIT$ ]] &&
-      { is_peer_restore "$name" "$tag" || jq -e --arg index "$OCI_INDEX" '.manifests[0].mediaType == $index' "$layout/index.json" > /dev/null 2>&1; }; }; then
+      { [[ "$peer_restore" == true ]] || jq -e --arg index "$OCI_INDEX" '.manifests[0].mediaType == $index' "$layout/index.json" > /dev/null 2>&1; }; }; then
       if ! import_closure "$name" "$tag" "$expected"; then
-        if [[ "$tag" =~ $RECORD_TAG ]] || is_peer_restore "$name" "$tag"; then FENCED["$SET_ID"]=1; fi
+        if [[ "$tag" =~ $RECORD_TAG || "$peer_restore" == true ]]; then FENCED["$SET_ID"]=1; fi
         return 0
       fi
     fi
-    if [[ "$MODE" == restore ]] || is_peer_restore "$name" "$tag"; then
+    if [[ "$MODE" == restore || "$peer_restore" == true ]]; then
       word notice "$SET_ID" "$reference: restored from the mirror as $expected"
     elif [[ "$already" == false ]]; then
       word notice "$SET_ID" "$HARBOR/$name@$expected: Harbor lists it and serves no manifest: restored from the mirror"
     fi
-  elif is_peer_restore "$name" "$tag"; then
+  elif [[ "$peer_restore" == true ]]; then
     word held "$SET_ID" "$reference is $SERVED in Harbor and the mirror serves $expected: held, nothing written; an operator decides which digest stands"
   else
     word held "$SET_ID" "$reference: Harbor lists it and serves no manifest, and the mirror's $expected does not \
