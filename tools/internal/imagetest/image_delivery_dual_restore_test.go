@@ -148,6 +148,46 @@ func TestHeavyDeclaredDualIntakeRequiresMatchingSameAttemptReceipt(t *testing.T)
 	}
 }
 
+// Single-platform archives must also fail closed on repeated tar paths and tar extraction errors.
+func TestHeavySinglePlatformArchiveRefusesDuplicateTarPathAndExtractionFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		reason string
+	}{
+		{"duplicate tar path", "repeats the tar path"},
+		{"failed tar extraction", "tar extraction failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewOfflineGitHub(t)
+			builds := imgDelivNewBuilds(t, gh, p.root, "none", nil, "", "")
+			layer := []byte("single-platform " + tc.name)
+			img := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: layer})
+			archiveOpts := &imgDelivOCIArchiveOpts{image: imgDelivOCIImageOpts{layer: layer}}
+			if tc.name == "duplicate tar path" {
+				archiveOpts.duplicate = "blobs/sha256/" + strings.TrimPrefix(imgDelivDigest(img.manifest), "sha256:")
+			}
+			if tc.name == "failed tar extraction" {
+				infratest.FailTarAfterExtraction(t, filepath.Join(p.root, "bin"))
+			}
+			builds.qualify(103, imgDelivC3, imgDelivBuildOpts{archive: archiveOpts})
+			builds.serve(imgDelivC3)
+			imgDelivOfflineDeliveryRoutes(t, p, gh)
+			if res := p.survey(nil); res.ExitCode != 0 {
+				t.Fatalf("survey failed: %s", res.Stderr)
+			}
+			doc := p.fetched(gh)
+			imgDelivAssertJSONEqual(t, doc["sets"], []any{})
+			refused := imgDelivWords(doc, "refused")
+			if len(refused) == 0 || !strings.Contains(refused[0], tc.reason) {
+				t.Fatalf("expected refused reason %q, got words=%v", tc.reason, doc["words"])
+			}
+		})
+	}
+}
+
 // 81. test_dual_intake_selects_the_first_whole_attempt (Heavy, 10i)
 func TestHeavyDualIntakeSelectsTheFirstWholeAttempt(t *testing.T) {
 	t.Parallel()
@@ -1501,6 +1541,55 @@ func TestHeavyMirrorChecksGenericDocumentsTheSurveyOnlyListed(t *testing.T) {
 			),
 			"",
 		},
+		mirrorDocCase{
+			"an index with non-array manifests object",
+			imgDelivImage{
+				manifest: []byte(`{"schemaVersion":2,"manifests":{"bad":1}}`),
+				blobs:    map[string][]byte{imgDelivDigest([]byte(`{"schemaVersion":2,"manifests":{"bad":1}}`)): []byte(`{"schemaVersion":2,"manifests":{"bad":1}}`)},
+			},
+			"its manifest list is invalid",
+		},
+		mirrorDocCase{
+			"an index with non-object manifests entry",
+			func() imgDelivImage {
+				child := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("child")})
+				childDig := imgDelivDigest(child.manifest)
+				raw := []byte(fmt.Sprintf(`{"schemaVersion":2,"manifests":["bad",{"digest":%q}]}`, childDig))
+				blobs := map[string][]byte{imgDelivDigest(raw): raw}
+				for k, v := range child.blobs {
+					blobs[k] = v
+				}
+				return imgDelivImage{manifest: raw, blobs: blobs}
+			}(),
+			"its manifest list is invalid",
+		},
+		mirrorDocCase{
+			"an index exceeding the nesting depth bound",
+			func() imgDelivImage {
+				cur := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("deep leaf")})
+				for range 5 {
+					cur = imgDelivOCIIndex(t, nil, cur)
+				}
+				return cur
+			}(),
+			"its manifest index nesting exceeds the depth bound",
+		},
+		mirrorDocCase{
+			"a manifest with non-object config",
+			imgDelivImage{
+				manifest: []byte(`{"schemaVersion":2,"config":"bad"}`),
+				blobs:    map[string][]byte{imgDelivDigest([]byte(`{"schemaVersion":2,"config":"bad"}`)): []byte(`{"schemaVersion":2,"config":"bad"}`)},
+			},
+			"its config descriptor is invalid",
+		},
+		mirrorDocCase{
+			"a diamond index sharing one valid child manifest",
+			func() imgDelivImage {
+				child := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("shared child")})
+				return imgDelivOCIIndex(t, nil, child, child)
+			}(),
+			"",
+		},
 	)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1554,6 +1643,86 @@ func TestHeavyMirrorChecksGenericDocumentsTheSurveyOnlyListed(t *testing.T) {
 					}
 				}
 				imgDelivAssertJSONEqual(t, doc["words"], []any{})
+				if tc.name == "a diamond index sharing one valid child manifest" {
+					childDig := imgDelivParseJSONMap(t, tc.image.manifest)["manifests"].([]any)[0].(map[string]any)["digest"].(string)
+					childRef := fmt.Sprintf("docker://%s@%s", imgDelivHarborImage, childDig)
+					inspects := 0
+					for _, c := range p.calls()[start:] {
+						if len(c) > 0 && c[0] == "inspect" && !slices.Contains(c, "--config") && c[len(c)-1] == childRef {
+							inspects++
+						}
+					}
+					if inspects != 1 {
+						t.Fatalf("expected shared diamond child %s inspected once, got %d", childDig, inspects)
+					}
+				}
+			}
+		})
+	}
+}
+
+// forwarded_documents must verify SHA-256 on both inspected manifests and configs, failing closed
+// on tampered bytes (including forged cyclic child manifests) without copying to the mirror.
+func TestHeavyMirrorForwardedDocumentsVerifiesManifestAndConfigDigests(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		tamperCfg bool
+		selfCycle bool
+		wantFault string
+	}{
+		{"tampered child manifest bytes", false, false, "the manifest does not hash to"},
+		{"tampered config bytes", true, false, "the config does not hash to"},
+		{"forged cyclic index manifest", false, true, "the manifest does not hash to"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewGitHub(t)
+			child := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("digest check " + tc.name)})
+			var seeded imgDelivImage
+			if tc.tamperCfg {
+				seeded = child
+			} else {
+				seeded = imgDelivOCIIndex(t, nil, child)
+			}
+			root := p.seed(imgDelivHarbor, "latest", seeded, false)
+			imgDelivNewBuilds(t, gh, p.root, "none", nil, "", "").serve(imgDelivC3)
+			if res := p.survey(nil); res.ExitCode != 0 {
+				t.Fatalf("survey failed: %s", res.Stderr)
+			}
+			p.fetched(gh)
+			p.imported()
+
+			// Corrupt the Harbor blob in place after survey so skopeo inspect returns mismatched bytes.
+			if tc.tamperCfg {
+				cfgDig := imgDelivParseJSONMap(t, child.manifest)["config"].(map[string]any)["digest"].(string)
+				blobPath := filepath.Join(p.registries, imgDelivHarbor, "blobs", strings.TrimPrefix(cfgDig, "sha256:"))
+				infratest.WriteFile(t, blobPath, []byte(`{"os":"linux","architecture":"amd64","tampered":true}`), 0o644)
+			} else {
+				childDig := imgDelivDigest(child.manifest)
+				blobPath := filepath.Join(p.registries, imgDelivHarbor, "blobs", strings.TrimPrefix(childDig, "sha256:"))
+				if tc.selfCycle {
+					infratest.WriteFile(t, blobPath, []byte(fmt.Sprintf(`{"schemaVersion":2,"manifests":[{"digest":%q}]}`, root)), 0o644)
+				} else {
+					infratest.WriteFile(t, blobPath, []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`), 0o644)
+				}
+			}
+
+			start := len(p.calls())
+			res, doc := p.mirrored()
+			if res.ExitCode != 1 {
+				t.Fatalf("expected exit 1 for %s, got %d:\nstdout=%s\nstderr=%s", tc.name, res.ExitCode, res.Stdout, res.Stderr)
+			}
+			if _, ok := p.tag("ghcr.io", "latest"); ok {
+				t.Fatalf("tampered image reached mirror")
+			}
+			if len(p.writes(start)) != 0 {
+				t.Fatalf("expected zero mirror writes, got %v", p.writes(start))
+			}
+			refused := imgDelivWords(doc, "refused")
+			if len(refused) != 1 || !strings.Contains(refused[0], tc.wantFault) {
+				t.Fatalf("refused = %v, want substring %q", refused, tc.wantFault)
 			}
 		})
 	}

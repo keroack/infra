@@ -1140,14 +1140,12 @@ function verify_archive() { # archive scratch layout profile
     esac && [[ "$size" =~ ^[0-9]{1,15}$ && "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$time" =~ ^[0-9]{2}:[0-9]{2}$ ]] ||
       FAULT="${FAULT:-entry $path is not part of an OCI layout}"
     [[ -z "$FAULT" ]] || return 0
-    if [[ "$profile" == "$OCI_INDEX" ]]; then
-      path="${path%/}"
-      if [[ -v "seen[$path]" ]]; then
-        FAULT="it repeats the tar path $path"
-        return 0
-      fi
-      seen["$path"]=1
+    path="${path%/}"
+    if [[ -v "seen[$path]" ]]; then
+      FAULT="it repeats the tar path $path"
+      return 0
     fi
+    seen["$path"]=1
     # A sparse member lists its real size (R77-09); the sum stops at 10^18, where bash would wrap.
     listed=$((listed + 10#$size < 10 ** 18 ? listed + 10#$size : 10 ** 18))
   done <<< "$listing"
@@ -1155,8 +1153,7 @@ function verify_archive() { # archive scratch layout profile
   ((listed <= bytes)) || FAULT="its entries list $listed bytes, more than the archive's $bytes"
   [[ -z "$FAULT" ]] || return 0
   mkdir -p -- "$scratch"
-  if ! tar -xf - -C "$scratch" --no-same-owner --no-same-permissions < "$archive" 2> /dev/null &&
-    [[ "$profile" == "$OCI_INDEX" ]]; then
+  if ! tar -xf - -C "$scratch" --no-same-owner --no-same-permissions < "$archive" 2> /dev/null; then
     FAULT="tar extraction failed"
   fi
   chmod -R u+rwX -- "$scratch"
@@ -1454,7 +1451,7 @@ function verify_peer_restore() { # builder commit
   local builder="$1" commit="$2" dir binding run transport declared_dual=false stage_base
   local member target name is_dual expected_digest expected_children staged_ref
   local restore_count restore_digest restore_layout harbor_served
-  local images='[]' document first="" slots="" rec_name rec_tag rec_digest rec_layout
+  local images='[]' document first="" slots="" rec_name rec_tag rec_digest rec_layout newest_mirrored="" c
   local FAULT="" LINK="" ROOT="" CHILDREN=null RECORDED="" RECEIPT_FILE="" RECEIPT_JSON=null RECEIPT_EXTRA='[]'
   local any_record=false missing_member=false missing_record=false
   local -a members=() restore_rows=() candidate_entries=()
@@ -1620,7 +1617,13 @@ function verify_peer_restore() { # builder commit
       word notice "$builder@$commit" "$builder@$commit: images present in the mirror without delivery records yet: waiting for peer publication"
       return 0
     fi
-    if [[ -n "$first" && ! -v "HELD[$builder@$commit]" && "${chain[0]:-}" == "$commit" ]] &&
+    for c in "${chain[@]}"; do
+      if [[ -v "mirrored[$c]" ]]; then
+        newest_mirrored="$c"
+        break
+      fi
+    done
+    if [[ -n "$first" && ! -v "HELD[$builder@$commit]" && "$newest_mirrored" == "$commit" ]] &&
       ! jq -e --arg tag "$commit.delivery" --argjson names "${NAMES_OF[$builder]}" '
         any((.repositories // {}) | to_entries[] | select(.key | IN($names[])) | .value.harbor; has($tag))' "$WORK/survey.json" > /dev/null; then
       word notice "$builder@$commit" "$builder@$commit: delivery records partially mirrored: waiting for peer publication"
@@ -1947,6 +1950,10 @@ contradict its listing: none is taken to be absent, and nothing of $builder is b
   for ((index = ${#walked[@]} - 1; index >= cut; index--)); do
     commit="${walked[index]}"
     [[ -v "pending[$commit]" ]] || continue
+    if [[ "$PEER_FOLLOWER" == true ]]; then
+      hold_record "$builder@$commit" "peer-follower does not publish Harbor pending records"
+      continue
+    fi
     qualify "$builder" "$commit"
     [[ -z "$LIMITED" ]] || return 0
     [[ "$commit" != "$OWED" || "$OUTCOME" != un* ]] || obstruction "$builder" "$commit" "${WHY#no bound run of }" "$head" notice
@@ -2663,28 +2670,57 @@ function reader_pull() { # side name digest [record]
 
 # Inventory hashing was not validation. Read every forwarded index descendant and configuration
 # before the generic path can copy its original digest-addressed bytes.
-function forwarded_documents() { # name digest
-  local name="$1" digest="$2" document config child
+function forwarded_documents() { # name digest [depth]
+  local name="$1" digest="$2" depth="${3:-0}" document config config_digest children_text child
+  local -a children=()
+  if ((depth == 0)); then
+    local -A FORWARDED_VISITED=()
+  fi
+  if ((depth > 4)); then
+    FAULT="its manifest index nesting exceeds the depth bound"
+    return 0
+  fi
+  if [[ -v "FORWARDED_VISITED[$digest]" ]]; then
+    return 0
+  fi
+  FORWARDED_VISITED["$digest"]=1
   document="$(mktemp -p "$STEP_DIR")"
   if ! copy_tool inspect --raw --no-creds "docker://$HARBOR/$name@$digest" > "$document"; then
     FAULT="the copy tool could not pull it ($LAST)"
+  elif [[ "$(sha256 "$document")" != "$digest" ]]; then
+    FAULT="the manifest does not hash to $digest"
   else
     FAULT="$(document_fault "$document" 'its manifest' "$EXACT")" || FAULT='its manifest is not one JSON object'
   fi
-  if [[ -z "$FAULT" ]]; then
-    while IFS= read -r child; do
-      forwarded_documents "$name" "$child"
-      [[ -z "$FAULT" ]] || break
-    done < <(jq -r '.manifests[]?.digest' "$document")
+  if [[ -z "$FAULT" ]] && jq -e 'has("manifests")' "$document" > /dev/null; then
+    if ! children_text="$(jq -er '
+      .manifests
+      | if type != "array" or any(.[]; type != "object" or ((.digest | type == "string" and test("^sha256:[0-9a-f]{64}$")) | not))
+        then error("invalid manifests")
+        else [.[].digest] | join("\n") end' "$document" 2> /dev/null)"; then
+      FAULT="its manifest list is invalid"
+    elif [[ -n "$children_text" ]]; then
+      mapfile -t children <<< "$children_text"
+      for child in "${children[@]}"; do
+        forwarded_documents "$name" "$child" $((depth + 1))
+        [[ -z "$FAULT" ]] || break
+      done
+    fi
   fi
   if [[ -z "$FAULT" ]] && jq -e 'has("config")' "$document" > /dev/null; then
-    config="$(mktemp -p "$STEP_DIR")"
-    if copy_tool inspect --raw --config --no-creds "docker://$HARBOR/$name@$digest" > "$config"; then
-      FAULT="$(document_fault "$config" 'its config' "$EXACT")" || FAULT='its config is not one JSON object'
+    if ! config_digest="$(jq -er '.config | select(type == "object") | .digest | select(type == "string" and test("^sha256:[0-9a-f]{64}$"))' "$document" 2> /dev/null)"; then
+      FAULT="its config descriptor is invalid"
     else
-      FAULT="the copy tool could not pull it ($LAST)"
+      config="$(mktemp -p "$STEP_DIR")"
+      if ! copy_tool inspect --raw --config --no-creds "docker://$HARBOR/$name@$digest" > "$config"; then
+        FAULT="the copy tool could not pull it ($LAST)"
+      elif [[ "$(sha256 "$config")" != "$config_digest" ]]; then
+        FAULT="the config does not hash to $config_digest"
+      else
+        FAULT="$(document_fault "$config" 'its config' "$EXACT")" || FAULT='its config is not one JSON object'
+      fi
+      rm -f -- "$config"
     fi
-    rm -f -- "$config"
   fi
   rm -f -- "$document"
 }

@@ -490,6 +490,7 @@ func TestHeavyPeerFollowerHandlesPreMirrorRaceWithoutRefusal(t *testing.T) {
 	cases := []string{
 		"staged on source-registry not yet in mirror",
 		"mid-mirror images present before delivery records",
+		"mid-mirror partial delivery records while newer commit landed on main",
 		"syncs mirrored C2 while waiting for newer staged C3",
 		"invalid staged receipt on newer commit still refuses",
 	}
@@ -523,8 +524,9 @@ func TestHeavyPeerFollowerHandlesPreMirrorRaceWithoutRefusal(t *testing.T) {
 			builds := imgDelivNewBuilds(t, gh, p.root, "checks", targets, "", "")
 			imgDelivSetDescriptorPeer(builds, imgDelivPeerHost, entries)
 
-			if tc == "syncs mirrored C2 while waiting for newer staged C3" {
-				// C2 is built and already mirrored in GHCR (absent in Harbor).
+			if tc == "syncs mirrored C2 while waiting for newer staged C3" ||
+				tc == "mid-mirror partial delivery records while newer commit landed on main" {
+				// C2 is built and mirrored in GHCR (fully or mid-mirror of .delivery tags), absent in Harbor.
 				receiptC2 := imgDelivPeerStagedReceipt(t, imgDelivPeerHost, imgDelivC2, imgDelivPeerStage, entries)
 				receiptC2Bytes := imgDelivCompactJSONBytes(t, receiptC2)
 				builds.addRun(102, imgDelivC2, imgDelivBuild, 40, map[string]any{"event": "push"})
@@ -541,7 +543,9 @@ func TestHeavyPeerFollowerHandlesPreMirrorRaceWithoutRefusal(t *testing.T) {
 				p.seed("ghcr.io", imgDelivC2, primaryImg, false, imgDelivName)
 				p.seed("ghcr.io", imgDelivC2, workerImg, false, imgDelivWorker)
 				p.seed("ghcr.io", imgDelivC2+".delivery", recC2, false, imgDelivName)
-				p.seed("ghcr.io", imgDelivC2+".delivery", recC2, false, imgDelivWorker)
+				if tc == "syncs mirrored C2 while waiting for newer staged C3" {
+					p.seed("ghcr.io", imgDelivC2+".delivery", recC2, false, imgDelivWorker)
+				}
 
 				// C3 is newer on main, staged on peer, NOT yet mirrored in GHCR.
 				receiptC3 := imgDelivPeerStagedReceipt(t, imgDelivPeerHost, imgDelivC3, imgDelivPeerStage, entries)
@@ -871,5 +875,189 @@ func TestHeavyPeerFollowerRefusesAndFencesImportCopyOrReadbackFailure(t *testing
 				}
 			}
 		})
+	}
+}
+
+// Peer-follower never runs local-publisher bind() on Harbor pending records: it holds them
+// without a refusal so explicit accept rows remain honored, and never publishes locally
+// authored pending records to the mirror.
+func TestHeavyPeerFollowerPendingHarborRecordHoldsHonorsAcceptAndNeverMirrors(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		withStage  bool
+		withAccept bool
+		wantExit   int
+		wantKind   string
+	}{
+		{"staged pending record honors accept row", true, true, 0, "accepted"},
+		{"staged pending record without accept holds", true, false, 1, "held"},
+		{"archive pending record never mirrors to GHCR", false, false, 1, "held"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewOfflineGitHub(t)
+
+			img := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("pending " + tc.name)})
+			entries := []imgDelivStagedEntry{{imgDelivName, imgDelivName, img, "built", false}}
+
+			// C1 already synced in both Harbor and mirror.
+			prevImg := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("c1 synced")})
+			prevRec := imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"c1"}`)}}, nil)
+			for _, host := range []string{imgDelivHarbor, "ghcr.io"} {
+				p.seed(host, imgDelivC1, prevImg, false)
+				p.seed(host, imgDelivC1+".delivery", prevRec, false)
+			}
+
+			builds := imgDelivNewBuilds(t, gh, p.root, "checks", nil, "", "")
+			imgDelivSetDescriptorPeer(builds, imgDelivPeerHost, entries)
+
+			var pendingRec imgDelivImage
+			if tc.withStage {
+				receiptDoc := imgDelivPeerStagedReceipt(t, imgDelivPeerHost, imgDelivC2, imgDelivPeerStage, entries)
+				receiptBytes := imgDelivCompactJSONBytes(t, receiptDoc)
+				builds.addRun(102, imgDelivC2, imgDelivBuild, 20, map[string]any{"event": "push"})
+				builds.addRun(202, imgDelivC2, imgDelivChecks, 30, map[string]any{"event": "push"})
+				builds.addArtifact(102, 1021, imgDelivC2, "images-receipt.json", receiptBytes, nil)
+				pendingRec, _ = imgDelivPeerDeliveryRecord(t, imgDelivPeerRecordOpts{
+					commit:      imgDelivC2,
+					harborHost:  imgDelivHarbor,
+					buildRun:    102,
+					checksRun:   202,
+					entries:     entries,
+					receiptID:   1021,
+					receiptData: receiptBytes,
+				})
+			} else {
+				archivePath := filepath.Join(t.TempDir(), imgDelivName+".oci.tar")
+				imgDelivOCIArchive(t, archivePath, imgDelivOCIArchiveOpts{image: imgDelivOCIImageOpts{layer: []byte("pending " + tc.name)}})
+				archiveBytes, err := os.ReadFile(archivePath)
+				if err != nil {
+					t.Fatalf("read archive: %v", err)
+				}
+				builds.addRun(102, imgDelivC2, imgDelivBuild, 20, map[string]any{"event": "push"})
+				builds.addRun(202, imgDelivC2, imgDelivChecks, 30, map[string]any{"event": "push"})
+				builds.addArtifact(102, 1020, imgDelivC2, imgDelivName+".oci.tar", archiveBytes, nil)
+				pendingRec, _ = imgDelivPeerDeliveryRecord(t, imgDelivPeerRecordOpts{
+					commit:     imgDelivC2,
+					harborHost: imgDelivHarbor,
+					buildRun:   102,
+					checksRun:  202,
+					entries:    entries,
+					archives: map[string]map[string]any{
+						imgDelivName: {"id": 1020, "name": imgDelivName + ".oci.tar", "digest": imgDelivDigest(archiveBytes), "bytes": len(archiveBytes)},
+					},
+				})
+			}
+			builds.serve(imgDelivC2, imgDelivC1)
+			imgDelivOfflineDeliveryRoutes(t, p, gh)
+
+			// Seed Harbor-only pending C2 image and C2.delivery record (absent from ghcr.io).
+			p.seed(imgDelivHarbor, imgDelivC2, img, false)
+			pendingDig := p.seed(imgDelivHarbor, imgDelivC2+".delivery", pendingRec, false)
+
+			var extra []string
+			if tc.withAccept {
+				extra = append(extra, imgDelivAcceptRow(imgDelivName, imgDelivC2+".delivery", pendingDig))
+			}
+			imgDelivWritePeerFollowerTable(t, p, []string{imgDelivName}, "checks", tc.withStage, extra...)
+
+			start := len(p.calls())
+			res, _ := p.fullPass(gh)
+			if res.ExitCode != tc.wantExit {
+				t.Fatalf("exit = %d, want %d:\nstdout=%s\nstderr=%s", res.ExitCode, tc.wantExit, res.Stdout, res.Stderr)
+			}
+			fetchDoc := p.document("fetch")
+			imgDelivAssertJSONEqual(t, fetchDoc["sets"], []any{})
+			if got := imgDelivWords(fetchDoc, tc.wantKind); len(got) != 1 || !strings.Contains(got[0], "peer-follower does not publish Harbor pending records") {
+				t.Fatalf("expected 1 %s word explaining peer-follower pending hold, got words=%v", tc.wantKind, fetchDoc["words"])
+			}
+			if len(p.writes(start)) != 0 {
+				t.Fatalf("peer-follower must not write on Harbor pending record, got %v", p.writes(start))
+			}
+			if _, ok := p.tag("ghcr.io", imgDelivC2); ok {
+				t.Fatalf("peer-follower unexpectedly mirrored Harbor pending image to ghcr.io")
+			}
+			if _, ok := p.tag("ghcr.io", imgDelivC2+".delivery"); ok {
+				t.Fatalf("peer-follower unexpectedly mirrored Harbor pending record to ghcr.io")
+			}
+		})
+	}
+}
+
+// An older commit missing a sibling delivery record behind an already-mirrored newer commit
+// must still be refused (not treated as an in-flight mid-mirror race).
+func TestHeavyPeerFollowerRefusesOlderPartialDeliveryBehindMirroredNewerCommit(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	gh := imgDelivNewOfflineGitHub(t)
+
+	primaryImg := imgDelivDualIndex(t, "complete")
+	workerImg := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("worker older partial")})
+	entries := []imgDelivStagedEntry{
+		{imgDelivName, imgDelivName, primaryImg, "built", true},
+		{imgDelivWorker, imgDelivWorker, workerImg, "reused", false},
+	}
+	targets := []imgDelivTargetPair{{imgDelivName, imgDelivName}, {imgDelivWorker, imgDelivWorker}}
+	names := []string{imgDelivName, imgDelivWorker}
+
+	imgDelivWritePeerFollowerTable(t, p, names, "checks", true, "profile "+imgDelivName+" dual")
+
+	builds := imgDelivNewBuilds(t, gh, p.root, "checks", targets, "", "")
+	imgDelivSetDescriptorPeer(builds, imgDelivPeerHost, entries)
+
+	// C3 is already fully mirrored and synced in both registries.
+	receiptC3 := imgDelivPeerStagedReceipt(t, imgDelivPeerHost, imgDelivC3, imgDelivPeerStage, entries)
+	receiptC3Bytes := imgDelivCompactJSONBytes(t, receiptC3)
+	builds.addRun(103, imgDelivC3, imgDelivBuild, 10, map[string]any{"event": "push"})
+	builds.addRun(203, imgDelivC3, imgDelivChecks, 15, map[string]any{"event": "push"})
+	builds.addArtifact(103, 1031, imgDelivC3, "images-receipt.json", receiptC3Bytes, nil)
+	recC3, _ := imgDelivPeerDeliveryRecord(t, imgDelivPeerRecordOpts{
+		commit:      imgDelivC3,
+		buildRun:    103,
+		checksRun:   203,
+		entries:     entries,
+		receiptID:   1031,
+		receiptData: receiptC3Bytes,
+	})
+	for _, host := range []string{imgDelivHarbor, "ghcr.io"} {
+		p.seed(host, imgDelivC3, primaryImg, false, imgDelivName)
+		p.seed(host, imgDelivC3, workerImg, false, imgDelivWorker)
+		p.seed(host, imgDelivC3+".delivery", recC3, false, imgDelivName)
+		p.seed(host, imgDelivC3+".delivery", recC3, false, imgDelivWorker)
+	}
+
+	// Older C2 has images and only ONE member's .delivery record in ghcr.io (absent in Harbor).
+	receiptC2 := imgDelivPeerStagedReceipt(t, imgDelivPeerHost, imgDelivC2, imgDelivPeerStage, entries)
+	receiptC2Bytes := imgDelivCompactJSONBytes(t, receiptC2)
+	builds.addRun(102, imgDelivC2, imgDelivBuild, 40, map[string]any{"event": "push"})
+	builds.addRun(202, imgDelivC2, imgDelivChecks, 50, map[string]any{"event": "push"})
+	builds.addArtifact(102, 1021, imgDelivC2, "images-receipt.json", receiptC2Bytes, nil)
+	recC2, _ := imgDelivPeerDeliveryRecord(t, imgDelivPeerRecordOpts{
+		commit:      imgDelivC2,
+		buildRun:    102,
+		checksRun:   202,
+		entries:     entries,
+		receiptID:   1021,
+		receiptData: receiptC2Bytes,
+	})
+	p.seed("ghcr.io", imgDelivC2, primaryImg, false, imgDelivName)
+	p.seed("ghcr.io", imgDelivC2, workerImg, false, imgDelivWorker)
+	p.seed("ghcr.io", imgDelivC2+".delivery", recC2, false, imgDelivName)
+	builds.serve(imgDelivC3, imgDelivC2, imgDelivC1)
+	imgDelivOfflineDeliveryRoutes(t, p, gh)
+
+	start := len(p.calls())
+	res, _ := p.fullPass(gh)
+	if res.ExitCode != 1 {
+		t.Fatalf("expected exit 1 refusing older partial C2 behind mirrored C3, got %d:\nstdout=%s\nstderr=%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	if got := imgDelivWords(p.document("fetch"), "refused"); len(got) == 0 || !strings.Contains(got[0], "missing one or more declared delivery records") {
+		t.Fatalf("expected refused word for older partial C2, got words=%v", p.document("fetch")["words"])
+	}
+	if len(p.writes(start)) != 0 {
+		t.Fatalf("expected zero writes, got %v", p.writes(start))
 	}
 }
