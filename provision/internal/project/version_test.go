@@ -323,3 +323,37 @@ func TestCheckVersionsReleaseTagParityGuard(t *testing.T) {
 		t.Fatalf("mismatched tag on HEAD passed: problems=%v err=%v", problems, err)
 	}
 }
+
+func TestCheckVersionsScrubsGitLocalEnvVars(t *testing.T) {
+	registry := loadRegistry(t)
+	target := committedRepo(t, map[string]string{
+		".keroack/project.toml": "[project]\nschema = 1\nname = \"target\"\n",
+		"go.mod":                "module target\n\ngo 1.27\n",
+		"version.txt":           "v0.5.0\n",
+	})
+	other := committedRepo(t, map[string]string{
+		".keroack/project.toml": "[project]\nschema = 1\nname = \"other\"\n",
+		"go.mod":                "module other\n\ngo 1.27\n",
+		"version.txt":           "v0.1.0\n",
+	})
+	gitRun(t, other, "tag", "v9.9.9")
+
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(other, ".git", "index"))
+
+	// Clean target repo must pass despite GIT_DIR pointing at another repo with a mismatched HEAD tag.
+	if problems, err := registry.CheckVersions(target, VersionCheckOptions{}); err != nil || len(problems) != 0 {
+		t.Fatalf("CheckVersions read ambient GIT_DIR repo instead of target root: problems=%v err=%v", problems, err)
+	}
+
+	// Downgrading target version.txt below target's HEAD (v0.5.0 -> v0.4.0) must still fail even though
+	// ambient GIT_DIR's repo is at v0.1.0.
+	if err := os.WriteFile(filepath.Join(target, "version.txt"), []byte("v0.4.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := registry.CheckVersions(target, VersionCheckOptions{})
+	if err != nil || len(problems) == 0 || !strings.Contains(problems[0], "advance monotonically") {
+		t.Fatalf("downgrade in target repo missed under ambient GIT_DIR: problems=%v err=%v", problems, err)
+	}
+}

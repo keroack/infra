@@ -529,6 +529,86 @@ func TestHeavyRefreshRendersMultiImageWorkflow(t *testing.T) {
 	}
 }
 
+// Non-scoped multi-image refresh must read both targets and runner from the working tree
+// when .keroack/images.json is present, preventing split-brain renders before git add and
+// infra-drift failures immediately after staging.
+func TestHeavyRefreshMultiImageUsesWorkingTreeDescriptor(t *testing.T) {
+	source := infraTemplates(t)
+	root := filepath.Join(t.TempDir(), "consumer")
+	if status, out, stderr := creationRun(t, source, root, "go-module"); status != 0 {
+		t.Fatalf("create: %d %s %s", status, out, stderr)
+	}
+	const workflow = ".github/workflows/build-image.yaml"
+	const oneTarget = `{"schema":1,"bake_file":"docker-bake.json","images":{"api":{"repository":"registry.example.invalid/p/api","build_paths":["Dockerfile"]}}}`
+	const twoTargets = `{"schema":1,"bake_file":"docker-bake.json","runner":"ubuntu-24.04-4c-8g","images":{"api":{"repository":"registry.example.invalid/p/api","build_paths":["Dockerfile"]},"web":{"repository":"registry.example.invalid/p/web","build_paths":["web/Dockerfile"]}}}`
+	const threeTargets = `{"schema":1,"bake_file":"docker-bake.json","runner":"ubuntu-24.04-8c-16g","images":{"api":{"repository":"registry.example.invalid/p/api","build_paths":["Dockerfile"]},"web":{"repository":"registry.example.invalid/p/web","build_paths":["web/Dockerfile"]},"worker":{"repository":"registry.example.invalid/p/worker","build_paths":["worker/Dockerfile"]}}}`
+
+	// Commit a 1-target descriptor.
+	refreshWrite(t, root, ".keroack/images.json", oneTarget)
+	refreshGit(t, root, "add", ".keroack/images.json")
+	if status, out, stderr := refreshApply(t, source, root); status != 0 {
+		t.Fatalf("initial refresh: %d %s %s", status, out, stderr)
+	}
+	refreshGit(t, root, "add", ".")
+	refreshGit(t, root, "commit", "-qm", "single image target")
+
+	// Add a 2nd target and runner in the working tree WITHOUT git add, then refresh.
+	refreshWrite(t, root, ".keroack/images.json", twoTargets)
+	if status, out, stderr := refreshApply(t, source, root); status != 0 {
+		t.Fatalf("refresh after unstaged 2nd target: %d %s %s", status, out, stderr)
+	}
+	rendered, err := os.ReadFile(filepath.Join(root, workflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"runs-on: ubuntu-24.04-4c-8g\n",
+		"Upload the api image archive\n",
+		"Upload the web image archive\n",
+	} {
+		if !strings.Contains(string(rendered), want) {
+			t.Fatalf("unstaged 2-target refresh missing %q:\n%s", want, rendered)
+		}
+	}
+	// Staging .keroack/images.json and build-image.yaml must pass refresh --check with zero drift.
+	refreshGit(t, root, "add", ".keroack/images.json", workflow)
+	if status, out, stderr := refreshRun(t, source, root); status != 0 {
+		t.Fatalf("refresh --check failed after staging 2-target workflow: %d %s %s", status, out, stderr)
+	}
+
+	// Add a 3rd target and change runner in working tree WITHOUT git add, then refresh and stage.
+	refreshWrite(t, root, ".keroack/images.json", threeTargets)
+	if status, out, stderr := refreshApply(t, source, root); status != 0 {
+		t.Fatalf("refresh after unstaged 3rd target: %d %s %s", status, out, stderr)
+	}
+	rendered, err = os.ReadFile(filepath.Join(root, workflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"runs-on: ubuntu-24.04-8c-16g\n",
+		"Upload the api image archive\n",
+		"Upload the web image archive\n",
+		"Upload the worker image archive\n",
+	} {
+		if !strings.Contains(string(rendered), want) {
+			t.Fatalf("unstaged 3-target refresh missing %q:\n%s", want, rendered)
+		}
+	}
+	refreshGit(t, root, "add", ".keroack/images.json", workflow)
+	if status, out, stderr := refreshRun(t, source, root); status != 0 {
+		t.Fatalf("refresh --check failed after staging 3-target workflow: %d %s %s", status, out, stderr)
+	}
+
+	// Removing working-tree .keroack/images.json falls back cleanly to the staged multi-image blob.
+	if err := os.Remove(filepath.Join(root, ".keroack/images.json")); err != nil {
+		t.Fatal(err)
+	}
+	if status, out, stderr := refreshRun(t, source, root); status != 0 {
+		t.Fatalf("refresh --check failed when falling back to staged multi-image blob: %d %s %s", status, out, stderr)
+	}
+}
+
 // A project that stops being a service loses the service skills at its next refresh: --check
 // names each link refresh wrote for them, refresh removes them from the worktree and the index,
 // and the skills every project links stay, as does a skill of the project's own.

@@ -123,28 +123,49 @@ func multiImageTargets(descriptor stageImageDescriptor) []string {
 	return targets
 }
 
-// Scoped rendering and its workflow drift check share one index inventory.
-// Multi-image repositories without scoped siblings render per-target archive uploads
-// natively without requiring jq or stage-zero workflow staging.
-func scopedImageWorkflow(root string, git []string, selected source) (data []byte, drift bool, err error) {
-	inventory, blob, descriptor, ok, err := readStagedImageDescriptor(root, git)
-	if err != nil || !ok {
-		return nil, false, err
-	}
+func hasScopedBuildPaths(descriptor stageImageDescriptor) bool {
 	for _, target := range descriptor.Images {
 		for _, path := range target.Paths {
 			if bytes.HasPrefix(bytes.TrimSpace(path), []byte{'{'}) {
-				return renderScopedImageWorkflow(root, git, selected, inventory)
+				return true
 			}
 		}
 	}
-	if targets := multiImageTargets(descriptor); len(targets) > 0 {
-		var runner string
-		if _, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(imageDescriptor))); os.IsNotExist(statErr) {
-			runner, err = parseARCRunner(imageDescriptor, blob)
-		} else {
-			runner, err = readDescriptorRunner(root, imageDescriptor)
+	return false
+}
+
+// Scoped rendering and its workflow drift check share one index inventory.
+// Multi-image repositories without scoped siblings render per-target archive uploads
+// natively from the working tree when present (falling back to the staged descriptor
+// only when absent) without requiring jq or stage-zero workflow staging.
+func scopedImageWorkflow(root string, git []string, selected source) (data []byte, drift bool, err error) {
+	inventory, blob, descriptor, ok, err := readStagedImageDescriptor(root, git)
+	if err != nil {
+		return nil, false, err
+	}
+	if ok && hasScopedBuildPaths(descriptor) {
+		return renderScopedImageWorkflow(root, git, selected, inventory)
+	}
+	descriptorData := blob
+	if _, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(imageDescriptor))); statErr == nil {
+		path, err := PhysicalFile(root, imageDescriptor)
+		if err != nil {
+			return nil, false, err
 		}
+		descriptorData, err = os.ReadFile(path)
+		if err != nil {
+			return nil, false, err
+		}
+	} else if !os.IsNotExist(statErr) {
+		return nil, false, statErr
+	}
+	if descriptorData == nil {
+		return nil, false, nil
+	}
+	var active stageImageDescriptor
+	_ = json.Unmarshal(descriptorData, &active)
+	if targets := multiImageTargets(active); len(targets) > 0 {
+		runner, err := parseARCRunner(imageDescriptor, descriptorData)
 		if err != nil {
 			return nil, false, err
 		}

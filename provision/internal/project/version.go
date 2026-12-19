@@ -334,8 +334,12 @@ func readWorkingVersion(root, rel string, required, noSymlinks bool) (SemVer, st
 }
 
 func versionGit(root string, args ...string) ([]byte, error) {
+	environment, err := gitEnvironment()
+	if err != nil {
+		return nil, err
+	}
 	cmd := exec.Command("git", append([]string{"--no-replace-objects", "--no-optional-locks", "-C", root}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull)
+	cmd.Env = append(environment, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull)
 	return cmd.Output()
 }
 

@@ -22,6 +22,8 @@ SWEPT_ENGINES=""
 WORKDIR=""
 ACTIVE_PRODUCER_PID=""
 ACTIVE_CONSUMER_PID=""
+ACTIVE_LOCK=""
+ACTIVE_STAGED=""
 GO_URL=""
 GO_SHA256=""
 GO_SIZE=""
@@ -46,6 +48,14 @@ cleanup() {
     kill "$ACTIVE_CONSUMER_PID" 2> /dev/null || true
     wait "$ACTIVE_CONSUMER_PID" 2> /dev/null || true
     ACTIVE_CONSUMER_PID=""
+  fi
+  if [ -n "$ACTIVE_LOCK" ]; then
+    rm -rf -- "$ACTIVE_LOCK"
+    ACTIVE_LOCK=""
+  fi
+  if [ -n "$ACTIVE_STAGED" ]; then
+    rm -rf -- "$ACTIVE_STAGED"
+    ACTIVE_STAGED=""
   fi
   if [ -n "$WORKDIR" ]; then
     rm -rf -- "$WORKDIR"
@@ -531,12 +541,33 @@ extract_go() {
   [ -f "$unpacked/go/bin/go$EXE" ] && [ -x "$unpacked/go/bin/go$EXE" ] && [ ! -L "$unpacked/go/bin/go$EXE" ] ||
     fail "the Go archive holds no go/bin/go$EXE"
   mkdir -p "$(dirname "$toolchain")"
-  rm -rf -- "$toolchain.keroack-$$"
-  mv "$unpacked" "$toolchain.keroack-$$"
-  if ! mv "$toolchain.keroack-$$" "$toolchain" 2> /dev/null; then
-    rm -rf -- "$toolchain.keroack-$$"
-    [ -x "$toolchain/go/bin/go$EXE" ] || fail "could not place the Go toolchain: $toolchain"
+  staged="$toolchain.keroack-$$"
+  rm -rf -- "$staged"
+  ACTIVE_STAGED=$staged
+  mv "$unpacked" "$staged"
+  lock="$toolchain.lock"
+  lock_held=0
+  tries=0
+  while [ ! -x "$toolchain/go/bin/go$EXE" ]; do
+    if mkdir "$lock" 2> /dev/null; then
+      lock_held=1
+      ACTIVE_LOCK=$lock
+      break
+    fi
+    tries=$((tries + 1))
+    [ "$tries" -lt 50 ] || break
+    if command -v sleep > /dev/null 2>&1; then sleep 0.1 2> /dev/null || sleep 1; fi
+  done
+  if [ "$lock_held" -eq 1 ]; then
+    if [ ! -e "$toolchain" ] && [ ! -L "$toolchain" ]; then
+      mv "$staged" "$toolchain" 2> /dev/null || true
+    fi
+    rm -rf -- "$lock"
+    ACTIVE_LOCK=""
   fi
+  rm -rf -- "$staged"
+  ACTIVE_STAGED=""
+  [ -x "$toolchain/go/bin/go$EXE" ] || fail "could not place the Go toolchain: $toolchain"
 }
 
 # The engine the checkout's sources build, built with the catalog's Go on first use: Go's own
@@ -615,7 +646,11 @@ obtain_engine() {
     rm -f -- "$building"
     fail "could not build the provision engine"
   }
-  mv -f "$building" "$ENGINE"
+  if ! mv -f "$building" "$ENGINE" 2> /dev/null; then
+    rm -f -- "$building"
+    [ -f "$ENGINE" ] && [ -x "$ENGINE" ] && [ ! -L "$ENGINE" ] ||
+      fail "could not place the provision engine: $ENGINE"
+  fi
   if [ "${KEROACK_JOB_IMAGE_CATALOG+x}" ]; then
     printf '%s\n' '::notice::provision engine built in this job: its image holds none for this key' >&2
   fi

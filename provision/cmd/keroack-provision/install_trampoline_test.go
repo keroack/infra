@@ -2961,3 +2961,155 @@ func TestTrampInstallScriptIsPosixSh(t *testing.T) {
 		}
 	}
 }
+
+func TestHeavyTrampExtractGoConcurrentPlacementNeverNests(t *testing.T) {
+	trampRequireSh(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX tar wrapper simulates concurrent extraction race")
+	}
+	realTar, err := exec.LookPath("tar")
+	if err != nil {
+		t.Skip("tar is unavailable")
+	}
+	for _, tc := range []struct {
+		name     string
+		holdLock bool
+	}{
+		{"peer finishes first", false},
+		{"peer holds placement lock briefly", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			archive := filepath.Join(tmpDir, "go.tar.gz")
+			sha := trampWriteGoArchive(t, archive, "", true, "")
+			root := filepath.Join(tmpDir, "checkout")
+			trampWriteInfraCheckout(t, root, sha, "", nil)
+			env := trampBootstrapEnvironment(t, tmpDir)
+			trampSeedGo(t, env, archive, sha)
+
+			enginesDir := filepath.Join(tmpDir, "engines")
+			env["KEROACK_ENGINE_CACHE"] = enginesDir
+			toolchainDir := filepath.Join(enginesDir, "go-"+sha)
+
+			wrappers := filepath.Join(tmpDir, "wrappers")
+			var tarWrapper string
+			if tc.holdLock {
+				tarWrapper = fmt.Sprintf(`#!/bin/sh
+set -eu
+"%s" "$@"
+mkdir -p "%s"
+if [ ! -e "%s" ] && mkdir "%s.lock" 2>/dev/null; then
+  (
+    sleep 0.2
+    mkdir -p "%s"
+    "%s" -xzf "%s" -C "%s"
+    rm -rf -- "%s.lock"
+  ) >/dev/null 2>&1 &
+fi
+`, trampShPosix(realTar), trampShPosix(enginesDir), trampShPosix(toolchainDir), trampShPosix(toolchainDir),
+					trampShPosix(toolchainDir), trampShPosix(realTar), trampShPosix(archive),
+					trampShPosix(toolchainDir), trampShPosix(toolchainDir))
+			} else {
+				tarWrapper = fmt.Sprintf(`#!/bin/sh
+set -eu
+"%s" "$@"
+if [ ! -e "%s" ]; then
+  mkdir -p "%s"
+  "%s" -xzf "%s" -C "%s"
+fi
+`, trampShPosix(realTar), trampShPosix(toolchainDir), trampShPosix(toolchainDir),
+					trampShPosix(realTar), trampShPosix(archive), trampShPosix(toolchainDir))
+			}
+			infratest.WriteStub(t, wrappers, "tar", tarWrapper)
+			env["PATH"] = wrappers + string(os.PathListSeparator) + env["PATH"]
+
+			res := trampRunSh(t, root, env, nil, infratest.PosixPath(filepath.Join(root, "install.sh")), "engine-path")
+			if res.ExitCode != 0 {
+				t.Fatalf("install.sh failed (%d): %s", res.ExitCode, res.Stderr)
+			}
+			entries, err := os.ReadDir(toolchainDir)
+			if err != nil {
+				t.Fatalf("read toolchain dir: %v", err)
+			}
+			var names []string
+			for _, entry := range entries {
+				names = append(names, entry.Name())
+			}
+			if !slices.Equal(names, []string{"go"}) {
+				t.Fatalf("extract_go nested extra entries inside %s: got %v, want [go]", toolchainDir, names)
+			}
+			engineEntries, err := os.ReadDir(enginesDir)
+			if err != nil {
+				t.Fatalf("read engines dir: %v", err)
+			}
+			for _, entry := range engineEntries {
+				if strings.Contains(entry.Name(), ".keroack-") || strings.HasSuffix(entry.Name(), ".lock") {
+					t.Fatalf("extract_go left stale staging/lock entry in %s: %s", enginesDir, entry.Name())
+				}
+			}
+		})
+	}
+}
+
+func TestHeavyTrampEngineConcurrentReplaceFallsBackCleanly(t *testing.T) {
+	trampRequireSh(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX mv wrapper simulates Windows EACCES/EBUSY concurrent engine replacement")
+	}
+	realMv, err := exec.LookPath("mv")
+	if err != nil {
+		t.Skip("mv is unavailable")
+	}
+	tmpDir := t.TempDir()
+	archive := filepath.Join(tmpDir, "go.tar.gz")
+	sha := trampWriteGoArchive(t, archive, "", true, "")
+	root := filepath.Join(tmpDir, "checkout")
+	trampWriteInfraCheckout(t, root, sha, "", nil)
+	env := trampBootstrapEnvironment(t, tmpDir)
+	trampSeedGo(t, env, archive, sha)
+
+	enginesDir := filepath.Join(tmpDir, "engines")
+	env["KEROACK_ENGINE_CACHE"] = enginesDir
+
+	// Wrap mv so moving .keroack-build-* into the final keroack-provision path simulates a peer
+	// already executing $ENGINE (as on Windows EBUSY/EACCES): create executable $ENGINE and fail mv.
+	wrappers := filepath.Join(tmpDir, "wrappers")
+	mvWrapper := fmt.Sprintf(`#!/bin/sh
+set -eu
+for last in "$@"; do :; done
+case $last in
+  */keroack-provision|*/keroack-provision.exe)
+    for src in "$@"; do
+      case $src in
+        */.keroack-build-*)
+          cp "$src" "$last"
+          chmod +x "$last"
+          exit 1
+          ;;
+      esac
+    done
+    ;;
+esac
+exec "%s" "$@"
+`, trampShPosix(realMv))
+	infratest.WriteStub(t, wrappers, "mv", mvWrapper)
+	env["PATH"] = wrappers + string(os.PathListSeparator) + env["PATH"]
+
+	res := trampRunSh(t, root, env, nil, infratest.PosixPath(filepath.Join(root, "install.sh")), "engine-path")
+	if res.ExitCode != 0 {
+		t.Fatalf("install.sh failed when concurrent engine mv returned EBUSY/EACCES (%d): %s", res.ExitCode, res.Stderr)
+	}
+	enginePath := strings.TrimSpace(res.Stdout)
+	if enginePath == "" {
+		t.Fatalf("expected engine path on stdout")
+	}
+	keyEntries, err := os.ReadDir(filepath.Dir(enginePath))
+	if err != nil {
+		t.Fatalf("read engine key dir: %v", err)
+	}
+	for _, entry := range keyEntries {
+		if strings.HasPrefix(entry.Name(), ".keroack-build-") {
+			t.Fatalf("leaked temporary build artifact %s after concurrent mv fallback", entry.Name())
+		}
+	}
+}
