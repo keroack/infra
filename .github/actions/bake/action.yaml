@@ -1,7 +1,7 @@
 name: Bake checks
 description: >-
   Run path-scoped BuildKit Bake check targets declared in .keroack/ci.json across remote mTLS,
-  remote loopback, or local Docker Buildx backends with read-only Harbor layer cache import.
+  remote loopback, or local Docker Buildx backends with gated Harbor CI layer caching.
 inputs:
   targets:
     description: Space-separated check targets to run; empty selects changed targets or all on dispatch.

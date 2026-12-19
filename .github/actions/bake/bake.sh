@@ -1,5 +1,5 @@
 #!/bin/bash
-# Native gap: Docker Bake does not enforce Infra's .keroack/ci.json schema, path-scoped target selection, polymorphic BuildKit backends, or read-only Harbor cache import.
+# Native gap: Docker Bake does not enforce Infra's .keroack/ci.json schema, path-scoped target selection, polymorphic BuildKit backends, or gated Harbor CI layer caching.
 
 set -euo pipefail
 
@@ -290,9 +290,21 @@ function main() {
   local cache_project="${KEROACK_LAYER_CACHE_PROJECT:-}"
   local cache_authfile="${KEROACK_LAYER_CACHE_AUTHFILE:-}"
   local cache_ca="${KEROACK_LAYER_CACHE_CA:-}"
-  if [[ -n "$cache_project" || -n "$cache_authfile" || -n "$cache_ca" ]]; then
+  local cache_mode="${KEROACK_LAYER_CACHE_MODE:-}"
+  local cache_write=false
+  if [[ -n "$cache_project" || -n "$cache_authfile" || -n "$cache_ca" || -n "$cache_mode" ]]; then
     [[ -n "$cache_project" && -n "$cache_authfile" && -n "$cache_ca" ]] ||
       die 'KEROACK_LAYER_CACHE_PROJECT, KEROACK_LAYER_CACHE_AUTHFILE, and KEROACK_LAYER_CACHE_CA must be set together.'
+    case "$cache_mode" in
+      "" | ro) ;;
+      rw)
+        [[ "$backend" != local && "${ACT:-}" != true && "${GITHUB_REF:-}" == refs/heads/main &&
+          ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch) ]] ||
+          die 'KEROACK_LAYER_CACHE_MODE=rw requires remote non-act main push or workflow_dispatch.'
+        cache_write=true
+        ;;
+      *) die "KEROACK_LAYER_CACHE_MODE must be ro or rw: $cache_mode" ;;
+    esac
     image_cache_validate_prefix "$cache_project" ||
       die 'Invalid KEROACK_LAYER_CACHE_PROJECT prefix.'
     local repo_lower="${GITHUB_REPOSITORY:-}" owner
@@ -318,8 +330,16 @@ function main() {
     if [[ -f "$IMAGES_DESCRIPTOR_PATH" && ! -L "$IMAGES_DESCRIPTOR_PATH" ]]; then
       has_images=true
     fi
-    local target cache_source main_hash
+    local target cache_source main_hash ci_hash ci_ref
     for target in "${selected_targets[@]}"; do
+      ci_ref=""
+      if image_cache_valid_component "$target"; then
+        ci_hash="$(sha256_text "$target:refs/heads/main")"
+        ci_ref="${cache_project}/${repo_lower}/ci/${target}:cache-v2-${ci_hash}"
+        set_args+=(
+          --set "${target}.cache-from=type=registry,ref=${ci_ref}"
+        )
+      fi
       cache_source="$(jq -r --arg target "$target" '.checks[$target].cache_source // ""' <<< "$descriptor")"
       if [[ -z "$cache_source" && "$has_images" == true ]]; then
         if jq -e --arg target "$target" '(.images | type == "object") and (.images | has($target))' \
@@ -333,6 +353,11 @@ function main() {
         main_hash="$(sha256_text "$cache_source:refs/heads/main")"
         set_args+=(
           --set "${target}.cache-from=type=registry,ref=${cache_project}/${repo_lower}/${cache_source}:cache-v2-${main_hash}"
+        )
+      fi
+      if [[ "$cache_write" == true && -n "$ci_ref" ]]; then
+        set_args+=(
+          --set "${target}.cache-to=type=registry,ref=${ci_ref},mode=max,compression=zstd,oci-mediatypes=true,force-compression=true,ignore-error=true"
         )
       fi
     done
@@ -350,8 +375,8 @@ function main() {
 
   local -a bake_args=(
     --file "$bake_file"
-    "${set_args[@]}"
     --set '*.cache-to='
+    "${set_args[@]}"
     --set '*.output=type=cacheonly'
     --progress=plain
     "${selected_targets[@]}"

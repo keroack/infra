@@ -28,6 +28,7 @@ var bakeActNeutralEnv = map[string]string{
 	"GITHUB_BEFORE_SHA":            "",
 	"GITHUB_EVENT_NAME":            "",
 	"GITHUB_OUTPUT":                "",
+	"GITHUB_REF":                   "",
 	"GITHUB_REPOSITORY":            "keroack/example",
 	"GITHUB_STEP_SUMMARY":          "",
 	"KEROACK_BUILDKIT_TLS_DIR":     "",
@@ -35,6 +36,7 @@ var bakeActNeutralEnv = map[string]string{
 	"KEROACK_CARGO_BUILD_JOBS":     "",
 	"KEROACK_LAYER_CACHE_AUTHFILE": "",
 	"KEROACK_LAYER_CACHE_CA":       "",
+	"KEROACK_LAYER_CACHE_MODE":     "",
 	"KEROACK_LAYER_CACHE_PROJECT":  "",
 	"TARGETS":                      "",
 }
@@ -743,23 +745,31 @@ func TestHeavyBakeWiresReadonlyHarborCacheFromAndCargoBuildJobs(t *testing.T) {
 	bakeCall := calls[len(calls)-1]
 	argv := bakeCall.Argv
 
+	coreCIHash := bakeActSHA256Hex("core-ci:refs/heads/main")
 	coreHash := bakeActSHA256Hex("core:refs/heads/main")
 	guiHash := bakeActSHA256Hex("gui-ci:refs/heads/main")
+	lintHash := bakeActSHA256Hex("lint:refs/heads/main")
+	expectedCoreCICache := "core-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/core-ci:cache-v2-" + coreCIHash
 	expectedCoreCache := "core-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/core:cache-v2-" + coreHash
+	expectedGuiCICache := "gui-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/gui-ci:cache-v2-" + guiHash
 	expectedGuiCache := "gui-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/gui-ci:cache-v2-" + guiHash
+	expectedLintCICache := "lint.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/lint:cache-v2-" + lintHash
 
-	if !slices.Contains(argv, expectedCoreCache) {
-		t.Fatalf("missing %q in argv %v", expectedCoreCache, argv)
-	}
-	if !slices.Contains(argv, expectedGuiCache) {
-		t.Fatalf("missing %q in argv %v", expectedGuiCache, argv)
-	}
-	for _, arg := range argv {
-		if strings.Contains(arg, "lint.cache-from") {
-			t.Fatalf("unexpected lint.cache-from arg %q in argv %v", arg, argv)
+	for _, wantCache := range []string{
+		expectedCoreCICache,
+		expectedCoreCache,
+		expectedGuiCICache,
+		expectedGuiCache,
+		expectedLintCICache,
+	} {
+		if !slices.Contains(argv, wantCache) {
+			t.Fatalf("missing %q in argv %v", wantCache, argv)
 		}
 	}
-	// Checks must neutralize any cache-to from docker-bake.json and never export cache-to.
+	if slices.Index(argv, expectedCoreCICache) > slices.Index(argv, expectedCoreCache) {
+		t.Fatalf("expected CI check cache-from before release cache_source fallback in argv %v", argv)
+	}
+	// Read-only checks must neutralize any cache-to from docker-bake.json and never export cache-to.
 	var cacheToArgs []string
 	for _, arg := range argv {
 		if strings.Contains(arg, "cache-to") {
@@ -801,6 +811,266 @@ func TestHeavyBakeWiresReadonlyHarborCacheFromAndCargoBuildJobs(t *testing.T) {
 	}
 	if _, err := os.Stat(*bakeCall.Env["DOCKER_CONFIG"]); !os.IsNotExist(err) {
 		t.Fatalf("temp DOCKER_CONFIG %q was not cleaned up", *bakeCall.Env["DOCKER_CONFIG"])
+	}
+
+	// Explicit KEROACK_LAYER_CACHE_MODE=ro on pull_request keeps cache-to strictly empty
+	// while still importing CI check caches and skipping non-OCI check target names.
+	descPath := filepath.Join(repo, ".keroack", "ci.json")
+	desc := infratest.ReadJSONMap(t, descPath)
+	checks := desc["checks"].(map[string]any)
+	checks["MyCheck"] = map[string]any{"paths": []string{"docs"}}
+	infratest.WriteText(t, descPath, bakeActMarshalJSON(t, desc))
+	prRes, prCalls, _ := bakeActRun(t, repo, tmpDir, map[string]string{
+		"GITHUB_EVENT_NAME":            "pull_request",
+		"GITHUB_REF":                   "refs/pull/14/merge",
+		"GITHUB_REPOSITORY":            "Keroack/Example-Repo",
+		"TARGETS":                      "core-ci MyCheck",
+		"BUILDKIT_HOST":                "tcp://127.0.0.1:1234",
+		"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/cache",
+		"KEROACK_LAYER_CACHE_AUTHFILE": authfile,
+		"KEROACK_LAYER_CACHE_CA":       caFile,
+		"KEROACK_LAYER_CACHE_MODE":     "ro",
+	}, true)
+	if prRes.ExitCode != 0 {
+		t.Fatalf("pull_request ro exit = %d, stderr = %s", prRes.ExitCode, prRes.Stderr)
+	}
+	prArgv := prCalls[len(prCalls)-1].Argv
+	if !slices.Contains(prArgv, expectedCoreCICache) || !slices.Contains(prArgv, expectedCoreCache) {
+		t.Fatalf("pull_request missing CI/release cache-from in argv %v", prArgv)
+	}
+	for _, arg := range prArgv {
+		if strings.Contains(arg, "MyCheck.cache-") {
+			t.Fatalf("unexpected cache arg for non-OCI target name: %q in argv %v", arg, prArgv)
+		}
+	}
+	var prCacheTo []string
+	for _, arg := range prArgv {
+		if strings.Contains(arg, "cache-to") {
+			prCacheTo = append(prCacheTo, arg)
+		}
+	}
+	if !slices.Equal(prCacheTo, []string{"*.cache-to="}) {
+		t.Fatalf("pull_request cache-to args = %v, want [*.cache-to=]", prCacheTo)
+	}
+}
+
+func TestHeavyBakeExportsMainCILayerCacheWhenModeIsRW(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		event   string
+		backend string
+	}{
+		{name: "push-remote-mtls", event: "push", backend: "remote-mtls"},
+		{name: "dispatch-remote-loopback", event: "workflow_dispatch", backend: "remote-loopback"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			bakeActSampleCIRepo(t, repo, true)
+			authfile := filepath.Join(tmpDir, "auth.json")
+			infratest.WriteFile(t, authfile, []byte("{\"auths\":{}}\n"), 0o600)
+			caFile := filepath.Join(tmpDir, "ca.crt")
+			infratest.WriteText(t, caFile, "ca\n")
+
+			env := map[string]string{
+				"GITHUB_EVENT_NAME":            tc.event,
+				"GITHUB_REF":                   "refs/heads/main",
+				"GITHUB_REPOSITORY":            "Keroack/Example-Repo",
+				"TARGETS":                      "core-ci gui-ci lint",
+				"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/cache",
+				"KEROACK_LAYER_CACHE_AUTHFILE": authfile,
+				"KEROACK_LAYER_CACHE_CA":       caFile,
+				"KEROACK_LAYER_CACHE_MODE":     "rw",
+			}
+			if tc.backend == "remote-mtls" {
+				tlsDir := filepath.Join(tmpDir, "tls")
+				for _, name := range []string{"ca.crt", "tls.crt", "tls.key"} {
+					infratest.WriteText(t, filepath.Join(tlsDir, name), "dummy\n")
+				}
+				env["BUILDKIT_HOST"] = "tcp://buildkit.example.invalid:1234"
+				env["KEROACK_BUILDKIT_TLS_DIR"] = tlsDir
+			} else {
+				env["BUILDKIT_HOST"] = "tcp://127.0.0.1:1234"
+			}
+
+			_, calls, outputs := bakeActRun(t, repo, tmpDir, env, true)
+			if !maps.Equal(outputs, map[string]string{"selected": "core-ci gui-ci lint", "skipped": "false"}) {
+				t.Fatalf("outputs = %v", outputs)
+			}
+			argv := calls[len(calls)-1].Argv
+
+			var cacheToArgs []string
+			for _, arg := range argv {
+				if strings.Contains(arg, "cache-to") {
+					cacheToArgs = append(cacheToArgs, arg)
+				}
+			}
+			wantCacheTo := []string{
+				"*.cache-to=",
+				"core-ci.cache-to=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/core-ci:cache-v2-" +
+					bakeActSHA256Hex("core-ci:refs/heads/main") +
+					",mode=max,compression=zstd,oci-mediatypes=true,force-compression=true,ignore-error=true",
+				"gui-ci.cache-to=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/gui-ci:cache-v2-" +
+					bakeActSHA256Hex("gui-ci:refs/heads/main") +
+					",mode=max,compression=zstd,oci-mediatypes=true,force-compression=true,ignore-error=true",
+				"lint.cache-to=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/lint:cache-v2-" +
+					bakeActSHA256Hex("lint:refs/heads/main") +
+					",mode=max,compression=zstd,oci-mediatypes=true,force-compression=true,ignore-error=true",
+			}
+			if !slices.Equal(cacheToArgs, wantCacheTo) {
+				t.Fatalf("cache-to args =\n%v\nwant:\n%v", cacheToArgs, wantCacheTo)
+			}
+			// Release image cache namespace (/gui-ci) must never be a cache-to destination.
+			for _, arg := range cacheToArgs {
+				if strings.Contains(arg, "/example-repo/gui-ci:") || strings.Contains(arg, "/example-repo/core:") {
+					t.Fatalf("CI check cache-to collided with release image cache namespace: %q", arg)
+				}
+			}
+		})
+	}
+}
+
+func TestHeavyBakeFailsClosedOnDisallowedOrInvalidCacheMode(t *testing.T) {
+	cases := []struct {
+		name          string
+		extraEnv      map[string]string
+		omitCacheVars bool
+		expectedError string
+	}{
+		{
+			name: "rw-on-pull-request",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "pull_request",
+				"GITHUB_REF":               "refs/pull/42/merge",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "rw-on-pull-request-even-if-ref-main",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "pull_request",
+				"GITHUB_REF":               "refs/heads/main",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "rw-on-pull-request-target",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "pull_request_target",
+				"GITHUB_REF":               "refs/heads/main",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "rw-on-workflow-run",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "workflow_run",
+				"GITHUB_REF":               "refs/heads/main",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "rw-on-non-main-branch",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "push",
+				"GITHUB_REF":               "refs/heads/feat/pr",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "rw-with-empty-ref",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "push",
+				"GITHUB_REF":               "",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "rw-under-act",
+			extraEnv: map[string]string{
+				"ACT":                      "true",
+				"GITHUB_EVENT_NAME":        "push",
+				"GITHUB_REF":               "refs/heads/main",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "rw-on-local-backend",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "push",
+				"GITHUB_REF":               "refs/heads/main",
+				"BUILDKIT_HOST":            "",
+				"KEROACK_LAYER_CACHE_MODE": "rw",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE=rw requires",
+		},
+		{
+			name: "invalid-mode-value",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "push",
+				"GITHUB_REF":               "refs/heads/main",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "write",
+			},
+			expectedError: "KEROACK_LAYER_CACHE_MODE must be ro or rw",
+		},
+		{
+			name: "mode-without-cache-triple",
+			extraEnv: map[string]string{
+				"GITHUB_EVENT_NAME":        "push",
+				"GITHUB_REF":               "refs/heads/main",
+				"BUILDKIT_HOST":            "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_MODE": "ro",
+			},
+			omitCacheVars: true,
+			expectedError: "must be set together",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			bakeActSampleCIRepo(t, repo, true)
+			authfile := filepath.Join(tmpDir, "auth.json")
+			infratest.WriteFile(t, authfile, []byte("{\"auths\":{}}\n"), 0o600)
+			caFile := filepath.Join(tmpDir, "ca.crt")
+			infratest.WriteText(t, caFile, "ca\n")
+
+			base := map[string]string{
+				"TARGETS": "core-ci",
+			}
+			if !tc.omitCacheVars {
+				base["KEROACK_LAYER_CACHE_PROJECT"] = "registry.example.invalid:18443/cache"
+				base["KEROACK_LAYER_CACHE_AUTHFILE"] = authfile
+				base["KEROACK_LAYER_CACHE_CA"] = caFile
+			}
+			env := infratest.MergeEnv(base, tc.extraEnv)
+			bad, calls, _ := bakeActRun(t, repo, tmpDir, env, false)
+			if bad.ExitCode == 0 {
+				t.Fatalf("expected non-zero exit for %s, stdout=%s stderr=%s", tc.name, bad.Stdout, bad.Stderr)
+			}
+			if !strings.Contains(bad.Stderr, tc.expectedError) {
+				t.Fatalf("stderr = %q, want substring %q", bad.Stderr, tc.expectedError)
+			}
+			if len(calls) != 0 {
+				t.Fatalf("expected zero buildx/docker calls for %s, got %+v", tc.name, calls)
+			}
+		})
 	}
 }
 

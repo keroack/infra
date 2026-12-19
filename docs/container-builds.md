@@ -497,6 +497,17 @@ across regions. An empty region starts cold on a structured `404` cache miss and
 on subsequent builds. Inter-region registry reads and restores remain limited to approved release
 images, their delivery records, and the readiness canary.
 
+When `KEROACK_LAYER_CACHE_PROJECT`, `KEROACK_LAYER_CACHE_AUTHFILE`, and `KEROACK_LAYER_CACHE_CA`
+are set for the `bake` action, each selected check target with an OCI-valid target name imports
+`cache-from` from its disjoint CI cache reference
+`<project>/<owner>/<repo>/ci/<target>:cache-v2-SHA256(<target>:refs/heads/main)` before any
+declared `cache_source` release fallback. `KEROACK_LAYER_CACHE_MODE` defaults to read-only (`ro`
+or unset), neutralizing all `cache-to` entries with `--set '*.cache-to='` so pull requests and
+non-`main` checks never write Harbor cache. Setting `KEROACK_LAYER_CACHE_MODE=rw` requires a
+remote non-act `push` or `workflow_dispatch` on `refs/heads/main` (failing closed otherwise) and
+exports best-effort (`ignore-error=true`) `mode=max` zstd cache solely to each selected target's
+`/ci/<target>` reference.
+
 ## Delivery
 
 The estate's publisher delivers what a product's `main` builds. Cluster runs it on management as a
