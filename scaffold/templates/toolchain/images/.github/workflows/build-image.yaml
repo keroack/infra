@@ -20,12 +20,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: >-
-    ${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
-        && format('build-images-release-{0}', github.sha)) || format('build-images-{0}', github.ref) }}
-  cancel-in-progress: true
-
 jobs:
   build:
     name: Build images
@@ -37,6 +31,11 @@ jobs:
               && github.event.workflow_run.head_branch == 'main'
               && github.event.workflow_run.head_repository.full_name == github.repository
               && github.event.workflow_run.head_sha == github.sha))
+    concurrency:
+      group: >-
+        ${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
+            && format('build-images-release-{0}', github.sha)) || format('build-images-{0}', github.ref) }}
+      cancel-in-progress: true
     runs-on: __ARC_RUNNER__
     timeout-minutes: >-
       ${{ fromJSON((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA

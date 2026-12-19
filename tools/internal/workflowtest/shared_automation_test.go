@@ -2129,7 +2129,18 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 		t.Fatalf("unexpected verify_reproducibility input: %#v", verifyRepro)
 	}
 	sharedAutoAssertJSONValueEqual(t, workflow["permissions"], `{"contents": "read"}`)
-	concurrency := workflow["concurrency"].(map[string]any)
+	if workflow["concurrency"] != nil {
+		t.Fatalf("build-image.yaml must not declare workflow-level concurrency (skipped workflow_run completions would cancel live main builds): %#v", workflow["concurrency"])
+	}
+	jobs := workflow["jobs"].(map[string]any)
+	if len(jobs) != 1 || jobs["build"] == nil {
+		t.Fatalf("expected sole job 'build', got %v", jobs)
+	}
+	job := jobs["build"].(map[string]any)
+	concurrency, ok := job["concurrency"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected job-level concurrency on jobs.build, got %T", job["concurrency"])
+	}
 	wantGroup := strings.Fields(
 		"${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA " +
 			"&& format('build-images-release-{0}', github.sha)) || format('build-images-{0}', github.ref) }}",
@@ -2140,11 +2151,6 @@ func TestSharedAutoImageStubBuildsOnTheRepositoryRunnersAtTheGitlinkAndUploadsFo
 	if concurrency["cancel-in-progress"] != true {
 		t.Fatalf("cancel-in-progress = %v, want true", concurrency["cancel-in-progress"])
 	}
-	jobs := workflow["jobs"].(map[string]any)
-	if len(jobs) != 1 || jobs["build"] == nil {
-		t.Fatalf("expected sole job 'build', got %v", jobs)
-	}
-	job := jobs["build"].(map[string]any)
 	wantIf := strings.Fields(
 		"vars.ACT != 'true' " +
 			"&& vars.KEROACK_ARC_ENABLED == 'true' " +
