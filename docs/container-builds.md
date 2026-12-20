@@ -566,9 +566,11 @@ registry that the builder's descriptor and producer receipts must name. It
 defaults to the Harbor authority in the table. Published images, staging
 reads and credentials use the Harbor destination in the table.
 An optional `stage PREFIX` row enables Harbor LAN staging under Harbor's
-authority: a build run's latest attempt may supply either all unexpired `<target>.oci.tar` archives
-or zero `.oci.tar` artifacts with one live sealed `images-receipt.json` (<= 1 MiB) whose
-`.export.staged` entries `import` verifies atomically before copying directly inside Harbor. A run is bound when GitHub lists it on `main` as a success of the row's
+authority (and, when `restore-peer-registry` is also declared, under that peer Harbor's authority
+for a single-host receipt): a build run's latest attempt may supply either all unexpired
+`<target>.oci.tar` archives or zero `.oci.tar` artifacts with one live sealed `images-receipt.json`
+(<= 1 MiB) whose `.export.staged` entries `import` verifies atomically (authenticating with
+`--harbor-authfile`) before copying into the local Harbor destination. A run is bound when GitHub lists it on `main` as a success of the row's
 workflow, by an admitted event, in the builder's own repository; a successful run that fails one of
 these is refused by name. A commit is qualified when every workflow the row names has a bound run
 for it, and its build run's latest attempt holds one unexpired `<target>.oci.tar` for every target
@@ -710,7 +712,9 @@ operator removal before another restore. Existing tags and read-backs are compar
 conflicting tag is never moved.
 
 An optional `restore-peer-registry AUTHORITY` row admits records from one peer Harbor
-in explicit restore mode. Every member must name the same Harbor, use the table's project
+in explicit restore mode and, when paired with `stage`, admits peer-staged promotion on an
+authoritative publisher (`PEER_FOLLOWER == false`) from that peer's stage prefix into the local
+Harbor destination. Every restored record member must name the same Harbor, use the table's project
 and satisfy the same ownership, commit and digest checks. Survey reads from the mirror,
 and import checks, writes and reads back the exact record in the destination Harbor.
 
@@ -719,11 +723,11 @@ When `source-registry` names a non-local authority and `restore-peer-registry` m
 peer Harbor. `survey` keeps accepted holds unchanged and stages unaccepted mirror-only commit tags
 and `<commit>.delivery` records via bounded pulls while still holding non-commit mirror-only tags.
 `fetch` verifies every staged peer commit against `main`'s first parents, bound workflow runs,
-GitHub's `images-receipt.json` (with `stage` validated against `source-registry`), pulled image
-layouts, and peer-authored `.delivery` records, fencing any mismatch; newer qualified commits
-staged at `source-registry` but not yet mirrored wait with a notice. `import` writes only
-`fetch`-verified peer restores to Harbor tags, enforcing peer record eligibility and anonymous
-reader pulls.
+GitHub's `images-receipt.json` (with `stage` validated against `source-registry` or the local
+Harbor authority), pulled image layouts, and peer-authored `.delivery` records, fencing any
+mismatch; newer qualified commits staged at either authority and not yet mirrored wait with a
+notice. `import` refuses direct build sets on a peer-follower and writes only `fetch`-verified
+peer restores to Harbor tags, enforcing peer record eligibility and anonymous reader pulls.
 
 A restore trusts the mirror's writer. It checks that a record and its members agree and lie
 inside the table; it does not establish that a pass once accepted them.

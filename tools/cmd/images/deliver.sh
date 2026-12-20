@@ -301,7 +301,7 @@ readonly ARTIFACTS_SHAPE="(.artifacts | type == \"array\" and all(.[]; (.id | $I
 
 declare -A ARG=() OWNER=() CHECKS=() EVENTS=() WORKFLOWS=() NAMES_OF=() HELD=() DUAL=() ACCEPTED=() EQUIVALENT=()
 declare -a BUILDERS=()
-MODE=pass WORDS='[]' STAGE_PREFIX="" HARBOR_AUTHORITY="" SOURCE_AUTHORITY="" PEER_FOLLOWER=false
+MODE=pass WORDS='[]' STAGE_PREFIX="" HARBOR_AUTHORITY="" SOURCE_AUTHORITY="" RESTORE_PEER_AUTHORITY="" PEER_FOLLOWER=false
 
 function die() {
   printf '%s\n' "$*" >&2
@@ -317,8 +317,8 @@ function usage() {
     "The delivery table holds one line per key, builder at least once: ${TABLE_KEYS[*]}" \
     'An optional profile NAME dual line selects the dual image profile for a table name.' \
     'An optional source-registry AUTHORITY line sets the producer registry named in descriptors and receipts.' \
-    'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode and enables peer-follower passes when it matches a non-local source-registry.' \
-    'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority.' \
+    'An optional restore-peer-registry AUTHORITY line admits peer records in explicit restore mode, enables peer-follower passes when it matches a non-local source-registry, and admits peer-staged promotion when paired with stage.' \
+    'An optional stage PREFIX line enables Harbor LAN staging under the harbor authority (or restore-peer-registry when declared).' \
     'An optional accept NAME:TAG DIGEST line accepts the hold on that tag while only one registry serves it at DIGEST.' \
     'An optional accept-equivalent NAME:TAG HARBOR MIRROR line accepts that conflict while the indexes differ only in child zstd annotations.'
 }
@@ -481,10 +481,10 @@ function read_table() {
   MIRROR="$mirror/$project"
   SOURCE_AUTHORITY="${registries["source-registry"]:-$HARBOR_AUTHORITY}"
   BUILD_HARBOR="$SOURCE_AUTHORITY/$project"
-  RESTORE_PEER_HARBOR="${registries["restore-peer-registry"]:-}"
-  [[ -z "$RESTORE_PEER_HARBOR" ]] || RESTORE_PEER_HARBOR+="/$project"
+  RESTORE_PEER_AUTHORITY="${registries["restore-peer-registry"]:-}"
+  RESTORE_PEER_HARBOR="${RESTORE_PEER_AUTHORITY:+$RESTORE_PEER_AUTHORITY/$project}"
   PEER_FOLLOWER=false
-  if [[ "$SOURCE_AUTHORITY" != "$HARBOR_AUTHORITY" && "${registries["restore-peer-registry"]:-}" == "$SOURCE_AUTHORITY" ]]; then
+  if [[ "$SOURCE_AUTHORITY" != "$HARBOR_AUTHORITY" && "$RESTORE_PEER_AUTHORITY" == "$SOURCE_AUTHORITY" ]]; then
     PEER_FOLLOWER=true
   fi
 }
@@ -1327,6 +1327,22 @@ function validate_staged_receipt() { # receipt_file commit stage_base members_js
     ' "$1" > /dev/null 2>&1
 }
 
+function resolve_staged_base() { # receipt_file commit builder members_json
+  local authority candidate
+  local -a authorities=("$HARBOR_AUTHORITY")
+  [[ -z "$RESTORE_PEER_AUTHORITY" || "$RESTORE_PEER_AUTHORITY" == "$HARBOR_AUTHORITY" ]] ||
+    authorities+=("$RESTORE_PEER_AUTHORITY")
+  for authority in "${authorities[@]}"; do
+    candidate="${authority}/${STAGE_PREFIX}/${3,,}"
+    if validate_staged_receipt "$1" "$2" "$candidate" "$4"; then
+      STAGE_BASE="$candidate"
+      return 0
+    fi
+  done
+  STAGE_BASE=""
+  return 1
+}
+
 function verify_peer_layout() { # layout digest dual(true|false) children_json
   local layout="$1" digest="$2" dual="$3" expected_children="$4" manifest config child_digest child_manifest child_config observed_children
   FAULT="" LINK=""
@@ -1446,9 +1462,9 @@ function delivery_document() { # builder commit binding images supersedes receip
 }
 
 # Verify one commit staged from the mirror on a peer-follower against main ancestry, GitHub
-# qualification, producer receipt at SOURCE_AUTHORITY, image layout digests, and .delivery records.
+# qualification, producer receipt at SOURCE_AUTHORITY or local HARBOR_AUTHORITY, image layout digests, and .delivery records.
 function verify_peer_restore() { # builder commit
-  local builder="$1" commit="$2" dir binding run transport declared_dual=false stage_base
+  local builder="$1" commit="$2" dir binding run transport declared_dual=false STAGE_BASE=""
   local member target name is_dual expected_digest expected_children staged_ref
   local restore_count restore_digest restore_layout harbor_served
   local images='[]' document first="" slots="" rec_name rec_tag rec_digest rec_layout newest_mirrored="" c
@@ -1489,8 +1505,7 @@ function verify_peer_restore() { # builder commit
   fi
   mapfile -t members < <(jq -c '.members[]' <<< "$binding")
   if [[ "$transport" == staged ]]; then
-    stage_base="${SOURCE_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
-    if ! validate_staged_receipt "$RECEIPT_FILE" "$commit" "$stage_base" "$(jq -c '.members' <<< "$binding")"; then
+    if ! resolve_staged_base "$RECEIPT_FILE" "$commit" "$builder" "$(jq -c '.members' <<< "$binding")"; then
       rm -rf -- "$dir"
       word refused "$builder@$commit" "$builder@$commit run $run: its staged producer receipt is invalid or does not match the declared targets: refused" true
       return 0
@@ -1499,7 +1514,7 @@ function verify_peer_restore() { # builder commit
       read -r target name is_dual < <(jq -r '"\(.target) \(.name) \(.dual == true)"' <<< "$member")
       ROOT="$(jq -r --arg t "$target" '.export.staged[$t].digest' "$RECEIPT_FILE")"
       CHILDREN="$(jq -c --arg t "$target" '.export.staged[$t].children // null' "$RECEIPT_FILE")"
-      staged_ref="$stage_base/$target@$ROOT"
+      staged_ref="$STAGE_BASE/$target@$ROOT"
       images="$(jq -c --arg target "$target" --arg name "$name" --argjson run "$run" --arg digest "$ROOT" \
         --arg staged "$staged_ref" --argjson dual "$is_dual" --argjson children "$CHILDREN" '
         . + [{target: $target, name: $name, run: $run, digest: $digest, staged: $staged, dual: $dual}
@@ -1640,7 +1655,7 @@ function verify_peer_restore() { # builder commit
 # Validate a newer unmirrored commit on main for a peer-follower: a valid staged or built peer
 # candidate waits with a notice instead of failing the pass during the pre-mirror window.
 function check_peer_candidate() { # builder commit binding
-  local builder="$1" commit="$2" binding="$3" dir run transport declared_dual=false stage_base
+  local builder="$1" commit="$2" binding="$3" dir run transport declared_dual=false STAGE_BASE=""
   local RECEIPT_FILE="" RECEIPT_JSON=null RECEIPT_EXTRA='[]'
   REFUSAL="" WHY=""
   run="$(jq .run.id <<< "$binding")"
@@ -1657,15 +1672,14 @@ function check_peer_candidate() { # builder commit binding
     rm -rf -- "$dir"
     return 0
   fi
-  stage_base="${SOURCE_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
-  if ! validate_staged_receipt "$RECEIPT_FILE" "$commit" "$stage_base" "$(jq -c '.members' <<< "$binding")"; then
+  if ! resolve_staged_base "$RECEIPT_FILE" "$commit" "$builder" "$(jq -c '.members' <<< "$binding")"; then
     REFUSAL="$builder@$commit run $run: its staged producer receipt is invalid or does not match the declared targets: refused"
     WHY="$REFUSAL"
     rm -rf -- "$dir"
     return 0
   fi
   rm -rf -- "$dir"
-  word notice "$builder@$commit" "$builder@$commit: staged at $SOURCE_AUTHORITY and not yet in the mirror: waiting for peer publication"
+  word notice "$builder@$commit" "$builder@$commit: staged at ${STAGE_BASE%%/*} and not yet in the mirror: waiting for peer publication"
 }
 
 # Binds a qualified commit (7.3, steps 3 to 7): each member's verified layout and the set's record,
@@ -1674,7 +1688,7 @@ function check_peer_candidate() { # builder commit binding
 function bind() { # builder commit binding supersedes (JSON), null for a pending commit
   local builder="$1" commit="$2" binding="$3" dir member target name served receipt=null
   local record="" layout="" images='[]' extra='[]' document first="" pulled="" slots="" run
-  local declared_dual=false receipt_file="" transport stage_base="" staged_ref="" is_dual
+  local declared_dual=false receipt_file="" transport STAGE_BASE="" staged_ref="" is_dual
   local RECEIPT_FILE="" RECEIPT_JSON=null RECEIPT_EXTRA='[]'
   local -a members
   REFUSAL="" WHY=""
@@ -1698,8 +1712,7 @@ function bind() { # builder commit binding supersedes (JSON), null for a pending
   fi
   mapfile -t members < <(jq -c '.members[]' <<< "$binding")
   if [[ "$transport" == staged ]]; then
-    stage_base="${HARBOR_AUTHORITY}/${STAGE_PREFIX}/${builder,,}"
-    if ! validate_staged_receipt "$receipt_file" "$commit" "$stage_base" "$(jq -c '.members' <<< "$binding")"; then
+    if ! resolve_staged_base "$receipt_file" "$commit" "$builder" "$(jq -c '.members' <<< "$binding")"; then
       REFUSAL="$builder@$commit run $run: its staged producer receipt is invalid or does not match the declared targets: refused"
       WHY="$REFUSAL"
       rm -rf -- "$dir"
@@ -1717,7 +1730,7 @@ deletes the tag where it does not"
         rm -rf -- "$dir"
         return 0
       fi
-      staged_ref="$stage_base/$target@$ROOT"
+      staged_ref="$STAGE_BASE/$target@$ROOT"
       images="$(jq -c --arg target "$target" --arg name "$name" --argjson run "$run" --arg digest "$ROOT" \
         --arg staged "$staged_ref" --argjson dual "$is_dual" --argjson children "$CHILDREN" '
         . + [{target: $target, name: $name, run: $run, digest: $digest, staged: $staged, dual: $dual}
@@ -2194,7 +2207,7 @@ names $SERVED: held, nothing written; an operator decides which digest stands an
 
 function verify_staged_member() { # member builder commit
   local member="$1" builder="$2" commit="$3" target name digest staged dual children expected_dual=false
-  local reference expected_staged manifest="$STEP_DIR/staged-manifest" config="$STEP_DIR/staged-config"
+  local reference expected_staged peer_staged="" manifest="$STEP_DIR/staged-manifest" config="$STEP_DIR/staged-config"
   local fault="" expected_cfg_digest expected_cfg_size actual_cfg_size scratch descriptor observed_children
   local FAULT="" LINK="" CLOSURE=""
   local -a READ=(--authfile "${ARG["--harbor-authfile"]}")
@@ -2215,8 +2228,11 @@ function verify_staged_member() { # member builder commit
     return 1
   fi
   expected_staged="${HARBOR_AUTHORITY}/${STAGE_PREFIX}/${builder,,}/$target@$digest"
-  if [[ "$staged" != "$expected_staged" ]]; then
-    import_refused "$reference" "staged reference $staged does not match expected $expected_staged"
+  if [[ -n "$RESTORE_PEER_AUTHORITY" && "$RESTORE_PEER_AUTHORITY" != "$HARBOR_AUTHORITY" ]]; then
+    peer_staged="${RESTORE_PEER_AUTHORITY}/${STAGE_PREFIX}/${builder,,}/$target@$digest"
+  fi
+  if [[ "$staged" != "$expected_staged" && (-z "$peer_staged" || "$staged" != "$peer_staged") ]]; then
+    import_refused "$reference" "staged reference $staged does not match expected $expected_staged${peer_staged:+ or $peer_staged}"
     return 1
   fi
   if [[ -v "DUAL[$name]" ]]; then expected_dual=true; fi
@@ -2523,6 +2539,10 @@ function import() {
     for bound in "${bindings[@]}"; do
       builder="$(jq -r .builder <<< "$bound")" commit="$(jq -r .commit <<< "$bound")"
       SET_ID="$builder@$commit" RUN_ID="$(jq -r .run <<< "$bound")" complete=true
+      if [[ "$PEER_FOLLOWER" == true ]]; then
+        import_refused "$SET_ID" "peer-follower does not import direct build sets"
+        continue
+      fi
       [[ ! -v "FENCED[$SET_ID]" ]] || continue
       [[ ! -v "HELD[$SET_ID]" ]] || continue
       mapfile -t members < <(jq -c '.members | sort_by(.target)[]' <<< "$bound")
