@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -2201,6 +2203,45 @@ func TestHeavyARateLimitEndsTheBuildersPassAndKeepsWhatItBound(t *testing.T) {
 	imgDelivAssertJSONEqual(t, doc["words"], []any{
 		map[string]any{"kind": "refused", "set": nil, "text": imgDelivF17(imgDelivBuilder, "403 (a rate limit)", imgDelivArtifacts103+"?per_page=100")},
 	})
+}
+
+func TestHeavyFetchFollowsTokenRotation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, next string
+	}{
+		{"renewed", "fixture-next-token"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			imgDelivWriteSurvey(t, p, imgDelivWriteSurveyOpts{})
+			infratest.WriteText(t, p.token+".next", tc.next)
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/branches/main") {
+					if err := os.Rename(p.token+".next", p.token); err != nil {
+						t.Error(err)
+					}
+					_, _ = fmt.Fprintf(w, `{"commit":{"sha":"%s"}}`, imgDelivC3)
+					return
+				}
+				if tc.next == "" || r.Header.Get("Authorization") != "Bearer "+tc.next {
+					t.Error("fetch made a request without the current token")
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer api.Close()
+			res := p.fetch(api.URL, nil)
+			if tc.next == "" {
+				if res.ExitCode != 1 || !strings.Contains(res.Stderr, "GitHub read token unavailable") || imgDelivPathExists(filepath.Join(p.work, "fetch.json")) {
+					t.Fatal("expected an empty replacement to stop the pass")
+				}
+			} else if res.ExitCode != 0 || !strings.Contains(infratest.ReadText(t, filepath.Join(p.work, "fetch.json")), "429 (a rate limit)") {
+				t.Fatalf("expected fetch to reach the second request: %s", res.Stderr)
+			}
+		})
+	}
 }
 
 // 41. test_fetch_stops_when_github_refuses_the_token (Heavy, 2i)

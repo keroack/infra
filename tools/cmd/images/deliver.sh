@@ -793,10 +793,12 @@ table does not accept it: held, nothing written; an operator decides whether it 
 # and `more bytes than its bound` past curl's --max-filesize; with PAGED set, a read that could run
 # past one page, its Link header in LINK. A refused token or a failed transfer stops the pass.
 function github() { # path output accept [curl arguments]
-  local path="$1" output="$2" accept="$3" code=0 remaining retry fields='%{http_code}\n%header{x-ratelimit-remaining}\n%header{retry-after}'
+  local path="$1" output="$2" accept="$3" code=0 remaining retry token="" fields='%{http_code}\n%header{x-ratelimit-remaining}\n%header{retry-after}'
   shift 3
   [[ -z "${PAGED-}" ]] || fields+='\n%header{link}'
-  STATUS="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+  IFS= read -r token < "${ARG["--github-token-file"]}" || :
+  [[ -n "$token" ]] || die "GitHub read token unavailable: nothing changed this pass"
+  STATUS="$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
     curl -q --config - -sS -L --max-time 60 -H "Accept: $accept" -H 'X-GitHub-Api-Version: 2026-03-10' \
       -o "$output" -w "$fields" "$@" "$API$path")" || code=$?
   {
@@ -2076,8 +2078,6 @@ success of ${LIST[0]} on main and is undelivered since $clock"
 # fetch (4.1, 7): GitHub read under the read token, and each set the walk binds bound.
 function fetch() {
   local builder held text rogue_name rogue_tag
-  TOKEN=""
-  IFS= read -r TOKEN < "${ARG["--github-token-file"]}" || :
   API="${ARG["--github-api"]:-https://api.github.com}" ANSWER="$STEP_DIR/answer" SETS='[]' VERIFIED_RESTORES='[]'
   printf -v NOW '%(%s)T' -1
   while IFS= read -r held; do HELD["$held"]=1; done < <(jq -r '.words[] | select(.kind | IN("held", "accepted")) | .set' "$WORK/survey.json")

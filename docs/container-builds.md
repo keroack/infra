@@ -557,8 +557,11 @@ survey reads on. A refused record fences its set for both import and mirror. The
 scheme sets the copy tool's TLS mode at both registries:
 `http`, which only a rehearsal uses, reads and writes without verification.
 
-`fetch` reads GitHub under the read token alone and writes no registry; it binds runs by GitHub’s
-listing. A builder row of the table names a builder repository, its build workflow,
+`fetch` binds runs by GitHub’s listing and writes no registry. It reopens `--github-token-file`
+before each GitHub API request so rotation takes effect during a pass. Mount the directory so
+replacements are visible. An empty or unavailable token stops the pass before the next request.
+
+A builder row of the table names a builder repository, its build workflow,
 its checks workflow or `none`, the events it admits (1 to 3 distinct values from `push`,
 `workflow_dispatch`, and `workflow_run`), and the
 names it alone may write. An optional `source-registry AUTHORITY` row sets the
