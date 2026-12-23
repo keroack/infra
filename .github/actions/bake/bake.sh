@@ -19,6 +19,8 @@ readonly ZERO_SHA="0000000000000000000000000000000000000000"
 
 work_dir=""
 auth_dir=""
+# What main saved in this run and readers do not see yet, by target.
+declare -A saved=()
 
 function die() {
   printf 'error: %s\n' "$*" >&2
@@ -30,6 +32,7 @@ function cleanup() {
   trap '' HUP INT TERM
   [[ -z "$auth_dir" ]] || rm -rf -- "$auth_dir" || rc=1
   [[ -z "$work_dir" ]] || rm -rf -- "$work_dir" || rc=1
+  ((${#saved[@]} == 0)) || rm -rf -- "${saved[@]}" || rc=1
   exit "$rc"
 }
 
@@ -316,8 +319,8 @@ function whole_compiled() { # folder
       "$blobs/$manifest" 2> /dev/null | (cd -- "$blobs" 2> /dev/null && sha256sum --check --status --strict)
 }
 
-# Keeps what main's check of a target compiled. The run before it stays, for a pull request still reading it.
-function keep_compiled() { # target, bake arguments
+# Saves what main's check of a target compiled where no reader looks. The newest run stays, for a pull request still reading it.
+function save_compiled() { # target, bake arguments
   local target="$1" folder newest next
   shift
   folder="$(compiled_folder "$target")"
@@ -326,7 +329,7 @@ function keep_compiled() { # target, bake arguments
     find "$folder" -mindepth 1 -maxdepth 1 ! -path "$newest" -exec rm -rf -- {} + &&
     next="$(mktemp -d "$folder/tmp.XXXXXX")" || return 1
   if run_bake "$@" --set "$target.target=ci-compiled" --set "$target.output=type=oci,dest=$next,tar=false,compression=zstd,force-compression=true" "$target"; then
-    mv -- "$next" "$folder/$(date +%s)"
+    saved[$target]="$next"
   else
     rm -rf -- "$next"
     return 1
@@ -510,12 +513,21 @@ function main() {
   esac
 
   local -a bake_args=(--file "$bake_file" --set '*.cache-to=' "${set_args[@]}" --progress=plain)
-  run_bake "${bake_args[@]}" --set '*.output=type=cacheonly' "${selected_targets[@]}"
-
+  local -a check_args=("${bake_args[@]}" --set '*.output=type=cacheonly') other_targets=()
   local target
+  for target in "${selected_targets[@]}"; do
+    [[ " ${keep_targets[*]} " == *" $target "* ]] || other_targets+=("$target")
+  done
+  ((${#other_targets[@]} == 0)) || run_bake "${check_args[@]}" "${other_targets[@]}"
+  # A full builder drops old results, so what a check compiled is saved before the next check starts.
   for target in "${keep_targets[@]}"; do
-    keep_compiled "$target" "${bake_args[@]}" ||
+    run_bake "${check_args[@]}" "$target"
+    save_compiled "$target" "${bake_args[@]}" ||
       printf "bake: could not keep what %s compiled; the next checks start from an earlier run's.\n" "$target" >&2
+  done
+  for target in "${!saved[@]}"; do
+    mv -- "${saved[$target]}" "$(compiled_folder "$target")/$(date +%s)"
+    unset "saved[$target]"
   done
 
   write_outputs "${selected_targets[*]}" false

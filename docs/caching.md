@@ -25,7 +25,8 @@ and a pull request works on a copy that ends with its job. Its Dockerfile names 
 `compiled`, which holds the dependencies' output until CI puts the kept files in its place, and
 `ci-compiled`, which holds what to keep when `KEEP_COMPILED` is set. The check marks every source as
 new, because Cargo goes by dates and a build does not keep them. A dispatched check starts from
-nothing, which also clears what no longer serves.
+nothing, which also clears what no longer serves. `main` saves each check's files before the next check
+starts, because a full builder drops old results, and shows them to readers once every check has passed.
 
 `main` skips the checks of a commit that its pull request already passed
 ([lanes](consumer-contract.md#lanes)), unless the change touches a lockfile, a build definition or a
