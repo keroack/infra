@@ -122,6 +122,13 @@ fi
   --argjson env "$env_json" \
   --argjson extra "$extra" \
   '({bin: $bin, argv: $argv, cwd: $cwd, env: $env} + $extra)' >> %s
+for arg in "$@"; do
+  [[ "$arg" == *.output=type=oci,dest=* ]] || continue
+  dest="${arg#*dest=}" dest="${dest%%%%,*}"
+  printf '{"manifests":[{"digest":"sha256:new"}]}' > "$dest/index.json"
+  [[ "${STUB_FAILS:-}" != export ]] || exit 1
+done
+[[ "${STUB_FAILS:-}" != bake || "$1" != bake ]] || exit 1
 `, infratest.ShellQuote(jqPath), infratest.ShellQuote(name), infratest.ShellQuote(logPath))
 	return infratest.WriteStub(t, dir, name, script)
 }
@@ -1093,6 +1100,110 @@ func TestHeavyBakeExportsMainCILayerCacheWhenModeIsRW(t *testing.T) {
 				if strings.Contains(arg, "/example-repo/gui-ci:") || strings.Contains(arg, "/example-repo/core:") {
 					t.Fatalf("CI check cache-to collided with release image cache namespace: %q", arg)
 				}
+			}
+		})
+	}
+}
+
+func TestHeavyBakeStartsChecksFromTheFilesMainCompiled(t *testing.T) {
+	const start = "core-ci.contexts.compiled=oci-layout://"
+	for _, tc := range []struct {
+		name, event, mode, fails string
+		kept                     []string
+		start                    string
+		wantRuns                 int
+		wantKept                 []string
+		wantFailure              bool
+	}{
+		{name: "a pull request reads the newest and writes nothing", event: "pull_request", mode: "ro", kept: []string{"1000000001", "1000000002"},
+			start: "1000000002@sha256:1000000002", wantRuns: 1, wantKept: []string{"1000000001", "1000000002"}},
+		{name: "a pull request compiles by itself before main left any", event: "pull_request", mode: "ro", wantRuns: 1},
+		{name: "main starts from the newest and leaves its own beside it", event: "push", mode: "rw", kept: []string{"1000000001", "1000000002"},
+			start: "1000000002@sha256:1000000002", wantRuns: 2, wantKept: []string{"1000000002", "new"}},
+		{name: "a dispatched check compiles everything again", event: "workflow_dispatch", mode: "rw", kept: []string{"1000000001"},
+			wantRuns: 2, wantKept: []string{"1000000001", "new"}},
+		{name: "a failed check leaves nothing", event: "push", mode: "rw", fails: "bake", kept: []string{"1000000001"},
+			start: "1000000001@sha256:1000000001", wantRuns: 1, wantKept: []string{"1000000001"}, wantFailure: true},
+		{name: "a check passes when its files cannot be kept", event: "push", mode: "rw", fails: "export", kept: []string{"1000000001"},
+			start: "1000000001@sha256:1000000001", wantRuns: 2, wantKept: []string{"1000000001"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			bakeActSampleCIRepo(t, repo, true)
+			descriptor := filepath.Join(repo, ".keroack", "ci.json")
+			infratest.WriteText(t, descriptor, strings.Replace(infratest.ReadText(t, descriptor), `"cache_source"`, `"compiled": true, "cache_source"`, 1))
+			authfile, caFile := filepath.Join(tmpDir, "auth.json"), filepath.Join(tmpDir, "ca.crt")
+			infratest.WriteFile(t, authfile, []byte("{\"auths\":{}}\n"), 0o600)
+			infratest.WriteText(t, caFile, "ca\n")
+			compiled := filepath.Join(tmpDir, "compiled")
+			kept := filepath.Join(compiled, "keroack", "example-repo", "core-ci")
+			for _, run := range tc.kept {
+				infratest.WriteText(t, filepath.Join(kept, run, "index.json"), `{"manifests":[{"digest":"sha256:`+run+`"}]}`)
+			}
+
+			res, calls, _ := bakeActRun(t, repo, tmpDir, map[string]string{
+				"GITHUB_EVENT_NAME":            tc.event,
+				"GITHUB_REF":                   "refs/heads/main",
+				"GITHUB_REPOSITORY":            "Keroack/Example-Repo",
+				"TARGETS":                      "core-ci lint",
+				"BUILDKIT_HOST":                "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/cache",
+				"KEROACK_LAYER_CACHE_AUTHFILE": authfile,
+				"KEROACK_LAYER_CACHE_CA":       caFile,
+				"KEROACK_LAYER_CACHE_MODE":     tc.mode,
+				"KEROACK_COMPILED_DIR":         compiled,
+				"STUB_FAILS":                   tc.fails,
+			}, false)
+			if failed := res.ExitCode != 0; failed != tc.wantFailure {
+				t.Fatalf("exit %d: %s", res.ExitCode, res.Stderr)
+			}
+
+			var runs [][]string
+			for _, call := range calls {
+				if call.Argv[0] == "bake" {
+					runs = append(runs, call.Argv)
+				}
+			}
+			if len(runs) != tc.wantRuns {
+				t.Fatalf("%d bake runs, want %d: %v", len(runs), tc.wantRuns, runs)
+			}
+			for i, argv := range runs {
+				var starts []string
+				for _, arg := range argv {
+					if strings.Contains(arg, ".contexts.") {
+						starts = append(starts, strings.TrimPrefix(arg, start+kept+"/"))
+					}
+				}
+				if want := slices.DeleteFunc([]string{tc.start}, func(s string) bool { return s == "" }); !slices.Equal(starts, want) {
+					t.Errorf("run %d starts from %q, want %q", i, starts, want)
+				}
+				writes := tc.mode == "rw"
+				if got := slices.Contains(argv, "core-ci.target=ci-compiled") && slices.Contains(argv, "core-ci.args.KEEP_COMPILED=1"); got != writes {
+					t.Errorf("run %d keeps what it compiled: %t, want %t: %v", i, got, writes, argv)
+				}
+				if slices.ContainsFunc(argv, func(arg string) bool { return strings.HasPrefix(arg, "core-ci.cache-to=") }) {
+					t.Errorf("run %d sends the compiled files to the registry: %v", i, argv)
+				}
+			}
+			if last := runs[len(runs)-1]; tc.wantRuns == 2 && (slices.Contains(last, "lint") || slices.Contains(last, "*.output=type=cacheonly")) {
+				t.Errorf("the second run does more than keep core-ci's files: %v", last)
+			}
+
+			entries, err := os.ReadDir(kept)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			var left []string
+			for _, entry := range entries {
+				name := entry.Name()
+				if strings.Contains(infratest.ReadText(t, filepath.Join(kept, name, "index.json")), "sha256:new") {
+					name = "new"
+				}
+				left = append(left, name)
+			}
+			if !slices.Equal(left, tc.wantKept) {
+				t.Errorf("kept %q, want %q", left, tc.wantKept)
 			}
 		})
 	}

@@ -19,6 +19,14 @@ compares the digests. A compile step keeps `RUN --network=none`, and no image bu
 `target` in a cache mount: its source files are all dated 0, so Cargo would take changed code for
 code it already built.
 
+A Rust check with `"compiled": true` in `.keroack/ci.json` starts from the files `main`'s last check
+compiled and compiles only what changed. The builder's own disk keeps them (`KEROACK_COMPILED_DIR`),
+and a pull request works on a copy that ends with its job. Its Dockerfile names two stages:
+`compiled`, which holds the dependencies' output until CI puts the kept files in its place, and
+`ci-compiled`, which holds what to keep when `KEEP_COMPILED` is set. The check marks every source as
+new, because Cargo goes by dates and a build does not keep them. A dispatched check starts from
+nothing, which also clears what no longer serves.
+
 `main` skips the checks of a commit that its pull request already passed
 ([lanes](consumer-contract.md#lanes)), unless the change touches a lockfile, a build definition or a
 CI file: that run also refreshes the dependency layers that pull requests read.

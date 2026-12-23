@@ -276,6 +276,44 @@ function run_isolated_buildx() {
     "${BUILDX_CMD[@]}" "$@"
 }
 
+function run_bake() { # bake arguments
+  case "$backend" in
+    remote-mtls | remote-loopback)
+      run_isolated_buildx "$work_dir/buildx" bake --builder keroack-bake "$@"
+      ;;
+    local)
+      env "${cache_env[@]}" BUILDX_BAKE_DISABLE_VARS_ENV_LOOKUP=1 \
+        "${BUILDX_CMD[@]}" bake "$@"
+      ;;
+  esac
+}
+
+# Where a check's compiled files are kept, a folder per run of main named by its time.
+function compiled_folder() { # target
+  printf '%s\n' "$KEROACK_COMPILED_DIR/$repo_lower/$1"
+}
+
+function newest_compiled() { # target
+  find "$(compiled_folder "$1")" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' 2> /dev/null | sort | tail -n 1
+}
+
+# Keeps what main's check of a target compiled. The run before it stays, for a pull request still reading it.
+function keep_compiled() { # target, bake arguments
+  local target="$1" folder newest next
+  shift
+  folder="$(compiled_folder "$target")"
+  newest="$(newest_compiled "$target")" || true
+  mkdir -p -- "$folder" &&
+    find "$folder" -mindepth 1 -maxdepth 1 ! -path "$newest" -exec rm -rf -- {} + &&
+    next="$(mktemp -d "$folder/tmp.XXXXXX")" || return 1
+  if run_bake "$@" --set "$target.output=type=oci,dest=$next,tar=false,compression=zstd,force-compression=true" "$target"; then
+    mv -- "$next" "$folder/$(date +%s)"
+  else
+    rm -rf -- "$next"
+    return 1
+  fi
+}
+
 function main() {
   require_command git
   require_command jq
@@ -336,6 +374,7 @@ function main() {
 
   declare -a cache_env=()
   declare -a set_args=()
+  local -a keep_targets=()
   local cache_project="${KEROACK_LAYER_CACHE_PROJECT:-}"
   local cache_authfile="${KEROACK_LAYER_CACHE_AUTHFILE:-}"
   local cache_ca="${KEROACK_LAYER_CACHE_CA:-}"
@@ -379,7 +418,7 @@ function main() {
     if [[ -f "$IMAGES_DESCRIPTOR_PATH" && ! -L "$IMAGES_DESCRIPTOR_PATH" ]]; then
       has_images=true
     fi
-    local target cache_source main_hash ci_hash ci_ref
+    local target cache_source main_hash ci_hash ci_ref newest
     for target in "${selected_targets[@]}"; do
       ci_ref=""
       if image_cache_valid_component "$target"; then
@@ -404,7 +443,18 @@ function main() {
           --set "${target}.cache-from=type=registry,ref=${cache_project}/${repo_lower}/${cache_source}:cache-v2-${main_hash}"
         )
       fi
-      if [[ "$cache_write" == true && -n "$ci_ref" ]]; then
+      if [[ -n "${KEROACK_COMPILED_DIR:-}" ]] &&
+        jq -e --arg target "$target" '.checks[$target].compiled' <<< "$descriptor" > /dev/null; then
+        newest="$(newest_compiled "$target")" || newest=""
+        # A dispatched check owes nothing to an earlier one.
+        if [[ -n "$newest" && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]]; then
+          set_args+=(--set "${target}.contexts.compiled=oci-layout://${newest}@$(jq -er '.manifests[0].digest' "$newest/index.json")")
+        fi
+        if [[ "$cache_write" == true ]]; then
+          set_args+=(--set "${target}.target=ci-compiled" --set "${target}.args.KEEP_COMPILED=1")
+          keep_targets+=("$target")
+        fi
+      elif [[ "$cache_write" == true && -n "$ci_ref" ]]; then
         set_args+=(
           --set "${target}.cache-to=type=registry,ref=${ci_ref},mode=max,compression=zstd,oci-mediatypes=true,force-compression=true,ignore-error=true"
         )
@@ -422,38 +472,32 @@ function main() {
     done
   fi
 
-  local -a bake_args=(
-    --file "$bake_file"
-    --set '*.cache-to='
-    "${set_args[@]}"
-    --set '*.output=type=cacheonly'
-    --progress=plain
-    "${selected_targets[@]}"
-  )
-
   case "$backend" in
     remote-mtls)
-      local buildx_state="$work_dir/buildx" tls_dir="$KEROACK_BUILDKIT_TLS_DIR"
-      mkdir -m 0700 -- "$buildx_state"
-      run_isolated_buildx "$buildx_state" create --name keroack-bake --driver remote \
+      local tls_dir="$KEROACK_BUILDKIT_TLS_DIR"
+      mkdir -m 0700 -- "$work_dir/buildx"
+      run_isolated_buildx "$work_dir/buildx" create --name keroack-bake --driver remote \
         --driver-opt "cacert=$tls_dir/ca.crt" \
         --driver-opt "cert=$tls_dir/tls.crt" \
         --driver-opt "key=$tls_dir/tls.key" \
         "$BUILDKIT_HOST" > /dev/null
-      run_isolated_buildx "$buildx_state" bake --builder keroack-bake "${bake_args[@]}"
       ;;
     remote-loopback)
-      local buildx_state="$work_dir/buildx"
-      mkdir -m 0700 -- "$buildx_state"
-      run_isolated_buildx "$buildx_state" create --name keroack-bake --driver remote \
+      mkdir -m 0700 -- "$work_dir/buildx"
+      run_isolated_buildx "$work_dir/buildx" create --name keroack-bake --driver remote \
         "$BUILDKIT_HOST" > /dev/null
-      run_isolated_buildx "$buildx_state" bake --builder keroack-bake "${bake_args[@]}"
       ;;
-    local)
-      env "${cache_env[@]}" BUILDX_BAKE_DISABLE_VARS_ENV_LOOKUP=1 \
-        "${BUILDX_CMD[@]}" bake "${bake_args[@]}"
-      ;;
+    local) ;;
   esac
+
+  local -a bake_args=(--file "$bake_file" --set '*.cache-to=' "${set_args[@]}" --progress=plain)
+  run_bake "${bake_args[@]}" --set '*.output=type=cacheonly' "${selected_targets[@]}"
+
+  local target
+  for target in "${keep_targets[@]}"; do
+    keep_compiled "$target" "${bake_args[@]}" ||
+      printf "bake: could not keep what %s compiled; the next checks start from an earlier run's.\n" "$target" >&2
+  done
 
   write_outputs "${selected_targets[*]}" false
 }
