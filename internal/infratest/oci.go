@@ -44,7 +44,7 @@ type ServicePublisher struct {
 // ServicePublishers maps accepted python-service upstream repositories to publisher coordinates.
 var ServicePublishers = map[string]ServicePublisher{
 	"docker/dockerfile": {Host: "registry-1.docker.io", Authority: "auth.docker.io", Service: "registry.docker.io", IndexSize: 9078},
-	"library/python":    {Host: "registry-1.docker.io", Authority: "auth.docker.io", Service: "registry.docker.io", IndexSize: 10365},
+	"library/python":    {Host: "registry-1.docker.io", Authority: "auth.docker.io", Service: "registry.docker.io", IndexSize: 10373},
 	"astral-sh/uv":      {Host: "ghcr.io", Authority: "ghcr.io", Service: "ghcr.io", IndexSize: 2196},
 }
 
