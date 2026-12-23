@@ -1044,6 +1044,36 @@ func TestHeavySurveyReadsTagsSideBySide(t *testing.T) {
 	}
 }
 
+func TestHeavySurveyReadsARepeatedTagOnce(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	tag := fmt.Sprintf("%040x", 1)
+	image := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte(tag)})
+	p.seed(imgDelivHarbor, tag, image, false)
+	p.seed("ghcr.io", tag, image, false)
+	p.skopeoControl(map[string]any{"list_twice": true})
+	if res := p.survey(nil); res.ExitCode != 0 {
+		t.Fatalf("survey failed: %s", res.Stderr)
+	}
+}
+
+func TestHeavySurveyRefusesATagItCannotHash(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	tag := fmt.Sprintf("%040x", 1)
+	image := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte(tag)})
+	p.seed(imgDelivHarbor, tag, image, false)
+	p.seed("ghcr.io", tag, image, false)
+	p.skopeoControl(map[string]any{"inspect_warning": "sha256:" + strings.Repeat("e", 64)})
+	hash := infratest.RequireExecutable(t, "sha256sum", "the stub hashes everything else with it")
+	infratest.WriteExecutable(t, filepath.Join(filepath.Dir(p.skopeoFixture), "sha256sum"),
+		"#!/bin/sh\ncase \"$2\" in */read-*/manifest) exit 1 ;; esac\nexec "+hash+" \"$@\"\n")
+	res := p.survey(nil)
+	if res.ExitCode == 0 || !strings.Contains(res.Stderr, "refused") {
+		t.Fatalf("survey ended %d with %q, want a refusal", res.ExitCode, res.Stderr)
+	}
+}
+
 // 70. test_a_planted_record_never_reaches_the_mirror (Heavy, 2i)
 func TestHeavyAPlantedRecordNeverReachesTheMirror(t *testing.T) {
 	t.Parallel()

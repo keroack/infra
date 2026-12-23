@@ -579,7 +579,7 @@ function read_side() { # side name
   LAST="an unreadable tag list"
   jq -e '.Tags // [] | all(.[]; type == "string" and test("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))' \
     "$STEP_DIR/tags.json" > /dev/null 2>&1 || refused_by "$IMAGE"
-  mapfile -t tags < <(jq -r --arg commit "${ARG["--restore-commit"]:-}" '.Tags[]?
+  mapfile -t tags < <(jq -r --arg commit "${ARG["--restore-commit"]:-}" '.Tags // [] | unique[]
     | select($commit == "" or . == $commit or . == ($commit + ".delivery"))' "$STEP_DIR/tags.json")
   : > "$STEP_DIR/digests"
   # A pass reads every tag of both registries, and each read waits on the registry: eight at a time.
@@ -590,7 +590,8 @@ function read_side() { # side name
         answered=0
         STEP_DIR="$STEP_DIR/read-$tag" copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE:$tag" \
           > "$STEP_DIR/read-$tag/manifest" || answered=$?
-        printf '%s %s %s\n' "$answered" "$(sha256 "$STEP_DIR/read-$tag/manifest")" "$LAST" > "$STEP_DIR/read-$tag/answer"
+        digest="$(sha256 "$STEP_DIR/read-$tag/manifest")"
+        printf '%s %s %s\n' "$answered" "$digest" "$LAST" > "$STEP_DIR/read-$tag/answer"
       ) &
     done
     wait

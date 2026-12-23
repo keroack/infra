@@ -927,6 +927,8 @@ type skopeoConfig struct {
 	InspectFailure         string            ` + "`json:\"inspect_failure,omitempty\"`" + `
 	InspectStatus          int               ` + "`json:\"inspect_status,omitempty\"`" + `
 	InspectTogether        int               ` + "`json:\"inspect_together,omitempty\"`" + `
+	InspectWarning         string            ` + "`json:\"inspect_warning,omitempty\"`" + `
+	ListTwice              bool              ` + "`json:\"list_twice,omitempty\"`" + `
 	CopyFailureDestination string            ` + "`json:\"copy_failure_destination,omitempty\"`" + `
 	BeforeCopy             map[string]string ` + "`json:\"before_copy,omitempty\"`" + `
 	AfterCopy              map[string]string ` + "`json:\"after_copy,omitempty\"`" + `
@@ -1194,6 +1196,9 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
+		if cfg.ListTwice {
+			names = append(names, names...)
+		}
 		sort.Strings(names)
 		out := struct {
 			Repository string   ` + "`json:\"Repository\"`" + `
@@ -1204,6 +1209,9 @@ func runSkopeo(dir, cfgPath string, args []string) {
 	case "inspect":
 		if cfg.InspectTogether > 0 {
 			meet()
+		}
+		if cfg.InspectWarning != "" {
+			fmt.Fprintln(os.Stderr, cfg.InspectWarning)
 		}
 		if cfg.InspectFailure != "" && args[len(args)-1] == cfg.InspectFailure {
 			st := cfg.InspectStatus
