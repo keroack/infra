@@ -559,38 +559,70 @@ func TestHeavyBakeControlFileChangesRunAllTargets(t *testing.T) {
 	}
 }
 
-func TestHeavyBakePushUsesBeforeSHAAndFailsOpenOnZeroSHA(t *testing.T) {
-	tmpDir := t.TempDir()
-	repo := filepath.Join(tmpDir, "repo")
-	before := bakeActSampleCIRepo(t, repo, true)
-	infratest.WriteText(t, filepath.Join(repo, "scripts", "check.py"), "print('ok')\n")
-	infratest.GitCommitAll(t, repo, "add script")
-
-	_, calls, outputs := bakeActRun(t, repo, tmpDir, map[string]string{
+// bakeActPushEnv is a push to main where GitHub, unless it answers status, knows passed as the last commit whose checks did.
+func bakeActPushEnv(t *testing.T, passed string, status int) map[string]string {
+	t.Helper()
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks := r.URL.Query()
+		if r.URL.Path != "/repos/keroack/example/actions/workflows/quality.yaml/runs" ||
+			asks.Get("branch") != "main" || asks.Get("event") != "push" || asks.Get("status") != "success" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+		runs := []map[string]any{}
+		if passed != "" {
+			runs = append(runs, map[string]any{"head_sha": passed})
+		}
+		_, _ = w.Write([]byte(bakeActMarshalJSON(t, map[string]any{"workflow_runs": runs})))
+	}))
+	t.Cleanup(github.Close)
+	return map[string]string{
+		"GITHUB_API_URL":    github.URL,
 		"GITHUB_EVENT_NAME": "push",
-		"GITHUB_BEFORE_SHA": before,
-	}, true)
-	if !maps.Equal(outputs, map[string]string{"selected": "lint", "skipped": "false"}) {
-		t.Fatalf("outputs = %v, want selected='lint' skipped='false'", outputs)
+		"GITHUB_REF":        "refs/heads/main",
+		"GITHUB_TOKEN":      "fixture-token",
 	}
-	lastArgv := calls[len(calls)-1].Argv
-	if lastArgv[len(lastArgv)-1] != "lint" {
-		t.Fatalf("last arg = %q, want lint", lastArgv[len(lastArgv)-1])
-	}
+}
 
-	// Zero before SHA (initial branch push) fails open -> runs all targets.
-	_, calls, outputs = bakeActRun(t, repo, tmpDir, map[string]string{
-		"GITHUB_EVENT_NAME": "push",
-		"GITHUB_BEFORE_SHA": strings.Repeat("0", 40),
-	}, true)
-	wantAll := map[string]string{"selected": "core-ci gui-ci lint", "skipped": "false"}
-	if !maps.Equal(outputs, wantAll) {
-		t.Fatalf("outputs = %v, want %v", outputs, wantAll)
-	}
-	lastArgv = calls[len(calls)-1].Argv
-	wantTargets := []string{"core-ci", "gui-ci", "lint"}
-	if len(lastArgv) < 3 || !slices.Equal(lastArgv[len(lastArgv)-3:], wantTargets) {
-		t.Fatalf("last 3 args = %v, want %v", lastArgv, wantTargets)
+// TestHeavyBakePushChecksAllSinceTheLastPassedCommit lands two commits, the first of which changed
+// core-ci's files and the second lint's: what a failed or cancelled push changed is checked with the next.
+func TestHeavyBakePushChecksAllSinceTheLastPassedCommit(t *testing.T) {
+	const all = "core-ci gui-ci lint"
+	for _, tc := range []struct {
+		name   string
+		passed func(first, second string) string
+		status int
+		env    map[string]string
+		want   string
+	}{
+		{name: "the push before passed", passed: func(_, second string) string { return second }, want: "lint"},
+		{name: "the push before did not pass", passed: func(first, _ string) string { return first }, want: "core-ci lint"},
+		{name: "none passed", passed: func(_, _ string) string { return "" }, want: all},
+		{name: "a commit this checkout lacks", passed: func(_, _ string) string { return strings.Repeat("a", 40) }, want: all},
+		{name: "GitHub fails", passed: func(_, second string) string { return second }, status: http.StatusForbidden, want: all},
+		{name: "no token", passed: func(_, second string) string { return second }, env: map[string]string{"GITHUB_TOKEN": ""}, want: all},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			first := bakeActSampleCIRepo(t, repo, true)
+			infratest.WriteText(t, filepath.Join(repo, "services", "core", "lib.rs"), "\n")
+			second := infratest.GitCommitAll(t, repo, "feat: change core")
+			infratest.WriteText(t, filepath.Join(repo, "scripts", "check.py"), "print('ok')\n")
+			infratest.GitCommitAll(t, repo, "feat: add script")
+			_, calls, outputs := bakeActRun(t, repo, tmpDir, infratest.MergeEnv(bakeActPushEnv(t, tc.passed(first, second), tc.status), tc.env), true)
+			if want := map[string]string{"selected": tc.want, "skipped": "false"}; !maps.Equal(outputs, want) {
+				t.Fatalf("outputs = %v, want %v", outputs, want)
+			}
+			targets := strings.Fields(tc.want)
+			if argv := calls[len(calls)-1].Argv; !slices.Equal(argv[len(argv)-len(targets):], targets) {
+				t.Fatalf("built %v, want %v", argv, targets)
+			}
+		})
 	}
 }
 
@@ -709,6 +741,10 @@ func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 			}
 			asked := 0
 			github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("event") == "push" { // Asked to choose the targets: none passed.
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
 				asked++
 				body, known := map[string]any{
 					"/repos/keroack/example/commits/" + head + "/pulls":          a.pulls,
@@ -1465,10 +1501,7 @@ func TestHeavyBakeHandlesBloblessCloneRenameAndNonASCIIPathsWithoutPromisorFetch
 	}
 
 	// push diff must avoid promisor fetches and select both old and new targets.
-	_, calls, out := bakeActRun(t, clone, tmpDir, map[string]string{
-		"GITHUB_EVENT_NAME": "push",
-		"GITHUB_BEFORE_SHA": beforeMove,
-	}, true)
+	_, calls, out := bakeActRun(t, clone, tmpDir, bakeActPushEnv(t, beforeMove, 0), true)
 	wantBoth := map[string]string{"selected": "core-ci gui-ci", "skipped": "false"}
 	if !maps.Equal(out, wantBoth) {
 		t.Fatalf("push outputs = %v, want %v", out, wantBoth)
@@ -1491,10 +1524,7 @@ func TestHeavyBakeHandlesBloblessCloneRenameAndNonASCIIPathsWithoutPromisorFetch
 	beforeUnicode := strings.TrimSpace(infratest.Git(t, seed, "rev-parse", "HEAD").Stdout)
 	infratest.WriteText(t, filepath.Join(seed, "services", "core", "café.txt"), "hi\n")
 	infratest.GitCommitAll(t, seed, "non-ascii filename")
-	_, _, outU := bakeActRun(t, seed, tmpDir, map[string]string{
-		"GITHUB_EVENT_NAME": "push",
-		"GITHUB_BEFORE_SHA": beforeUnicode,
-	}, true)
+	_, _, outU := bakeActRun(t, seed, tmpDir, bakeActPushEnv(t, beforeUnicode, 0), true)
 	wantCore := map[string]string{"selected": "core-ci", "skipped": "false"}
 	if !maps.Equal(outU, wantCore) {
 		t.Fatalf("non-ascii outputs = %v, want %v", outU, wantCore)
@@ -1611,10 +1641,7 @@ func TestHeavyBakeInitializesOnlyPublicInfraSubmoduleWhenUninitialized(t *testin
 	// Zero-change push skips Bake and must NOT initialize the submodule.
 	infratest.WriteText(t, filepath.Join(repo, "README.md"), "unrelated\n")
 	infratest.GitCommitAll(t, repo, "unrelated doc change")
-	_, callsSkip, outSkip := bakeActRun(t, repo, tmpDir, map[string]string{
-		"GITHUB_EVENT_NAME": "push",
-		"GITHUB_BEFORE_SHA": before,
-	}, true)
+	_, callsSkip, outSkip := bakeActRun(t, repo, tmpDir, bakeActPushEnv(t, before, 0), true)
 	if !maps.Equal(outSkip, map[string]string{"selected": "", "skipped": "true"}) {
 		t.Fatalf("skip outputs = %v, want selected='' skipped='true'", outSkip)
 	}
@@ -1719,11 +1746,8 @@ func TestHeavyBakeTrustsDifferentOwnerCheckout(t *testing.T) {
 	infratest.WriteText(t, filepath.Join(repo, "services", "core", "main.rs"), "fn main() { /* edited */ }\n")
 	infratest.GitCommitAll(t, repo, "edit core under different-owner checkout")
 
-	_, calls, out := bakeActRun(t, repo, tmpDir, map[string]string{
-		"GITHUB_EVENT_NAME":               "push",
-		"GITHUB_BEFORE_SHA":               before,
-		"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
-	}, true)
+	_, calls, out := bakeActRun(t, repo, tmpDir, infratest.MergeEnv(bakeActPushEnv(t, before, 0),
+		map[string]string{"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}), true)
 	if !maps.Equal(out, map[string]string{"selected": "core-ci", "skipped": "false"}) {
 		t.Fatalf("outputs = %v, want selected='core-ci' skipped='false'", out)
 	}

@@ -181,9 +181,20 @@ function passed_in_pull_request() { # bake_file
   printf 'pull request #%s passed this commit: %s\n' "$number" "$run"
 }
 
+# The last commit of main whose checks passed. What a failed or cancelled push changed is still unchecked,
+# so the next push checks it too.
+function last_passed_on_main() {
+  local commit
+  [[ "${GITHUB_REF:-}" == refs/heads/main && "${ACT:-}" != true && -n "${GITHUB_TOKEN:-}" ]] || return 1
+  commit="$(github 'actions/workflows/quality.yaml/runs?branch=main&event=push&status=success&per_page=1' |
+    jq -er '.workflow_runs[0].head_sha | select(test("^[0-9a-f]{40}$"))')" || return 1
+  git --no-replace-objects merge-base --is-ancestor "$commit" HEAD 2> /dev/null || return 1
+  printf '%s\n' "$commit"
+}
+
 function resolve_targets() {
   local descriptor="$1" bake_file="$2" event="${GITHUB_EVENT_NAME:-}"
-  local raw="${TARGETS:-}" base before merge_base changed_files
+  local raw="${TARGETS:-}" base merge_base changed_files
   if [[ -n "${raw//[[:space:]]/}" ]]; then
     resolve_explicit_targets "$descriptor" "$raw"
     return 0
@@ -201,14 +212,12 @@ function resolve_targets() {
       printf 'bake: pull_request base commit unavailable; selecting all check targets.\n' >&2
       ;;
     push)
-      before="${GITHUB_BEFORE_SHA:-}"
-      if [[ "$before" =~ ^[0-9a-f]{40}$ && "$before" != "$ZERO_SHA" ]] &&
-        git cat-file -e "${before}^{commit}" 2> /dev/null; then
-        changed_files="$(git -c core.quotePath=false --no-replace-objects diff --no-renames --name-only "$before..HEAD")"
+      if base="$(last_passed_on_main)"; then
+        changed_files="$(git -c core.quotePath=false --no-replace-objects diff --no-renames --name-only "$base..HEAD")"
         select_targets_for_changes "$descriptor" "$bake_file" "$changed_files"
         return 0
       fi
-      printf 'bake: push before commit unavailable or zero; selecting all check targets.\n' >&2
+      printf 'bake: no passed commit of main to compare with; selecting all check targets.\n' >&2
       ;;
     *) ;;
   esac
@@ -345,11 +354,11 @@ function main() {
     write_outputs "" true
     exit 0
   fi
-  unset GITHUB_TOKEN
 
   local -a selected_targets=()
   local resolved
   resolved="$(resolve_targets "$descriptor" "$bake_file")"
+  unset GITHUB_TOKEN
   if [[ -n "$resolved" ]]; then
     mapfile -t selected_targets <<< "$resolved"
   fi
