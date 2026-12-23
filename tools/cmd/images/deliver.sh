@@ -568,7 +568,7 @@ function denied() { # the read's reference
 # A side's tags and the digest it serves for each; Harbor records null for a tag it lists and no
 # longer serves, which skopeo answers with exit status 2.
 function read_side() { # side name
-  local tag digest status=0
+  local tag digest at status=0
   local -a tags
   side "$1" "$2"
   copy_tool list-tags "${READ[@]}" "docker://$IMAGE" > "$STEP_DIR/tags.json" || status=$?
@@ -581,19 +581,34 @@ function read_side() { # side name
     "$STEP_DIR/tags.json" > /dev/null 2>&1 || refused_by "$IMAGE"
   mapfile -t tags < <(jq -r --arg commit "${ARG["--restore-commit"]:-}" '.Tags[]?
     | select($commit == "" or . == $commit or . == ($commit + ".delivery"))' "$STEP_DIR/tags.json")
-  for tag in "${tags[@]}"; do
-    status=0
-    copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE:$tag" > "$STEP_DIR/manifest" || status=$?
-    if ((status == 0)); then
-      digest="$(sha256 "$STEP_DIR/manifest")"
-    elif ((status == 2)) && [[ "$1" == harbor ]]; then
-      digest="" && printf '%s\n' "$LAST" >&2
-    else
-      refused_by "$IMAGE:$tag"
-    fi
-    REPOSITORIES="$(jq -c --arg name "$2" --arg side "$1" --arg tag "$tag" --arg digest "$digest" \
-      '.[$name][$side][$tag] = ($digest | select(. != "") // null)' <<< "$REPOSITORIES")"
+  : > "$STEP_DIR/digests"
+  # A pass reads every tag of both registries, and each read waits on the registry: eight at a time.
+  for ((at = 0; at < ${#tags[@]}; at += 8)); do
+    for tag in "${tags[@]:at:8}"; do
+      mkdir -- "$STEP_DIR/read-$tag"
+      (
+        answered=0
+        STEP_DIR="$STEP_DIR/read-$tag" copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE:$tag" \
+          > "$STEP_DIR/read-$tag/manifest" || answered=$?
+        printf '%s %s %s\n' "$answered" "$(sha256 "$STEP_DIR/read-$tag/manifest")" "$LAST" > "$STEP_DIR/read-$tag/answer"
+      ) &
+    done
+    wait
+    for tag in "${tags[@]:at:8}"; do
+      status=1 digest="" LAST="an unreadable answer"
+      read -r status digest LAST < "$STEP_DIR/read-$tag/answer" || :
+      rm -rf -- "$STEP_DIR/read-$tag"
+      if [[ "$1 $status" == "harbor 2" ]]; then
+        digest="" && printf '%s\n' "$LAST" >&2
+      elif [[ "$status $digest" != "0 sha256:"* ]]; then
+        refused_by "$IMAGE:$tag"
+      fi
+      printf '%s\t%s\n' "$tag" "$digest" >> "$STEP_DIR/digests"
+    done
   done
+  REPOSITORIES="$(jq -c --arg name "$2" --arg side "$1" --rawfile digests "$STEP_DIR/digests" '.[$name][$side] = ($digests
+    | [splits("\n") | select(. != "") | split("\t") | {key: .[0], value: (.[1] | select(. != "") // null)}] | from_entries)' \
+    <<< "$REPOSITORIES")"
 }
 
 function set_of() { # name tag
@@ -2856,7 +2871,8 @@ function mirror() {
       continue
     fi
     mirror_copy "$name" "$tag" "$digest" || :
-  done < <(jq -r '.repositories | to_entries[] | .key as $name | .value.harbor | keys[] | [$name, .] | @tsv' "$WORK/survey.json")
+  done < <(jq -r '.repositories | to_entries[] | .key as $name | .value.mirror as $mirror | .value.harbor | to_entries[]
+    | select(.value == null or $mirror[.key] != .value) | [$name, .key] | @tsv' "$WORK/survey.json")
   replace "$WORK/mirror.json" -n --slurpfile delivered "$STEP_DIR/delivered" \
     --slurpfile words <(printf '%s' "$WORDS") '{schema: 1, delivered: $delivered, words: $words[0]}'
   delivery_result

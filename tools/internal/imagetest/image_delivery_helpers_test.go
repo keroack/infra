@@ -852,8 +852,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func sha256Digest(data []byte) string {
@@ -924,6 +926,7 @@ type skopeoConfig struct {
 	Fail                   string            ` + "`json:\"fail,omitempty\"`" + `
 	InspectFailure         string            ` + "`json:\"inspect_failure,omitempty\"`" + `
 	InspectStatus          int               ` + "`json:\"inspect_status,omitempty\"`" + `
+	InspectTogether        int               ` + "`json:\"inspect_together,omitempty\"`" + `
 	CopyFailureDestination string            ` + "`json:\"copy_failure_destination,omitempty\"`" + `
 	BeforeCopy             map[string]string ` + "`json:\"before_copy,omitempty\"`" + `
 	AfterCopy              map[string]string ` + "`json:\"after_copy,omitempty\"`" + `
@@ -1056,6 +1059,19 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		}
 		return data
 	}
+	// meet holds an inspect until inspect_together of them have started, and fails one left alone.
+	meet := func() {
+		started := filepath.Join(dir, "skopeo.together")
+		_ = os.MkdirAll(started, 0o755)
+		_ = os.WriteFile(filepath.Join(started, strconv.Itoa(os.Getpid())), nil, 0o644)
+		for range 500 {
+			if entries, _ := os.ReadDir(started); len(entries) >= cfg.InspectTogether {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		fail("this read waited alone", 1)
+	}
 	manifestOf := func(text, authfile string, hasAuth bool, token string, hasToken bool) (string, []byte) {
 		host, repo, tag, hasTag, dig := parseRef(text)
 		if !mayRead(host, authfile, hasAuth, token, hasToken) {
@@ -1186,6 +1202,9 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		fmt.Println(string(mustMarshalNoEscape(out)))
 
 	case "inspect":
+		if cfg.InspectTogether > 0 {
+			meet()
+		}
 		if cfg.InspectFailure != "" && args[len(args)-1] == cfg.InspectFailure {
 			st := cfg.InspectStatus
 			if st == 0 {

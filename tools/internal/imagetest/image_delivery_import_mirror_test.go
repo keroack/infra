@@ -1013,6 +1013,35 @@ func TestHeavyThePassRunAgainWritesNothing(t *testing.T) {
 		t.Fatalf("expected no writes on rerun")
 	}
 	imgDelivAssertJSONEqual(t, p.document("fetch")["sets"], []any{})
+	reads := map[string]int{}
+	for _, call := range p.calls()[start:] {
+		if slices.Contains(call, "inspect") {
+			reads[call[len(call)-1]]++
+		}
+	}
+	if len(reads) == 0 {
+		t.Fatal("the rerun read no tag")
+	}
+	for reference, n := range reads {
+		if n != 1 {
+			t.Errorf("read %s %d times with nothing to write, want once", reference, n)
+		}
+	}
+}
+
+func TestHeavySurveyReadsTagsSideBySide(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	for i := range 10 {
+		tag := fmt.Sprintf("%040x", i)
+		image := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte(tag)})
+		p.seed(imgDelivHarbor, tag, image, false)
+		p.seed("ghcr.io", tag, image, false)
+	}
+	p.skopeoControl(map[string]any{"inspect_together": 8})
+	if res := p.survey(nil); res.ExitCode != 0 {
+		t.Fatalf("survey failed: %s", res.Stderr)
+	}
 }
 
 // 70. test_a_planted_record_never_reaches_the_mirror (Heavy, 2i)
