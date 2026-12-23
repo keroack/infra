@@ -123,6 +123,11 @@ fi
   --argjson extra "$extra" \
   '({bin: $bin, argv: $argv, cwd: $cwd, env: $env} + $extra)' >> %s
 for arg in "$@"; do
+  # As the real one does with a folder outside the checkout.
+  if [[ "$arg" == *.contexts.*=oci-layout://* ]]; then
+    from="${arg#*oci-layout://}"
+    [[ " $* " == *" --allow fs.read=${from%%%%@*} "* ]] || { echo 'ERROR: additional privileges requested' >&2; exit 1; }
+  fi
   [[ "$arg" == *.output=type=oci,dest=* ]] || continue
   dest="${arg#*dest=}" dest="${dest%%%%,*}"
   printf '{"manifests":[{"digest":"sha256:new"}]}' > "$dest/index.json"
@@ -603,6 +608,8 @@ func TestHeavyBakePushChecksAllSinceTheLastPassedCommit(t *testing.T) {
 		{name: "the push before did not pass", passed: func(first, _ string) string { return first }, want: "core-ci lint"},
 		{name: "none passed", passed: func(_, _ string) string { return "" }, want: all},
 		{name: "a commit this checkout lacks", passed: func(_, _ string) string { return strings.Repeat("a", 40) }, want: all},
+		{name: "a commit main does not hold", passed: func(_, _ string) string { return "aside" }, want: all},
+		{name: "another branch", passed: func(_, second string) string { return second }, env: map[string]string{"GITHUB_REF": "refs/heads/topic"}, want: all},
 		{name: "GitHub fails", passed: func(_, second string) string { return second }, status: http.StatusForbidden, want: all},
 		{name: "no token", passed: func(_, second string) string { return second }, env: map[string]string{"GITHUB_TOKEN": ""}, want: all},
 	} {
@@ -614,7 +621,11 @@ func TestHeavyBakePushChecksAllSinceTheLastPassedCommit(t *testing.T) {
 			second := infratest.GitCommitAll(t, repo, "feat: change core")
 			infratest.WriteText(t, filepath.Join(repo, "scripts", "check.py"), "print('ok')\n")
 			infratest.GitCommitAll(t, repo, "feat: add script")
-			_, calls, outputs := bakeActRun(t, repo, tmpDir, infratest.MergeEnv(bakeActPushEnv(t, tc.passed(first, second), tc.status), tc.env), true)
+			passed := tc.passed(first, second)
+			if passed == "aside" {
+				passed = strings.TrimSpace(infratest.Git(t, repo, "commit-tree", "-p", second, "-m", "aside", "HEAD^{tree}").Stdout)
+			}
+			_, calls, outputs := bakeActRun(t, repo, tmpDir, infratest.MergeEnv(bakeActPushEnv(t, passed, tc.status), tc.env), true)
 			if want := map[string]string{"selected": tc.want, "skipped": "false"}; !maps.Equal(outputs, want) {
 				t.Fatalf("outputs = %v, want %v", outputs, want)
 			}
@@ -631,7 +642,7 @@ func TestHeavyBakePushChecksAllSinceTheLastPassedCommit(t *testing.T) {
 // untested, and anything unclear runs the checks.
 func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 	const token = "fixture-token"
-	type answers struct{ pulls, events, runs any }
+	type answers struct{ passed, pulls, events, runs any }
 	type object = map[string]any
 	for _, tc := range []struct {
 		name    string
@@ -648,6 +659,7 @@ func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 		{name: "GitHub fails", status: http.StatusInternalServerError},
 		{name: "GitHub answers another shape", answer: func(a *answers) { a.pulls = object{"message": "moved"} }},
 		{name: "no pull request", answer: func(a *answers) { a.pulls = []object{} }},
+		{name: "the commit before it did not pass", answer: func(a *answers) { a.passed = []object{} }},
 		{name: "a pull request into another branch", answer: func(a *answers) {
 			a.pulls.([]object)[0]["base"].(object)["ref"] = "release"
 		}},
@@ -725,6 +737,7 @@ func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 			head := infratest.GitCommitAll(t, repo, "feat: change")
 
 			a := answers{
+				passed: []object{{"head_sha": before}},
 				pulls: []object{{
 					"number": 7,
 					"head":   object{"sha": head, "repo": object{"full_name": "keroack/example"}},
@@ -741,8 +754,8 @@ func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 			}
 			asked := 0
 			github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Query().Get("event") == "push" { // Asked to choose the targets: none passed.
-					w.WriteHeader(http.StatusNotFound)
+				if r.URL.Query().Get("event") == "push" && tc.status == 0 {
+					_, _ = w.Write([]byte(bakeActMarshalJSON(t, object{"workflow_runs": a.passed})))
 					return
 				}
 				asked++
@@ -1141,27 +1154,62 @@ func TestHeavyBakeExportsMainCILayerCacheWhenModeIsRW(t *testing.T) {
 	}
 }
 
+// bakeActKeep writes what a run kept, as Buildx writes an image folder, and returns its layer's file and its digest.
+func bakeActKeep(t *testing.T, folder string) (layer, digest string) {
+	t.Helper()
+	blob := func(content string) (string, string) {
+		sum := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+		file := filepath.Join(folder, "blobs", "sha256", sum)
+		infratest.WriteText(t, file, content)
+		return file, "sha256:" + sum
+	}
+	layer, files := blob("compiled by " + filepath.Base(folder))
+	_, config := blob("{}")
+	_, manifest := blob(`{"config":{"digest":"` + config + `"},"layers":[{"digest":"` + files + `"}]}`)
+	infratest.WriteText(t, filepath.Join(folder, "index.json"), `{"manifests":[{"digest":"`+manifest+`"}]}`)
+	return layer, manifest
+}
+
 func TestHeavyBakeStartsChecksFromTheFilesMainCompiled(t *testing.T) {
 	const start = "core-ci.contexts.compiled=oci-layout://"
+	remove := func(t *testing.T, file string) {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index := func(layer string) string { return filepath.Join(filepath.Dir(layer), "..", "..", "index.json") }
 	for _, tc := range []struct {
 		name, event, mode, fails string
 		kept                     []string
+		damage                   func(t *testing.T, layer string)
 		start                    string
 		wantRuns                 int
 		wantKept                 []string
 		wantFailure              bool
 	}{
 		{name: "a pull request reads the newest and writes nothing", event: "pull_request", mode: "ro", kept: []string{"1000000001", "1000000002"},
-			start: "1000000002@sha256:1000000002", wantRuns: 1, wantKept: []string{"1000000001", "1000000002"}},
+			start: "1000000002", wantRuns: 1, wantKept: []string{"1000000001", "1000000002"}},
 		{name: "a pull request compiles by itself before main left any", event: "pull_request", mode: "ro", wantRuns: 1},
 		{name: "main starts from the newest and leaves its own beside it", event: "push", mode: "rw", kept: []string{"1000000001", "1000000002"},
-			start: "1000000002@sha256:1000000002", wantRuns: 2, wantKept: []string{"1000000002", "new"}},
+			start: "1000000002", wantRuns: 2, wantKept: []string{"1000000002", "new"}},
 		{name: "a dispatched check compiles everything again", event: "workflow_dispatch", mode: "rw", kept: []string{"1000000001"},
 			wantRuns: 2, wantKept: []string{"1000000001", "new"}},
 		{name: "a failed check leaves nothing", event: "push", mode: "rw", fails: "bake", kept: []string{"1000000001"},
-			start: "1000000001@sha256:1000000001", wantRuns: 1, wantKept: []string{"1000000001"}, wantFailure: true},
+			start: "1000000001", wantRuns: 1, wantKept: []string{"1000000001"}, wantFailure: true},
 		{name: "a check passes when its files cannot be kept", event: "push", mode: "rw", fails: "export", kept: []string{"1000000001"},
-			start: "1000000001@sha256:1000000001", wantRuns: 2, wantKept: []string{"1000000001"}},
+			start: "1000000001", wantRuns: 2, wantKept: []string{"1000000001"}},
+		{name: "a missing index", event: "pull_request", mode: "ro", kept: []string{"1000000001"}, wantRuns: 1, wantKept: []string{"1000000001"},
+			damage: func(t *testing.T, layer string) { remove(t, index(layer)) }},
+		{name: "an empty index", event: "pull_request", mode: "ro", kept: []string{"1000000001"}, wantRuns: 1, wantKept: []string{"1000000001"},
+			damage: func(t *testing.T, layer string) { infratest.WriteText(t, index(layer), "") }},
+		{name: "an index of nothing", event: "pull_request", mode: "ro", kept: []string{"1000000001"}, wantRuns: 1, wantKept: []string{"1000000001"},
+			damage: func(t *testing.T, layer string) { infratest.WriteText(t, index(layer), "{}") }},
+		{name: "a missing layer", event: "pull_request", mode: "ro", kept: []string{"1000000001"}, wantRuns: 1, wantKept: []string{"1000000001"},
+			damage: remove},
+		{name: "a changed layer", event: "pull_request", mode: "ro", kept: []string{"1000000001"}, wantRuns: 1, wantKept: []string{"1000000001"},
+			damage: func(t *testing.T, layer string) { infratest.WriteText(t, layer, "") }},
+		{name: "main leaves good files after damaged ones", event: "push", mode: "rw", kept: []string{"1000000001"}, wantRuns: 2,
+			wantKept: []string{"1000000001", "new"}, damage: remove},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
@@ -1174,8 +1222,15 @@ func TestHeavyBakeStartsChecksFromTheFilesMainCompiled(t *testing.T) {
 			infratest.WriteText(t, caFile, "ca\n")
 			compiled := filepath.Join(tmpDir, "compiled")
 			kept := filepath.Join(compiled, "keroack", "example-repo", "core-ci")
+			var want []string
 			for _, run := range tc.kept {
-				infratest.WriteText(t, filepath.Join(kept, run, "index.json"), `{"manifests":[{"digest":"sha256:`+run+`"}]}`)
+				layer, digest := bakeActKeep(t, filepath.Join(kept, run))
+				if run == tc.start {
+					want = []string{run + "@" + digest}
+				}
+				if tc.damage != nil {
+					tc.damage(t, layer)
+				}
 			}
 
 			res, calls, _ := bakeActRun(t, repo, tmpDir, map[string]string{
@@ -1211,12 +1266,21 @@ func TestHeavyBakeStartsChecksFromTheFilesMainCompiled(t *testing.T) {
 						starts = append(starts, strings.TrimPrefix(arg, start+kept+"/"))
 					}
 				}
-				if want := slices.DeleteFunc([]string{tc.start}, func(s string) bool { return s == "" }); !slices.Equal(starts, want) {
+				if !slices.Equal(starts, want) {
 					t.Errorf("run %d starts from %q, want %q", i, starts, want)
 				}
 				writes := tc.mode == "rw"
-				if got := slices.Contains(argv, "core-ci.target=ci-compiled") && slices.Contains(argv, "core-ci.args.KEEP_COMPILED=1"); got != writes {
+				if got := slices.Contains(argv, "core-ci.args.KEEP_COMPILED=1"); got != writes {
 					t.Errorf("run %d keeps what it compiled: %t, want %t: %v", i, got, writes, argv)
+				}
+				// The first run is the check, of the stage a pull request's own check builds.
+				if got := slices.Contains(argv, "core-ci.target=ci-compiled"); got != (i == 1) {
+					t.Errorf("run %d builds the kept files instead of the check: %t: %v", i, got, argv)
+				}
+				for _, arg := range argv {
+					if _, to, writes := strings.Cut(arg, ".output=type=oci,dest="); writes && !strings.HasPrefix(strings.TrimPrefix(to, kept+"/"), "tmp.") {
+						t.Errorf("run %d writes where a reader looks: %s", i, arg)
+					}
 				}
 				if slices.ContainsFunc(argv, func(arg string) bool { return strings.HasPrefix(arg, "core-ci.cache-to=") }) {
 					t.Errorf("run %d sends the compiled files to the registry: %v", i, argv)
@@ -1233,7 +1297,7 @@ func TestHeavyBakeStartsChecksFromTheFilesMainCompiled(t *testing.T) {
 			var left []string
 			for _, entry := range entries {
 				name := entry.Name()
-				if strings.Contains(infratest.ReadText(t, filepath.Join(kept, name, "index.json")), "sha256:new") {
+				if raw, _ := os.ReadFile(filepath.Join(kept, name, "index.json")); strings.Contains(string(raw), "sha256:new") {
 					name = "new"
 				}
 				left = append(left, name)

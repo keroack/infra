@@ -150,14 +150,15 @@ function github() { # path
 
 # Names the pull request whose checks passed exactly the commit pushed to main, or fails. Main only
 # moves forward, so whichever main those checks merged is an ancestor of this commit, and the merge was
-# its own tree. Main still checks a change of its caches' inputs, whose run refreshes what pull
-# requests read, and of this action.
+# its own tree. They say nothing about the commit before it, which must have passed on its own. Main still
+# checks a change of its caches' inputs, whose run refreshes what pull requests read, and of this action.
 function passed_in_pull_request() { # bake_file
   local head before="${GITHUB_BEFORE_SHA:-}" number run
   [[ "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main && "${ACT:-}" != true &&
     -n "${GITHUB_TOKEN:-}" && -z "${TARGETS//[[:space:]]/}" ]] || return 1
   head="$(git --no-replace-objects rev-parse --verify 'HEAD^{commit}')" || return 1
   [[ "$(git --no-replace-objects rev-list --parents --max-count=1 "$head")" == "$head $before" ]] || return 1
+  [[ "$(last_passed_on_main)" == "$before" ]] || return 1
   # lib.sh makes pathspecs literal; these are patterns.
   GIT_LITERAL_PATHSPECS=0 git --no-replace-objects diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$before..$head" -- \
     ":(literal)$1" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images \
@@ -306,6 +307,15 @@ function newest_compiled() { # target
   find "$(compiled_folder "$1")" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' 2> /dev/null | sort | tail -n 1
 }
 
+# Whether a kept folder holds every file its index names, each with the content its name says. A check starts
+# from nothing rather than fail on a damaged one.
+function whole_compiled() { # folder
+  local blobs="$1/blobs/sha256" manifest
+  manifest="$(jq -er '.manifests[0].digest | ltrimstr("sha256:")' "$1/index.json" 2> /dev/null)" &&
+    jq -r --arg manifest "$manifest" '$manifest, (.config.digest, .layers[].digest | ltrimstr("sha256:")) | "\(.)  \(.)"' \
+      "$blobs/$manifest" 2> /dev/null | (cd -- "$blobs" 2> /dev/null && sha256sum --check --status --strict)
+}
+
 # Keeps what main's check of a target compiled. The run before it stays, for a pull request still reading it.
 function keep_compiled() { # target, bake arguments
   local target="$1" folder newest next
@@ -315,7 +325,7 @@ function keep_compiled() { # target, bake arguments
   mkdir -p -- "$folder" &&
     find "$folder" -mindepth 1 -maxdepth 1 ! -path "$newest" -exec rm -rf -- {} + &&
     next="$(mktemp -d "$folder/tmp.XXXXXX")" || return 1
-  if run_bake "$@" --set "$target.output=type=oci,dest=$next,tar=false,compression=zstd,force-compression=true" "$target"; then
+  if run_bake "$@" --set "$target.target=ci-compiled" --set "$target.output=type=oci,dest=$next,tar=false,compression=zstd,force-compression=true" "$target"; then
     mv -- "$next" "$folder/$(date +%s)"
   else
     rm -rf -- "$next"
@@ -455,12 +465,12 @@ function main() {
       if [[ -n "${KEROACK_COMPILED_DIR:-}" ]] &&
         jq -e --arg target "$target" '.checks[$target].compiled' <<< "$descriptor" > /dev/null; then
         newest="$(newest_compiled "$target")" || newest=""
-        # A dispatched check owes nothing to an earlier one.
-        if [[ -n "$newest" && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]]; then
-          set_args+=(--set "${target}.contexts.compiled=oci-layout://${newest}@$(jq -er '.manifests[0].digest' "$newest/index.json")")
+        # A dispatched check starts from no earlier one's files.
+        if [[ -n "$newest" && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]] && whole_compiled "$newest"; then
+          set_args+=(--allow "fs.read=${newest}" --set "${target}.contexts.compiled=oci-layout://${newest}@$(jq -er '.manifests[0].digest' "$newest/index.json")")
         fi
         if [[ "$cache_write" == true ]]; then
-          set_args+=(--set "${target}.target=ci-compiled" --set "${target}.args.KEEP_COMPILED=1")
+          set_args+=(--set "${target}.args.KEEP_COMPILED=1")
           keep_targets+=("$target")
         fi
       elif [[ "$cache_write" == true && -n "$ci_ref" ]]; then
