@@ -296,12 +296,24 @@ that checkout. The action still verifies its pin. Local `git act` resolves the a
 the clean, initialized Infra submodule even when Bake skips initialization.
 
 On a push to `main`, `bake.sh` first asks GitHub whether that exact commit already passed, and then
-builds nothing. It skips only a single commit whose one pull request, from this repository into
+builds nothing. It skips only a single commit, on a parent that is itself the last commit of `main` whose push
+run passed, whose one pull request, from this repository into
 `main` and never moved to another base, passed the only `Quality` run any pull request gave that
 commit, and which touches no lockfile, dependency manifest, build definition or CI file: that run refreshes the caches pull
-requests read. Any other answer, or none, runs the checks. The question is part of the job, so
+requests read. Any other answer, or none, runs the checks of every target that changed since the last passed
+commit of `main`, or of all targets if there is none. The question is part of the job, so
 `Project checks` reports every time and no other runner is needed; `checks-arc` holds read access to
 pull requests and runs for it, and the token never reaches a build.
+
+A Rust check marked `"compiled": true` in `.keroack/ci.json` starts from the files that `main`'s last passed check
+compiled, where the runner sets `KEROACK_COMPILED_DIR`. Its Dockerfile then has:
+
+- a stage `compiled`, which holds the compiled dependencies and which the kept files replace;
+- a stage `ci`, the check itself, which copies its `target` to `/compiled` at its very end if `KEEP_COMPILED` is set;
+- a stage `ci-compiled`, which holds only that copy.
+
+Only `main` sets `KEEP_COMPILED`, so any other use of it could make `main` check less than a pull request does: refuse
+one in review. Damaged files are ignored, and a dispatched check starts without any.
 
 Both Quality Bake jobs default to 45 minutes. Set the repository variable
 `KEROACK_QUALITY_TIMEOUT_MINUTES` to a positive integer in minutes for a measured

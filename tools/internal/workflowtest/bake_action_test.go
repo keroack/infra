@@ -642,7 +642,10 @@ func TestHeavyBakePushChecksAllSinceTheLastPassedCommit(t *testing.T) {
 // untested, and anything unclear runs the checks.
 func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 	const token = "fixture-token"
-	type answers struct{ passed, pulls, events, runs any }
+	type answers struct {
+		older                       string
+		passed, pulls, events, runs any
+	}
 	type object = map[string]any
 	for _, tc := range []struct {
 		name    string
@@ -659,7 +662,7 @@ func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 		{name: "GitHub fails", status: http.StatusInternalServerError},
 		{name: "GitHub answers another shape", answer: func(a *answers) { a.pulls = object{"message": "moved"} }},
 		{name: "no pull request", answer: func(a *answers) { a.pulls = []object{} }},
-		{name: "the commit before it did not pass", answer: func(a *answers) { a.passed = []object{} }},
+		{name: "only an older commit than the one before it passed", answer: func(a *answers) { a.passed = []object{{"head_sha": a.older}} }},
 		{name: "a pull request into another branch", answer: func(a *answers) {
 			a.pulls.([]object)[0]["base"].(object)["ref"] = "release"
 		}},
@@ -719,7 +722,9 @@ func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			repo := filepath.Join(tmpDir, "repo")
-			before := bakeActSampleCIRepo(t, repo, true)
+			older := bakeActSampleCIRepo(t, repo, true)
+			infratest.WriteText(t, filepath.Join(repo, "services", "core", "old.rs"), "\n")
+			before := infratest.GitCommitAll(t, repo, "feat: the commit before")
 			for range max(1, tc.commits) - 1 {
 				infratest.WriteText(t, filepath.Join(repo, "docs", "notes.md"), "more\n")
 				infratest.GitCommitAll(t, repo, "docs: more")
@@ -737,6 +742,7 @@ func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
 			head := infratest.GitCommitAll(t, repo, "feat: change")
 
 			a := answers{
+				older:  older,
 				passed: []object{{"head_sha": before}},
 				pulls: []object{{
 					"number": 7,
