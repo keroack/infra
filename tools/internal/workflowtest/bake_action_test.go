@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -24,6 +26,7 @@ var bakeActNeutralEnv = map[string]string{
 	"BUILDKIT_HOST":                "",
 	"DOCKER_AUTH_CONFIG":           "",
 	"DOCKER_CONFIG":                "",
+	"GITHUB_API_URL":               "",
 	"GITHUB_BASE_SHA":              "",
 	"GITHUB_BEFORE_SHA":            "",
 	"GITHUB_EVENT_NAME":            "",
@@ -31,6 +34,7 @@ var bakeActNeutralEnv = map[string]string{
 	"GITHUB_REF":                   "",
 	"GITHUB_REPOSITORY":            "keroack/example",
 	"GITHUB_STEP_SUMMARY":          "",
+	"GITHUB_TOKEN":                 "",
 	"KEROACK_BUILDKIT_TLS_DIR":     "",
 	"KEROACK_BUILDX_BINARY":        "",
 	"KEROACK_CARGO_BUILD_JOBS":     "",
@@ -83,6 +87,7 @@ env_json="$("$JQ" -cn \
   --argjson BUILDX_CONFIG "$(_env_val BUILDX_CONFIG)" \
   --argjson DOCKER_AUTH_CONFIG "$(_env_val DOCKER_AUTH_CONFIG)" \
   --argjson DOCKER_CONFIG "$(_env_val DOCKER_CONFIG)" \
+  --argjson GITHUB_TOKEN "$(_env_val GITHUB_TOKEN)" \
   --argjson KEROACK_LAYER_CACHE_AUTHFILE "$(_env_val KEROACK_LAYER_CACHE_AUTHFILE)" \
   --argjson SSL_CERT_FILE "$(_env_val SSL_CERT_FILE)" \
   '{
@@ -92,6 +97,7 @@ env_json="$("$JQ" -cn \
     BUILDX_CONFIG: $BUILDX_CONFIG,
     DOCKER_AUTH_CONFIG: $DOCKER_AUTH_CONFIG,
     DOCKER_CONFIG: $DOCKER_CONFIG,
+    GITHUB_TOKEN: $GITHUB_TOKEN,
     KEROACK_LAYER_CACHE_AUTHFILE: $KEROACK_LAYER_CACHE_AUTHFILE,
     SSL_CERT_FILE: $SSL_CERT_FILE
   }')"
@@ -315,6 +321,7 @@ func TestBakeActionManifestExposesLeanPublicContract(t *testing.T) {
 		"TARGETS":           "${{ inputs.targets }}",
 		"GITHUB_BASE_SHA":   "${{ github.event.pull_request.base.sha }}",
 		"GITHUB_BEFORE_SHA": "${{ github.event.before }}",
+		"GITHUB_TOKEN":      "${{ github.token }}",
 	}
 	for k, want := range wantEnv {
 		if got := step.Env[k]; got != want {
@@ -577,6 +584,167 @@ func TestHeavyBakePushUsesBeforeSHAAndFailsOpenOnZeroSHA(t *testing.T) {
 	wantTargets := []string{"core-ci", "gui-ci", "lint"}
 	if len(lastArgv) < 3 || !slices.Equal(lastArgv[len(lastArgv)-3:], wantTargets) {
 		t.Fatalf("last 3 args = %v, want %v", lastArgv, wantTargets)
+	}
+}
+
+// TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed lands one commit on main and lets GitHub's
+// answers vary: only the exact commit a pull request into main passed on its own parent goes
+// untested, and anything unclear runs the checks.
+func TestHeavyBakeSkipsACommitItsPullRequestAlreadyPassed(t *testing.T) {
+	const token = "fixture-token"
+	type answers struct{ pulls, events, runs any }
+	type object = map[string]any
+	for _, tc := range []struct {
+		name    string
+		change  string
+		commits int
+		env     map[string]string
+		answer  func(a *answers)
+		status  int
+		skipped bool
+		unasked bool
+	}{
+		{name: "landed as its pull request passed it", skipped: true},
+		{name: "GitHub refuses", status: http.StatusForbidden},
+		{name: "GitHub fails", status: http.StatusInternalServerError},
+		{name: "GitHub answers another shape", answer: func(a *answers) { a.pulls = object{"message": "moved"} }},
+		{name: "no pull request", answer: func(a *answers) { a.pulls = []object{} }},
+		{name: "a pull request into another branch", answer: func(a *answers) {
+			a.pulls.([]object)[0]["base"].(object)["ref"] = "release"
+		}},
+		{name: "a second pull request of the same commit", answer: func(a *answers) {
+			a.pulls = append(a.pulls.([]object), object{"number": 8})
+		}},
+		{name: "a pull request of a later commit", answer: func(a *answers) {
+			a.pulls.([]object)[0]["head"].(object)["sha"] = strings.Repeat("a", 40)
+		}},
+		{name: "a pull request whose base is not the commit's parent", answer: func(a *answers) {
+			a.pulls.([]object)[0]["base"].(object)["sha"] = strings.Repeat("a", 40)
+		}},
+		{name: "a pull request from a fork", answer: func(a *answers) {
+			a.pulls.([]object)[0]["head"].(object)["repo"] = object{"full_name": "stranger/example"}
+		}},
+		{name: "a pull request moved to main after its checks", answer: func(a *answers) {
+			a.events = []object{{"event": "base_ref_changed"}}
+		}},
+		{name: "more events than one page", answer: func(a *answers) {
+			a.events = slices.Repeat([]object{{"event": "labeled"}}, 100)
+		}},
+		{name: "no run", answer: func(a *answers) { a.runs = object{"workflow_runs": []object{}} }},
+		{name: "a failed run", answer: func(a *answers) {
+			a.runs.(object)["workflow_runs"].([]object)[0]["conclusion"] = "failure"
+		}},
+		{name: "a passing run of a closed pull request beside its own failed one", answer: func(a *answers) {
+			runs := a.runs.(object)
+			own := maps.Clone(runs["workflow_runs"].([]object)[0])
+			own["conclusion"] = "failure"
+			runs["workflow_runs"], runs["total_count"] = append(runs["workflow_runs"].([]object), own), 2
+		}},
+		{name: "a push run", answer: func(a *answers) {
+			a.runs.(object)["workflow_runs"].([]object)[0]["event"] = "push"
+		}},
+		{name: "a fork's run", answer: func(a *answers) {
+			a.runs.(object)["workflow_runs"].([]object)[0]["head_repository"] = object{"full_name": "stranger/example"}
+		}},
+		{name: "a run of another commit", answer: func(a *answers) {
+			a.runs.(object)["workflow_runs"].([]object)[0]["head_sha"] = strings.Repeat("a", 40)
+		}},
+		{name: "two commits at once", commits: 2, unasked: true},
+		{name: "a lockfile", change: "services/core/Cargo.lock", unasked: true},
+		{name: "a dependency manifest", change: "services/core/Cargo.toml", unasked: true},
+		{name: "a build definition", change: "services/core/ci.Dockerfile", unasked: true},
+		{name: "a build context", change: "services/core/ci.Dockerfile.dockerignore", unasked: true},
+		{name: "the Bake file", change: "docker-bake.json", unasked: true},
+		{name: "the check declarations", change: ".keroack/ci.json", unasked: true},
+		{name: "a workflow", change: ".github/workflows/other.yaml", unasked: true},
+		{name: "a lockfile in a folder Git quotes", change: "od\"d/Cargo.lock", unasked: true},
+		{name: "what the bake action loads from Infra", change: "tools/internal/lib/lib.sh", unasked: true},
+		{name: "a pull request's own checks", env: map[string]string{"GITHUB_EVENT_NAME": "pull_request"}, unasked: true},
+		{name: "another branch", env: map[string]string{"GITHUB_REF": "refs/heads/topic"}, unasked: true},
+		{name: "targets asked for", env: map[string]string{"TARGETS": "core-ci"}, unasked: true},
+		{name: "local CI", env: map[string]string{"ACT": "true"}, unasked: true},
+		{name: "no token", env: map[string]string{"GITHUB_TOKEN": ""}, unasked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			before := bakeActSampleCIRepo(t, repo, true)
+			for range max(1, tc.commits) - 1 {
+				infratest.WriteText(t, filepath.Join(repo, "docs", "notes.md"), "more\n")
+				infratest.GitCommitAll(t, repo, "docs: more")
+			}
+			path := filepath.Join(repo, "services", "core", "main.rs")
+			if tc.change != "" {
+				path = filepath.Join(repo, filepath.FromSlash(tc.change))
+			}
+			var old string
+			if _, err := os.Stat(path); err == nil {
+				old = infratest.ReadText(t, path)
+			}
+			infratest.WriteText(t, path, old+"\n")
+			infratest.WriteText(t, filepath.Join(repo, "services", "core", "lib.rs"), "\n")
+			head := infratest.GitCommitAll(t, repo, "feat: change")
+
+			a := answers{
+				pulls: []object{{
+					"number": 7,
+					"head":   object{"sha": head, "repo": object{"full_name": "keroack/example"}},
+					"base":   object{"sha": before, "ref": "main"},
+				}},
+				events: []object{{"event": "merged"}, {"event": "closed"}},
+				runs: object{"total_count": 1, "workflow_runs": []object{{
+					"head_sha": head, "event": "pull_request", "conclusion": "success",
+					"head_repository": object{"full_name": "keroack/example"}, "html_url": "https://github.example.invalid/runs/1",
+				}}},
+			}
+			if tc.answer != nil {
+				tc.answer(&a)
+			}
+			asked := 0
+			github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked++
+				body, known := map[string]any{
+					"/repos/keroack/example/commits/" + head + "/pulls":          a.pulls,
+					"/repos/keroack/example/issues/7/events":                     a.events,
+					"/repos/keroack/example/actions/workflows/quality.yaml/runs": a.runs,
+				}[r.URL.Path]
+				switch {
+				case r.Header.Get("Authorization") != "Bearer "+token:
+					w.WriteHeader(http.StatusUnauthorized)
+				case tc.status != 0:
+					w.WriteHeader(tc.status)
+				case !known:
+					w.WriteHeader(http.StatusNotFound)
+				default:
+					_, _ = w.Write([]byte(bakeActMarshalJSON(t, body)))
+				}
+			}))
+			t.Cleanup(github.Close)
+
+			res, calls, outputs := bakeActRun(t, repo, tmpDir, infratest.MergeEnv(map[string]string{
+				"GITHUB_API_URL":    github.URL,
+				"GITHUB_BASE_SHA":   before,
+				"GITHUB_BEFORE_SHA": before,
+				"GITHUB_EVENT_NAME": "push",
+				"GITHUB_REF":        "refs/heads/main",
+				"GITHUB_TOKEN":      token,
+			}, tc.env), true)
+
+			if skipped := outputs["skipped"] == "true"; skipped != tc.skipped || (len(calls) == 0) != tc.skipped {
+				t.Fatalf("outputs = %v after %d builds, want skipped %v\n%s", outputs, len(calls), tc.skipped, res.Stderr)
+			}
+			if tc.unasked && asked != 0 {
+				t.Errorf("asked GitHub %d times, want none", asked)
+			}
+			if tc.skipped && !strings.Contains(res.Stderr, "#7") {
+				t.Errorf("stderr %q does not name the pull request", res.Stderr)
+			}
+			for _, call := range calls {
+				if call.Env["GITHUB_TOKEN"] != nil && *call.Env["GITHUB_TOKEN"] != "" {
+					t.Errorf("%s holds the job's token", call.Bin)
+				}
+			}
+		})
 	}
 }
 

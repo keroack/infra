@@ -614,6 +614,7 @@ func TestPipelineActionInterfacesAreExplicit(t *testing.T) {
 						"TARGETS":           "${{ inputs.targets }}",
 						"GITHUB_BASE_SHA":   "${{ github.event.pull_request.base.sha }}",
 						"GITHUB_BEFORE_SHA": "${{ github.event.before }}",
+						"GITHUB_TOKEN":      "${{ github.token }}",
 					},
 					records: []string{"selected", "skipped"},
 				},

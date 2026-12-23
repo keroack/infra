@@ -63,7 +63,7 @@ func TestBakeConsumerRendersLeanQualityWorkflowWithoutLegacyPlanOrToken(t *testi
 		"name: Project checks",
 		"github.event.repository.private",
 		"vars.KEROACK_ARC_ENABLED == 'true'",
-		"runs-on: ubuntu-24.04-2c-3g\n",
+		"    permissions:\n      actions: read\n      contents: read\n      pull-requests: read\n    runs-on: ubuntu-24.04-2c-3g\n",
 		"fetch-depth: 0",
 		"filter: blob:none",
 		"uses: keroack/infra/.github/actions/bake@" + pin,
@@ -125,6 +125,7 @@ func TestOwnBakeRefreshRendersLocalBakeActionWithoutPinToken(t *testing.T) {
 		"          TARGETS: ${{ inputs.targets }}",
 		"          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}",
 		"          GITHUB_BEFORE_SHA: ${{ github.event.before }}",
+		"          GITHUB_TOKEN: ${{ github.token }}",
 		"        run: bash .github/actions/bake/bake.sh",
 	}, "\n") + "\n"
 	if got := strings.Count(quality, wantStep); got != 2 {
@@ -132,7 +133,7 @@ func TestOwnBakeRefreshRendersLocalBakeActionWithoutPinToken(t *testing.T) {
 	}
 	for _, want := range []string{
 		"vars.KEROACK_ARC_ENABLED == 'true'",
-		"runs-on: ubuntu-24.04-2c-3g\n",
+		"    permissions:\n      actions: read\n      contents: read\n      pull-requests: read\n    runs-on: ubuntu-24.04-2c-3g\n",
 	} {
 		if !strings.Contains(quality, want) {
 			t.Errorf("own Bake quality.yaml missing %q\n%s", want, quality)
@@ -170,7 +171,7 @@ func TestNonBakeConsumerRendersUnifiedBakeQualityWorkflow(t *testing.T) {
 		"checks-hosted:",
 		"name: Project checks",
 		"vars.KEROACK_ARC_ENABLED == 'true'",
-		"runs-on: ubuntu-24.04-2c-3g\n",
+		"    permissions:\n      actions: read\n      contents: read\n      pull-requests: read\n    runs-on: ubuntu-24.04-2c-3g\n",
 		"uses: keroack/infra/.github/actions/bake@" + pin,
 	} {
 		if !strings.Contains(quality, want) {

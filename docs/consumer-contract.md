@@ -295,6 +295,14 @@ uses its files, set `"infra_checkout": false` at the top level of `.keroack/ci.j
 that checkout. The action still verifies its pin. Local `git act` resolves the action from
 the clean, initialized Infra submodule even when Bake skips initialization.
 
+On a push to `main`, `bake.sh` first asks GitHub whether that exact commit already passed, and then
+builds nothing. It skips only a single commit whose one pull request, from this repository into
+`main` and never moved to another base, passed the only `Quality` run any pull request gave that
+commit, and which touches no lockfile, dependency manifest, build definition or CI file: that run refreshes the caches pull
+requests read. Any other answer, or none, runs the checks. The question is part of the job, so
+`Project checks` reports every time and no other runner is needed; `checks-arc` holds read access to
+pull requests and runs for it, and the token never reaches a build.
+
 Both Quality Bake jobs default to 45 minutes. Set the repository variable
 `KEROACK_QUALITY_TIMEOUT_MINUTES` to a positive integer in minutes for a measured
 cold build that needs longer. Leave it unset elsewhere. The Project checks gate

@@ -12,7 +12,7 @@ outputs:
     description: Space-separated check targets selected for this run.
     value: ${{ steps.bake.outputs.selected }}
   skipped:
-    description: Whether zero check targets matched the change and Bake was skipped.
+    description: Whether nothing was built, since no target matched or the commit's pull request passed it.
     value: ${{ steps.bake.outputs.skipped }}
 runs:
   using: composite
@@ -25,4 +25,5 @@ runs:
         TARGETS: ${{ inputs.targets }}
         GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         GITHUB_BEFORE_SHA: ${{ github.event.before }}
+        GITHUB_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/bake.sh"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Native gap: Docker Bake does not enforce Infra's .keroack/ci.json schema, path-scoped target selection, polymorphic BuildKit backends, or gated Harbor CI layer caching.
+# Native gap: GitHub offers a private repository on its free plan no way to reuse a pull request's checks on main, and Docker Bake does not enforce Infra's .keroack/ci.json schema, path-scoped target selection, polymorphic BuildKit backends, or gated Harbor CI layer caching.
 
 set -euo pipefail
 
@@ -141,6 +141,46 @@ function select_targets_for_changes() {
   ' <<< "$changed_files"
 }
 
+# One answer of GitHub's API about this repository; the job's token reaches curl on its standard input.
+function github() { # path
+  printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" |
+    curl -q --config - -fsS --retry 2 --max-time 30 -H 'Accept: application/vnd.github+json' \
+      "${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY/$1"
+}
+
+# Names the pull request whose checks passed exactly the commit pushed to main, or fails. Main only
+# moves forward, so whichever main those checks merged is an ancestor of this commit, and the merge was
+# its own tree. Main still checks a change of its caches' inputs, whose run refreshes what pull
+# requests read, and of this action.
+function passed_in_pull_request() { # bake_file
+  local head before="${GITHUB_BEFORE_SHA:-}" number run
+  [[ "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main && "${ACT:-}" != true &&
+    -n "${GITHUB_TOKEN:-}" && -z "${TARGETS//[[:space:]]/}" ]] || return 1
+  head="$(git --no-replace-objects rev-parse --verify 'HEAD^{commit}')" || return 1
+  [[ "$(git --no-replace-objects rev-list --parents --max-count=1 "$head")" == "$head $before" ]] || return 1
+  # lib.sh makes pathspecs literal; these are patterns.
+  GIT_LITERAL_PATHSPECS=0 git --no-replace-objects diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$before..$head" -- \
+    ":(literal)$1" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images \
+    ':(glob)**/*Dockerfile*' ':(glob)**/*.dockerignore' ':(glob)**/*.lock' ':(glob)**/go.mod' ':(glob)**/go.sum' \
+    ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/Cargo.toml' \
+    ':(glob)**/rust-toolchain*' ':(glob)**/pyproject.toml' ':(glob)**/pubspec.yaml' || return 1
+  number="$(github "commits/$head/pulls" | jq -er --arg head "$head" --arg base "$before" --arg repo "$GITHUB_REPOSITORY" '
+    select(length == 1) | .[0]
+    | select(.head.sha == $head and .head.repo.full_name == $repo)
+    | select(.base.ref == "main" and .base.sha == $base)
+    | .number')" || return 1
+  # A pull request moved to main after its checks passed them on another branch.
+  github "issues/$number/events?per_page=100" |
+    jq -e 'length < 100 and all(.[]; .event | contains("base") | not)' > /dev/null || return 1
+  # GitHub leaves a closed pull request of the same commit out of the first answer, but not its run.
+  run="$(github "actions/workflows/quality.yaml/runs?event=pull_request&head_sha=$head" |
+    jq -er --arg head "$head" --arg repo "$GITHUB_REPOSITORY" '
+      select(.total_count == 1) | .workflow_runs[0]
+      | select(.head_sha == $head and .event == "pull_request" and .conclusion == "success"
+        and .head_repository.full_name == $repo) | .html_url')" || return 1
+  printf 'pull request #%s passed this commit: %s\n' "$number" "$run"
+}
+
 function resolve_targets() {
   local descriptor="$1" bake_file="$2" event="${GITHUB_EVENT_NAME:-}"
   local raw="${TARGETS:-}" base before merge_base changed_files
@@ -259,6 +299,15 @@ function main() {
   bake_file="$(jq -r '.bake_file' <<< "$descriptor")"
   [[ -f "$bake_file" && ! -L "$bake_file" ]] ||
     die "Missing regular Bake file: $bake_file"
+
+  local passed
+  if passed="$(passed_in_pull_request "$bake_file")"; then
+    printf 'bake: %s; skipping Bake.\n' "$passed" >&2
+    printf 'Skipped Bake: %s\n' "$passed" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    write_outputs "" true
+    exit 0
+  fi
+  unset GITHUB_TOKEN
 
   local -a selected_targets=()
   local resolved

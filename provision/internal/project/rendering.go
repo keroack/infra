@@ -110,7 +110,7 @@ func resolvedCatalog(root string, selected source, registry *Registry, marker *M
 			file, err = selected.read("scaffold/templates/toolchain/bake/" + qualityWorkflow)
 			if err == nil {
 				consumerStep := []byte("        uses: keroack/infra/.github/actions/bake@__INFRA_COMMIT__\n        with:\n          targets: ${{ inputs.targets }}")
-				ownStep := []byte("        shell: bash\n        env:\n          TARGETS: ${{ inputs.targets }}\n          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}\n          GITHUB_BEFORE_SHA: ${{ github.event.before }}\n        run: bash .github/actions/bake/bake.sh")
+				ownStep := []byte("        shell: bash\n        env:\n          TARGETS: ${{ inputs.targets }}\n          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}\n          GITHUB_BEFORE_SHA: ${{ github.event.before }}\n          GITHUB_TOKEN: ${{ github.token }}\n        run: bash .github/actions/bake/bake.sh")
 				if bytes.Count(file.data, consumerStep) != 2 {
 					return nil, fmt.Errorf("unexpected Bake step shape in scaffold/templates/toolchain/bake/%s", qualityWorkflow)
 				}

@@ -2,7 +2,8 @@ name: Quality
 
 # Infra owns this stub (its docs/consumer-contract.md): path-scoped BuildKit Bake checks declared
 # in .keroack/ci.json run on ARC for private repos and public main, and on ubuntu-24.04 for public
-# non-main branches and pull requests. act uses the bound checkout on its local runner.
+# non-main branches and pull requests. A commit its pull request already passed runs none on main.
+# act uses the bound checkout on its local runner.
 on:
   push:
     branches: [main]
@@ -28,6 +29,10 @@ jobs:
     if: >-
       vars.ACT != 'true' && (github.event.repository.private || github.ref == 'refs/heads/main')
       && vars.KEROACK_ARC_ENABLED == 'true'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     runs-on: __ARC_RUNNER__
     timeout-minutes: ${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}
     container:
