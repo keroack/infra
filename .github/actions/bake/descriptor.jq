@@ -21,10 +21,9 @@ if type == "object" and only(["schema", "bake_file", "runner", "checks", "infra_
   (.checks | type == "object" and length > 0 and
     all(to_entries[];
       (.key | target_name) and
-      (.value | type == "object" and only(["paths", "cache_source", "compiled"]) and
+      (.value | type == "object" and only(["paths", "cache_source"]) and
         (.paths | type == "array" and length > 0 and all(.[]; check_path)) and
-        (if has("cache_source") then (.cache_source | target_name) else true end) and
-        (if has("compiled") then (.compiled | type == "boolean") else true end))))
+        (if has("cache_source") then (.cache_source | target_name) else true end))))
 then .
 else error("Invalid CI descriptor schema or unsupported field")
 end

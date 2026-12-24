@@ -305,15 +305,27 @@ commit of `main`, or of all targets if there is none. The question is part of th
 `Project checks` reports every time and no other runner is needed; `checks-arc` holds read access to
 pull requests and runs for it, and the token never reaches a build.
 
-A Rust check marked `"compiled": true` in `.keroack/ci.json` starts from the files that `main`'s last passed check
-compiled, where the runner sets `KEROACK_COMPILED_DIR`. Its Dockerfile then has:
+A Rust check starts from what `main`'s last passed check compiled, where its builder keeps that
+([caching](caching.md#in-ci)). Its one step asks for the kept files and compiles in a cache mount, between a load
+and a save, where `keroack/jaaas/core-ci` stands for the repository and the target:
 
-- a stage `compiled`, which holds the compiled dependencies and which the kept files replace;
-- a stage `ci`, the check itself, which copies its `target` to `/compiled` at its very end if `KEEP_COMPILED` is set;
-- a stage `ci-compiled`, which holds only that copy.
+```dockerfile
+ARG KEROACK_FRESH=
+RUN --network=none --device=keroack.xyz/compiled \
+    --mount=type=cache,id=core-ci-target,target=/src/services/core/target,sharing=locked \
+    --mount=type=bind,source=third_party/keroack/infra/.github/actions/bake/compiled.sh,target=/tmp/compiled.sh <<'CI'
+#!/bin/bash
+set -euo pipefail
+bash /tmp/compiled.sh load keroack/jaaas/core-ci target /src
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+bash /tmp/compiled.sh save keroack/jaaas/core-ci target
+CI
+```
 
-Only `main` sets `KEEP_COMPILED`, so any other use of it could make `main` check less than a pull request does: refuse
-one in review. Damaged files are ignored, and a dispatched check starts without any.
+The load comes after `PATH` is set, because it reads the programs there. The save comes last, so a failed check
+keeps nothing. The same step runs for `main` and for a pull request, whose builder lets it read only. Where a
+builder offers no folder, as on a workstation, both do nothing.
 
 Both Quality Bake jobs default to 45 minutes. Set the repository variable
 `KEROACK_QUALITY_TIMEOUT_MINUTES` to a positive integer in minutes for a measured

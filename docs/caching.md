@@ -19,15 +19,16 @@ compares the digests. A compile step keeps `RUN --network=none`, and no image bu
 `target` in a cache mount: its source files are all dated 0, so Cargo would take changed code for
 code it already built.
 
-A Rust check with `"compiled": true` in `.keroack/ci.json` starts from the files `main`'s last check
-compiled and compiles only what changed. The builder's own disk keeps them (`KEROACK_COMPILED_DIR`),
-and a pull request works on a copy that ends with its job. Its Dockerfile names two stages:
-`compiled`, which holds the dependencies' output until CI puts the kept files in its place, and
-`ci-compiled`, which holds what to keep when `KEEP_COMPILED` is set. Cargo goes by dates, which a build
-does not keep, so the check first runs `.github/actions/bake/mark-changed.sh`: only a package with a
-changed file, and what depends on it, compiles again. A dispatched check starts from
-nothing, which also clears what no longer serves. `main` saves each check's files before the next check
-starts, because a full builder drops old results, and shows them to readers once every check has passed.
+A Rust check starts from the files `main`'s last passed check compiled, and compiles only what changed.
+The builder keeps them in a folder of its own disk and offers it to a check's step as the device
+`keroack.xyz/compiled`: `main`'s to write, a pull request's to read. The step works in a cache mount,
+which lies on the same disk, so a copy shares its blocks: loading and saving 3 GB takes under two seconds
+and writes almost nothing. `.github/actions/bake/compiled.sh` does both. Cargo goes by dates, which a
+build does not keep, so it also dates each source at the check that first saw its content: only a package
+with a changed file, and what depends on it, compiles again. A check starts from nothing when it is
+dispatched, and when a system package or a program on `PATH` differs, since Cargo does not see a build
+script's `buf` or compiler change.
+No image build may ask for the device: only the check action allows it.
 
 `main` skips the checks of a commit that its pull request already passed
 ([lanes](consumer-contract.md#lanes)), unless the change touches a lockfile, a build definition or a

@@ -506,8 +506,7 @@ or unset), neutralizing all `cache-to` entries with `--set '*.cache-to='` so pul
 non-`main` checks never write Harbor cache. Setting `KEROACK_LAYER_CACHE_MODE=rw` requires a
 remote non-act `push` or `workflow_dispatch` on `refs/heads/main` (failing closed otherwise) and
 exports best-effort (`ignore-error=true`) `mode=max` zstd cache solely to each selected target's
-`/ci/<target>` reference. A target whose [compiled files](caching.md#in-ci) the builder keeps exports
-no layers.
+`/ci/<target>` reference.
 
 ## Delivery
 

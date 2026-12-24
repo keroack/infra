@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Native gap: Cargo knows no store of compiled files, and stable Cargo tells changed sources by their dates, which a build does not keep.
+#
+# compiled.sh load NAME TARGET FOLDER  fills TARGET with what main's last passed check NAME compiled, and
+#   dates FOLDER's sources so that Cargo compiles again only what differs from it.
+# compiled.sh save NAME TARGET  keeps TARGET for later checks, where the builder lets this one, and empties it.
+#
+# The builder offers the kept files at /kept: main's to write, a pull request's to read, a workstation's not
+# at all. Copies share the disk's blocks, so they take no time and no room. KEROACK_FRESH starts from nothing.
+set -euo pipefail
+step=$1 kept=${KEROACK_KEPT:-/kept}/$2 target=$3
+
+runs() { [[ ! -d $kept ]] || find "$kept" -mindepth 2 -maxdepth 2 -path "$kept/[0-9]*/sources" -printf '%h\n' | sort; }
+clear() { find "$1" -mindepth 1 -delete; }
+
+# What Cargo does not see change: the system's packages and the programs on PATH, which build scripts run.
+system() {
+  {
+    cat /var/lib/dpkg/status
+    while read -rd : folder; do
+      [[ ! -d $folder ]] || (cd "$folder" && find . -maxdepth 1 -xtype f -readable -perm -u+x -exec sha256sum {} +)
+    done <<< "$PATH:"
+  } | sort | sha256sum
+}
+
+# Dates each of FOLDER's files at the check that first saw its content, which the list keeps, and every file
+# of a package at this one where one was changed, added or removed. So a source is newer than all that was
+# compiled before its change, which Cargo takes up again when earlier dependencies or flags return. Folders
+# are always old, since a build script may watch one. When a file outside every package is gone, every file is new.
+date_sources() { # folder, list
+  files() { find "$folder" -name target -prune -o -type f "$@"; }
+  local folder=$1 list=$2 date
+  find "$folder" -name target -prune -o -type d -exec touch -d @0 {} +
+  : >> "$list"
+  {
+    files -name Cargo.toml -exec awk '/^\[package\]/ { print "package " FILENAME; nextfile }' {} +
+    sed 's/^/old /' "$list"
+    files -exec sha256sum {} + | sed 's/^/new /'
+  } | awk -v now="$(date +%s.%N)" '
+    function owner(path) {
+      while (path != "" && !(path in packages)) sub(/\/[^\/]*$/, "", path)
+      return path
+    }
+    function change(line, path) {
+      path = substr(line, 67)
+      if (owner(path) != "") changed[owner(path)]
+      else if (path in present) changed[path]
+      else everything = 1
+    }
+    { kind = $1; sub(/^[a-z]+ /, "") }
+    kind == "package" { sub(/\/Cargo\.toml$/, ""); packages[$0] }
+    kind == "old" { date = $1; sub(/^[^ ]+ /, ""); old[$0] = date }
+    kind == "new" { new[$0]; present[substr($0, 67)] }
+    END {
+      for (line in new) if (!(line in old)) change(line)
+      for (line in old) if (!(line in new)) change(line)
+      for (line in new) {
+        path = substr(line, 67)
+        print (everything || path in changed || owner(path) in changed ? now : old[line]), line
+      }
+    }
+  ' | sort > "$list.now"
+  while read -r date; do
+    sed -n "s/^$date [0-9a-f]*  //p" "$list.now" | xargs -r -d '\n' touch -d "@$date"
+  done < <(cut -d ' ' -f 1 "$list.now" | uniq)
+  mv "$list.now" "$list"
+}
+
+# The last run stays for a check that is reading it. The new one is on disk before it has a name that
+# checks read: a power cut leaves no half-written run.
+keep() {
+  local new
+  mkdir -p "$kept" &&
+    { find "$kept" -mindepth 1 -maxdepth 1 -name 'new.*' && runs | head -n -1; } | xargs -r -d '\n' rm -rf &&
+    new=$(mktemp -d "$kept/new.XXXXXX") &&
+    cp -a --reflink=auto "$target/." "$new/" && sync -f "$new" && mv "$new" "$kept/$(date +%s%N)"
+}
+
+case $step in
+  load)
+    mkdir -p "$target"
+    clear "$target"
+    last=$(runs | tail -n 1) system=$(system)
+    if [[ -n $last && -z ${KEROACK_FRESH:-} && $system == "$(cat "$last/system")" ]]; then
+      cp -a --reflink=auto "$last/." "$target/"
+    fi
+    echo "$system" > "$target/system"
+    date_sources "$4" "$target/sources"
+    ;;
+  save)
+    [[ -w ${KEROACK_KEPT:-/kept} ]] || exit 0
+    if ! keep; then
+      echo "compiled: could not keep these files; the next checks start from an earlier run's." >&2
+      rm -rf "$kept"/new.* || true
+    fi
+    clear "$target"
+    ;;
+esac

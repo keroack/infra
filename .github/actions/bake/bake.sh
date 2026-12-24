@@ -19,8 +19,6 @@ readonly ZERO_SHA="0000000000000000000000000000000000000000"
 
 work_dir=""
 auth_dir=""
-# What main saved in this run and readers do not see yet, by target.
-declare -A saved=()
 
 function die() {
   printf 'error: %s\n' "$*" >&2
@@ -32,7 +30,6 @@ function cleanup() {
   trap '' HUP INT TERM
   [[ -z "$auth_dir" ]] || rm -rf -- "$auth_dir" || rc=1
   [[ -z "$work_dir" ]] || rm -rf -- "$work_dir" || rc=1
-  ((${#saved[@]} == 0)) || rm -rf -- "${saved[@]}" || rc=1
   exit "$rc"
 }
 
@@ -301,41 +298,6 @@ function run_bake() { # bake arguments
   esac
 }
 
-# Where a check's compiled files are kept, a folder per run of main named by its time.
-function compiled_folder() { # target
-  printf '%s\n' "$KEROACK_COMPILED_DIR/$repo_lower/$1"
-}
-
-function newest_compiled() { # target
-  find "$(compiled_folder "$1")" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' 2> /dev/null | sort | tail -n 1
-}
-
-# Whether a kept folder holds every file its index names, each with the content its name says. A check starts
-# from nothing rather than fail on a damaged one.
-function whole_compiled() { # folder
-  local blobs="$1/blobs/sha256" manifest
-  manifest="$(jq -er '.manifests[0].digest | ltrimstr("sha256:")' "$1/index.json" 2> /dev/null)" &&
-    jq -r --arg manifest "$manifest" '$manifest, (.config.digest, .layers[].digest | ltrimstr("sha256:")) | "\(.)  \(.)"' \
-      "$blobs/$manifest" 2> /dev/null | (cd -- "$blobs" 2> /dev/null && sha256sum --check --status --strict)
-}
-
-# Saves what main's check of a target compiled where no reader looks. The newest run stays, for a pull request still reading it.
-function save_compiled() { # target, bake arguments
-  local target="$1" folder newest next
-  shift
-  folder="$(compiled_folder "$target")"
-  newest="$(newest_compiled "$target")" || true
-  mkdir -p -- "$folder" &&
-    find "$folder" -mindepth 1 -maxdepth 1 ! -path "$newest" -exec rm -rf -- {} + &&
-    next="$(mktemp -d "$folder/tmp.XXXXXX")" || return 1
-  if run_bake "$@" --set "$target.target=ci-compiled" --set "$target.output=type=oci,dest=$next,tar=false,compression=zstd,force-compression=true" "$target"; then
-    saved[$target]="$next"
-  else
-    rm -rf -- "$next"
-    return 1
-  fi
-}
-
 function main() {
   require_command git
   require_command jq
@@ -396,7 +358,6 @@ function main() {
 
   declare -a cache_env=()
   declare -a set_args=()
-  local -a keep_targets=()
   local cache_project="${KEROACK_LAYER_CACHE_PROJECT:-}"
   local cache_authfile="${KEROACK_LAYER_CACHE_AUTHFILE:-}"
   local cache_ca="${KEROACK_LAYER_CACHE_CA:-}"
@@ -440,7 +401,7 @@ function main() {
     if [[ -f "$IMAGES_DESCRIPTOR_PATH" && ! -L "$IMAGES_DESCRIPTOR_PATH" ]]; then
       has_images=true
     fi
-    local target cache_source main_hash ci_hash ci_ref newest
+    local target cache_source main_hash ci_hash ci_ref
     for target in "${selected_targets[@]}"; do
       ci_ref=""
       if image_cache_valid_component "$target"; then
@@ -465,18 +426,7 @@ function main() {
           --set "${target}.cache-from=type=registry,ref=${cache_project}/${repo_lower}/${cache_source}:cache-v2-${main_hash}"
         )
       fi
-      if [[ -n "${KEROACK_COMPILED_DIR:-}" ]] &&
-        jq -e --arg target "$target" '.checks[$target].compiled' <<< "$descriptor" > /dev/null; then
-        newest="$(newest_compiled "$target")" || newest=""
-        # A dispatched check starts from no earlier one's files.
-        if [[ -n "$newest" && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]] && whole_compiled "$newest"; then
-          set_args+=(--allow "fs.read=${newest}" --set "${target}.contexts.compiled=oci-layout://${newest}@$(jq -er '.manifests[0].digest' "$newest/index.json")")
-        fi
-        if [[ "$cache_write" == true ]]; then
-          set_args+=(--set "${target}.args.KEEP_COMPILED=1")
-          keep_targets+=("$target")
-        fi
-      elif [[ "$cache_write" == true && -n "$ci_ref" ]]; then
+      if [[ "$cache_write" == true && -n "$ci_ref" ]]; then
         set_args+=(
           --set "${target}.cache-to=type=registry,ref=${ci_ref},mode=max,compression=zstd,oci-mediatypes=true,force-compression=true,ignore-error=true"
         )
@@ -512,23 +462,11 @@ function main() {
     local) ;;
   esac
 
-  local -a bake_args=(--file "$bake_file" --set '*.cache-to=' "${set_args[@]}" --progress=plain)
-  local -a check_args=("${bake_args[@]}" --set '*.output=type=cacheonly') other_targets=()
-  local target
-  for target in "${selected_targets[@]}"; do
-    [[ " ${keep_targets[*]} " == *" $target "* ]] || other_targets+=("$target")
-  done
-  ((${#other_targets[@]} == 0)) || run_bake "${check_args[@]}" "${other_targets[@]}"
-  # A full builder drops old results, so what a check compiled is saved before the next check starts.
-  for target in "${keep_targets[@]}"; do
-    run_bake "${check_args[@]}" "$target"
-    save_compiled "$target" "${bake_args[@]}" ||
-      printf "bake: could not keep what %s compiled; the next checks start from an earlier run's.\n" "$target" >&2
-  done
-  for target in "${!saved[@]}"; do
-    mv -- "${saved[$target]}" "$(compiled_folder "$target")/$(date +%s)"
-    unset "saved[$target]"
-  done
+  # A builder that keeps what checks compiled offers it to a step that asks (compiled.sh), and to a check alone.
+  [[ -z "${KEROACK_COMPILED:-}" ]] || set_args+=(--allow device --set '*.entitlements=device')
+  [[ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]] || set_args+=(--set "*.args.KEROACK_FRESH=${GITHUB_RUN_ID:-1}")
+  run_bake --file "$bake_file" --set '*.cache-to=' "${set_args[@]}" --progress=plain \
+    --set '*.output=type=cacheonly' "${selected_targets[@]}"
 
   write_outputs "${selected_targets[*]}" false
 }
