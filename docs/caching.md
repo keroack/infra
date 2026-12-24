@@ -23,8 +23,9 @@ A Rust check with `"compiled": true` in `.keroack/ci.json` starts from the files
 compiled and compiles only what changed. The builder's own disk keeps them (`KEROACK_COMPILED_DIR`),
 and a pull request works on a copy that ends with its job. Its Dockerfile names two stages:
 `compiled`, which holds the dependencies' output until CI puts the kept files in its place, and
-`ci-compiled`, which holds what to keep when `KEEP_COMPILED` is set. The check marks every source as
-new, because Cargo goes by dates and a build does not keep them. A dispatched check starts from
+`ci-compiled`, which holds what to keep when `KEEP_COMPILED` is set. Cargo goes by dates, which a build
+does not keep, so the check first runs `.github/actions/bake/mark-changed.sh`: only a package with a
+changed file, and what depends on it, compiles again. A dispatched check starts from
 nothing, which also clears what no longer serves. `main` saves each check's files before the next check
 starts, because a full builder drops old results, and shows them to readers once every check has passed.
 
