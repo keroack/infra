@@ -1148,6 +1148,53 @@ func TestHeavyBakeExportsMainCILayerCacheWhenModeIsRW(t *testing.T) {
 	}
 }
 
+// TestHeavyBakeExportsLayersOnlyWhenWhatTheyAreMadeOfChanged lands one change on main: pull requests read
+// the toolchain and dependency layers, which a change of the sources alone leaves as they were.
+func TestHeavyBakeExportsLayersOnlyWhenWhatTheyAreMadeOfChanged(t *testing.T) {
+	for _, tc := range []struct {
+		name, change, event string
+		passed              func(before string) string
+		exports             bool
+	}{
+		{name: "a source file", change: "services/core/main.rs"},
+		{name: "a lockfile", change: "services/core/Cargo.lock", exports: true},
+		{name: "a build definition", change: "services/core/ci.Dockerfile", exports: true},
+		{name: "a source file after a push whose checks did not pass", change: "services/core/main.rs", exports: true,
+			passed: func(string) string { return "" }},
+		{name: "a dispatched check", change: "services/core/main.rs", event: "workflow_dispatch", exports: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			repo := filepath.Join(tmpDir, "repo")
+			passed := bakeActSampleCIRepo(t, repo, true)
+			infratest.WriteText(t, filepath.Join(repo, filepath.FromSlash(tc.change)), "changed\n")
+			infratest.GitCommitAll(t, repo, "feat: change")
+			if tc.passed != nil {
+				passed = tc.passed(passed)
+			}
+			authfile, caFile := filepath.Join(tmpDir, "auth.json"), filepath.Join(tmpDir, "ca.crt")
+			infratest.WriteFile(t, authfile, []byte("{\"auths\":{}}\n"), 0o600)
+			infratest.WriteText(t, caFile, "ca\n")
+			env := infratest.MergeEnv(bakeActPushEnv(t, passed, 0), map[string]string{
+				"GITHUB_REPOSITORY": "keroack/example", "BUILDKIT_HOST": "tcp://127.0.0.1:1234",
+				"KEROACK_LAYER_CACHE_PROJECT": "registry.example.invalid:18443/cache", "KEROACK_LAYER_CACHE_AUTHFILE": authfile,
+				"KEROACK_LAYER_CACHE_CA": caFile, "KEROACK_LAYER_CACHE_MODE": "rw",
+			})
+			if tc.event != "" {
+				env["GITHUB_EVENT_NAME"] = tc.event
+			}
+			_, calls, _ := bakeActRun(t, repo, tmpDir, env, true)
+			argv := strings.Join(calls[len(calls)-1].Argv, " ")
+			if exports := strings.Contains(argv, "core-ci.cache-to=type=registry"); exports != tc.exports {
+				t.Errorf("exports %t, want %t: %s", exports, tc.exports, argv)
+			}
+			if !strings.Contains(argv, "core-ci.cache-from=type=registry") {
+				t.Errorf("reads no layer: %s", argv)
+			}
+		})
+	}
+}
+
 // bakeActKeep writes what a run kept, as Buildx writes an image folder, and returns its layer's file and its digest.
 func TestHeavyBakeOffersTheKeptFilesOnlyWhereTheBuilderHasThem(t *testing.T) {
 	for _, tc := range []struct {

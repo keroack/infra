@@ -506,7 +506,10 @@ or unset), neutralizing all `cache-to` entries with `--set '*.cache-to='` so pul
 non-`main` checks never write Harbor cache. Setting `KEROACK_LAYER_CACHE_MODE=rw` requires a
 remote non-act `push` or `workflow_dispatch` on `refs/heads/main` (failing closed otherwise) and
 exports best-effort (`ignore-error=true`) `mode=max` zstd cache solely to each selected target's
-`/ci/<target>` reference.
+`/ci/<target>` reference. A push exports only when a build definition, lockfile, dependency manifest
+or the pinned Infra changed since the last commit of `main` that passed: pull requests read the
+toolchain and dependency layers, which any other change leaves as they are, while preparing an
+export took 17 to 46 seconds a target for 19 MB of new layers in all (jaaas, 2026-12-24).
 
 ## Delivery
 

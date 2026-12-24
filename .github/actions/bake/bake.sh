@@ -148,6 +148,16 @@ function github() { # path
       "${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY/$1"
 }
 
+# Whether nothing changed since a commit that main's cached toolchain and dependency layers are made of, nor
+# this action. Its patterns are not lib.sh's literal pathspecs.
+function cached_layers_stand() { # base bake_file
+  GIT_LITERAL_PATHSPECS=0 git --no-replace-objects diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$1..HEAD" -- \
+    ":(literal)$2" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images \
+    ':(glob)**/*Dockerfile*' ':(glob)**/*.dockerignore' ':(glob)**/*.lock' ':(glob)**/go.mod' ':(glob)**/go.sum' \
+    ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/Cargo.toml' \
+    ':(glob)**/rust-toolchain*' ':(glob)**/pyproject.toml' ':(glob)**/pubspec.yaml'
+}
+
 # Names the pull request whose checks passed exactly the commit pushed to main, or fails. Main only
 # moves forward, so whichever main those checks merged is an ancestor of this commit, and the merge was
 # its own tree. They say nothing about the commit before it, which must have passed on its own. Main still
@@ -158,13 +168,8 @@ function passed_in_pull_request() { # bake_file
     -n "${GITHUB_TOKEN:-}" && -z "${TARGETS//[[:space:]]/}" ]] || return 1
   head="$(git --no-replace-objects rev-parse --verify 'HEAD^{commit}')" || return 1
   [[ "$(git --no-replace-objects rev-list --parents --max-count=1 "$head")" == "$head $before" ]] || return 1
-  [[ "$(last_passed_on_main)" == "$before" ]] || return 1
-  # lib.sh makes pathspecs literal; these are patterns.
-  GIT_LITERAL_PATHSPECS=0 git --no-replace-objects diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$before..$head" -- \
-    ":(literal)$1" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images \
-    ':(glob)**/*Dockerfile*' ':(glob)**/*.dockerignore' ':(glob)**/*.lock' ':(glob)**/go.mod' ':(glob)**/go.sum' \
-    ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/Cargo.toml' \
-    ':(glob)**/rust-toolchain*' ':(glob)**/pyproject.toml' ':(glob)**/pubspec.yaml' || return 1
+  [[ "$last_passed" == "$before" ]] || return 1
+  cached_layers_stand "$before" "$1" || return 1
   number="$(github "commits/$head/pulls" | jq -er --arg head "$head" --arg base "$before" --arg repo "$GITHUB_REPOSITORY" '
     select(length == 1) | .[0]
     | select(.head.sha == $head and .head.repo.full_name == $repo)
@@ -213,8 +218,8 @@ function resolve_targets() {
       printf 'bake: pull_request base commit unavailable; selecting all check targets.\n' >&2
       ;;
     push)
-      if base="$(last_passed_on_main)"; then
-        changed_files="$(git -c core.quotePath=false --no-replace-objects diff --no-renames --name-only "$base..HEAD")"
+      if [[ -n "$last_passed" ]]; then
+        changed_files="$(git -c core.quotePath=false --no-replace-objects diff --no-renames --name-only "$last_passed..HEAD")"
         select_targets_for_changes "$descriptor" "$bake_file" "$changed_files"
         return 0
       fi
@@ -322,7 +327,8 @@ function main() {
   [[ -f "$bake_file" && ! -L "$bake_file" ]] ||
     die "Missing regular Bake file: $bake_file"
 
-  local passed
+  local passed last_passed
+  last_passed="$(last_passed_on_main)" || last_passed=""
   if passed="$(passed_in_pull_request "$bake_file")"; then
     printf 'bake: %s; skipping Bake.\n' "$passed" >&2
     printf 'Skipped Bake: %s\n' "$passed" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
@@ -372,7 +378,10 @@ function main() {
         [[ "$backend" != local && "${ACT:-}" != true && "${GITHUB_REF:-}" == refs/heads/main &&
           ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch) ]] ||
           die 'KEROACK_LAYER_CACHE_MODE=rw requires remote non-act main push or workflow_dispatch.'
-        cache_write=true
+        # Pull requests still find the layers of the last push that changed them.
+        if [[ "$GITHUB_EVENT_NAME" != push || -z "$last_passed" ]] || ! cached_layers_stand "$last_passed" "$bake_file"; then
+          cache_write=true
+        fi
         ;;
       *) die "KEROACK_LAYER_CACHE_MODE must be ro or rw: $cache_mode" ;;
     esac
