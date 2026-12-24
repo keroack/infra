@@ -489,6 +489,14 @@ completion do not establish that a writer's cached layer implements the recipe.
 The internal resolver's `--allow-http-loopback` is for disposable rehearsal on localhost or
 127.0.0.1 and bypasses ambient HTTP proxies. The production image command leaves it disabled.
 
+With `KEROACK_LAYER_CACHE_MODE=ro` beside `KEROACK_IMAGE_STAGE_PROJECT`, the `images` action passes
+`--layers-from <project>/<owner>/<repo>/ci` in place of `--layer-cache`: a staged build then reads
+the layers `main`'s checks left at `<prefix>/<check>:cache-v2-SHA256(<check>:refs/heads/main)`, for
+every check `.keroack/ci.json` declares, and writes none. A toolchain a builder has dropped comes
+from the registry, not from the internet, as long as a check installs it with the same steps. A
+missing or unreachable copy only costs the time to build the layer, and neither the recipe's
+identity nor `--verify-reproducibility` depends on it.
+
 Build caches and staging stay strictly regional to the executing region's Harbor. A build reads
 and writes only its own region's `--layer-cache` (`KEROACK_LAYER_CACHE_PROJECT`, companion
 `*-build-cache` projects), `--stage-prefix` (`KEROACK_IMAGE_STAGE_PROJECT`), tool caches, and

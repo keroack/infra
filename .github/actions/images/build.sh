@@ -95,7 +95,13 @@ if [[ "$staged_mode" == true || -n "$cache_project" || -n "$cache_authfile" || -
   auth_dir="$(mktemp -d "$RUNNER_TEMP/.keroack-layer-cache.XXXXXX")"
   chmod 700 -- "$auth_dir"
   (umask 077 && install -m 0600 -- "$cache_authfile" "$auth_dir/config.json")
-  [[ -z "$cache_project" ]] || arguments+=(--layer-cache "$cache_project/$repo_lower")
+  if [[ -n "$cache_project" ]]; then
+    if [[ "$staged_mode" == true && "${KEROACK_LAYER_CACHE_MODE:-}" == ro ]]; then
+      arguments+=(--layers-from "$cache_project/$repo_lower/ci")
+    else
+      arguments+=(--layer-cache "$cache_project/$repo_lower")
+    fi
+  fi
   [[ "$staged_mode" != true ]] || arguments+=(--stage-prefix "$stage_project/$repo_lower")
   cli_env=(-u DOCKER_AUTH_CONFIG -u KEROACK_LAYER_CACHE_AUTHFILE
     "DOCKER_CONFIG=$auth_dir" "KEROACK_LAYER_CACHE_CA=$cache_ca")

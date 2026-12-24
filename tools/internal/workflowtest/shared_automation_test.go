@@ -1835,6 +1835,11 @@ cp -- %s "$out"
 					"KEROACK_LAYER_CACHE_AUTHFILE": infratest.PosixPath(auth),
 					"KEROACK_LAYER_CACHE_CA":       caPath,
 				}
+				cacheOption, cachePrefix := "--layer-cache", "registry.example.invalid:18443/product-build-cache/keroack/demo-service"
+				if reused { // as the estate's image builds, which read main's checks and write no layer
+					baseEnv["KEROACK_LAYER_CACHE_MODE"] = "ro"
+					cacheOption, cachePrefix = "--layers-from", cachePrefix+"/ci"
+				}
 				res := infratest.TryBash(t, infratest.CmdOptions{Dir: base, FullEnv: sharedAutoCleanEnv(t, baseEnv)}, entry)
 				if res.ExitCode != 0 {
 					t.Fatalf("staged build.sh failed (exit %d): %s", res.ExitCode, res.Stderr)
@@ -1847,9 +1852,9 @@ cp -- %s "$out"
 				if stageIdx < 0 || args[stageIdx+1] != stageProject+"/keroack/demo-service" {
 					t.Fatalf("--stage-prefix mismatch in %v", args)
 				}
-				cacheIdx := slices.Index(args, "--layer-cache")
-				if cacheIdx < 0 || args[cacheIdx+1] != "registry.example.invalid:18443/product-build-cache/keroack/demo-service" {
-					t.Fatalf("--layer-cache mismatch in %v", args)
+				cacheIdx := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--layer") })
+				if cacheIdx < 0 || args[cacheIdx] != cacheOption || args[cacheIdx+1] != cachePrefix {
+					t.Fatalf("want %s %s in %v", cacheOption, cachePrefix, args)
 				}
 				wantOut := map[string]string{
 					"receipt":  infratest.PosixPath(filepath.Join(temp, "keroack-images", "images-receipt.json")),

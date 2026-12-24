@@ -28,7 +28,7 @@ PIPELINE_RECEIPT_TEMP=""
 PIPELINE_STAGE_DIRECTORY=""
 PIPELINE_SOURCE_COMMIT="" PIPELINE_SOURCE_EPOCH="" PIPELINE_EXPORT_DIRECTORY="" PIPELINE_REMOTE_BUILDKIT=""
 PIPELINE_LAYER_CACHE="" PIPELINE_LAYER_CACHE_SET=false PIPELINE_COMPLETED=false
-PIPELINE_STAGE_PREFIX="" PIPELINE_STAGE_PREFIX_SET=false
+PIPELINE_STAGE_PREFIX="" PIPELINE_STAGE_PREFIX_SET=false PIPELINE_LAYERS_FROM=""
 PIPELINE_CACHE_DECODER=""
 PIPELINE_VERIFY_REPRODUCIBILITY=false
 PIPELINE_SCOPES='{}'
@@ -127,7 +127,7 @@ function pipeline_arguments() {
         --publish | --builder | --output | --target | --local-repository | \
         --container-client | --containerd-address | --containerd-namespace | \
         --nerdctl-snapshotter | --builder-state-root | --buildx-binary | --source-commit | --source-date-epoch | \
-        --buildkit-host | --export-directory | --layer-cache | --stage-prefix | --cache-decoder)
+        --buildkit-host | --export-directory | --layer-cache | --layers-from | --stage-prefix | --cache-decoder)
         (($# >= 2)) || pipeline_die "$1 requires a value."
         case "$1" in
           --repository-root) PIPELINE_ROOT="$2" ;;
@@ -161,6 +161,7 @@ function pipeline_arguments() {
             PIPELINE_LAYER_CACHE="$2"
             PIPELINE_LAYER_CACHE_SET=true
             ;;
+          --layers-from) PIPELINE_LAYERS_FROM="$2" ;;
           --stage-prefix)
             [[ "$PIPELINE_STAGE_PREFIX_SET" == false && -n "$2" ]] || pipeline_die "Invalid or ambiguous --stage-prefix prefix."
             PIPELINE_STAGE_PREFIX="$2"
@@ -239,6 +240,11 @@ function pipeline_initialize() {
   if [[ "$PIPELINE_STAGE_PREFIX_SET" == true ]]; then
     [[ "$PIPELINE_REF" == refs/heads/main ]] || pipeline_die "--stage-prefix requires --git-ref refs/heads/main."
     image_cache_validate_prefix "$PIPELINE_STAGE_PREFIX" || pipeline_die "Invalid --stage-prefix repository prefix."
+  fi
+  if [[ -n "$PIPELINE_LAYERS_FROM" ]]; then
+    [[ "$PIPELINE_STAGE_PREFIX_SET" == true && "$PIPELINE_LAYER_CACHE_SET" == false ]] ||
+      pipeline_die "--layers-from requires --stage-prefix and excludes --layer-cache."
+    image_cache_validate_prefix "$PIPELINE_LAYERS_FROM" || pipeline_die "Invalid --layers-from repository prefix."
   fi
   PIPELINE_DESCRIPTOR="$(pipeline_path "$PIPELINE_DESCRIPTOR")"
   PIPELINE_TEMP="$(image_backend_temp)"
@@ -705,6 +711,15 @@ function pipeline_build() {
       PIPELINE_STAGE_DIRECTORY="$(mktemp -d "$PIPELINE_EXPORT_DIRECTORY/.keroack-stage.XXXXXX")"
     fi
   fi
+  local check layers='[]'
+  if [[ -n "$PIPELINE_LAYERS_FROM" && -n "$(git ls-tree "$PIPELINE_COMMIT" -- .keroack/ci.json)" ]]; then
+    layers="$(
+      pipeline_blob .keroack/ci.json | jq "${jq_binary[@]}" -r '.checks | keys[]' | while IFS= read -r check; do
+        ! image_cache_valid_component "$check" ||
+          printf '%s/%s:cache-v2-%s\n' "$PIPELINE_LAYERS_FROM" "$check" "$(sha256_text "$check:refs/heads/main")"
+      done | jq -Rn '[inputs | {type: "registry", ref: .}]'
+    )"
+  fi
   for target in "${PIPELINE_TARGETS[@]}"; do
     BUILD_PATHS="$(jq "${jq_binary[@]}" -r --arg target "$target" '.images[$target].build_paths[] | strings' "$PIPELINE_TEMP/plan.json")"
     IMAGE_SCOPED_INPUTS="$(jq "${jq_binary[@]}" -c --arg target "$target" '.images[$target].scoped_inputs // []' "$PIPELINE_TEMP/plan.json")"
@@ -820,7 +835,7 @@ function pipeline_build() {
         --arg from "${expected_imports[0]:-}" --arg to "$cache_ref" \
         --arg current "$repository:cache-v2-$(sha256_text "$target:$PIPELINE_REF")" \
         --arg main "$repository:cache-v2-$(sha256_text "$target:refs/heads/main")" \
-        --arg cargo_jobs "$cargo_jobs" \
+        --arg cargo_jobs "$cargo_jobs" --argjson layers "$layers" \
         --argjson push "$PIPELINE_PUBLISH" '
         .images[$target].recipe |
         .context = ($root + "/" + .context) |
@@ -840,7 +855,7 @@ function pipeline_build() {
         elif $cache_mode == "registry" then
           .["cache-from"] = ([$current, $main] | unique | map({type:"registry", ref:.})) |
           .["cache-to"] = (if $push then [{type:"registry", ref:$current, mode:"max", compression:"zstd", "oci-mediatypes":"true", "force-compression":"true"}] else [] end)
-        else . end) |
+        elif $layers == [] then . else .["cache-from"] = $layers end) |
         {target: {($target): .}}
       ' "$PIPELINE_TEMP/plan.json" > "$PIPELINE_TEMP/execution.json"
       metadata="$PIPELINE_TEMP/metadata-$target.json"
@@ -950,6 +965,7 @@ function main() {
         'Exported source: --source-commit FULL_OID --source-date-epoch SECONDS (both required; caller proves source/input equality)' \
         'Explicit cache: --layer-cache REPOSITORY_PREFIX [--cache-decoder ABSOLUTE_PATH] (requires --git-ref refs/heads/main; plan needs no credential)' \
         'Staged remote: --stage-prefix REPOSITORY_PREFIX (requires --container-client remote --git-ref refs/heads/main; mutually exclusive with --export-directory)' \
+        'Staged remote: --layers-from REPOSITORY_PREFIX reads, and never writes, the layers the checks of .keroack/ci.json left at PREFIX/CHECK' \
         'Remote build: --verify-reproducibility repeats each solve without cache and requires matching OCI digests.' \
         'Backend: --container-client docker|nerdctl|remote --containerd-address SOCKET --containerd-namespace NAME --nerdctl-snapshotter NAME --builder-state-root PATH --buildx-binary PATH --buildkit-host ADDRESS --export-directory PATH' \
         'preflight is nerdctl-only. plan/build require --git-ref. nerdctl preflight/build require an explicit --builder identifying a running, pinned, owned BuildKit container with verified cache/socket mounts.'

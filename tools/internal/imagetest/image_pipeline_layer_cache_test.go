@@ -1425,6 +1425,49 @@ func TestHeavyRemoteStagedBuildColdPushThenContentAddressedReuseSkipsBuildx(t *t
 	}
 }
 
+// TestHeavyStagedBuildReadsTheLayersOfMainsChecks builds images whose toolchains main's checks left in the
+// registry: every check's layers are read, none is written, and the image stays the one it was.
+func TestHeavyStagedBuildReadsTheLayersOfMainsChecks(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	repository := imgPipeImageFixture(t, tmp)
+	env, store, _, args := imgPipeStagedRemoteFixture(t, tmp)
+	const layers = "registry.example.invalid:18443/jaaas-build-cache/keroack/demo/ci"
+	args = append(args, "--stage-prefix", "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo", "--layers-from", layers)
+	read := func() (recipe string, from any) {
+		t.Helper()
+		_ = os.Remove(env["PIPELINE_DOCKER_LOG"])
+		res := imgPipeInvoke(t, repository, env, "build", append(slices.Clone(args), "--target", "api")...)
+		if res.ExitCode != 0 {
+			t.Fatalf("build failed: %s", res.Stderr)
+		}
+		solve := imgPipeMapAt(t, imgPipeMetadataBuilds(imgPipeCalls(t, env))[0], "recipe", "target", "api")
+		if solve["cache-to"] != nil {
+			t.Errorf("writes layers to %v", solve["cache-to"])
+		}
+		return imgPipeMapAt(t, imgPipeUnmarshalJSONMap(t, res.Stdout), "images", "api")["recipe_sha256"].(string), solve["cache-from"]
+	}
+	before, from := read()
+	if from != nil {
+		t.Errorf("without a declared check, reads %v", from)
+	}
+	infratest.WriteJSON(t, filepath.Join(repository, ".keroack", "ci.json"),
+		map[string]any{"schema": 1, "checks": map[string]any{"rust-ci": map[string]any{}, "flutter-ci": map[string]any{}}})
+	infratest.GitCommitAll(t, repository, "declare checks")
+	infratest.WriteText(t, store, "{}")
+	after, from := read()
+	var want []any
+	for _, check := range []string{"flutter-ci", "rust-ci"} {
+		want = append(want, map[string]any{"type": "registry", "ref": layers + "/" + check + ":cache-v2-" + imgPipeSHA256Hex(check+":refs/heads/main")})
+	}
+	if !reflect.DeepEqual(from, any(want)) {
+		t.Errorf("reads %v, want %v", from, want)
+	}
+	if before != after {
+		t.Error("where the layers come from changed the image's identity")
+	}
+}
+
 func TestHeavyRemoteStagedVerifyReproducibilityAndRefusals(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
