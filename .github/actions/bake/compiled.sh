@@ -10,13 +10,14 @@
 set -euo pipefail
 step=$1 kept=${KEROACK_KEPT:-/kept}/$2 target=$3
 
-runs() { [[ ! -d $kept ]] || find "$kept" -mindepth 2 -maxdepth 2 -path "$kept/[0-9]*/sources" -printf '%h\n' | sort; }
+runs() { [[ ! -d $kept ]] || find "$kept" -mindepth 2 -maxdepth 2 -path "$kept/[0-9]*/sources" -type f -printf '%h\n' | sort; }
 clear() { find "$1" -mindepth 1 -delete; }
 
 # What Cargo does not see change: the system's packages and the programs on PATH, which build scripts run.
 system() {
   {
     cat /var/lib/dpkg/status
+    echo "$PATH"
     while read -rd : folder; do
       [[ ! -d $folder ]] || (cd "$folder" && find . -maxdepth 1 -xtype f -readable -perm -u+x -exec sha256sum {} +)
     done <<< "$PATH:"
@@ -26,10 +27,16 @@ system() {
 # Dates each of FOLDER's files at the check that first saw its content, which the list keeps, and every file
 # of a package at this one where one was changed, added or removed. So a source is newer than all that was
 # compiled before its change, which Cargo takes up again when earlier dependencies or flags return. Folders
-# are always old, since a build script may watch one. When a file outside every package is gone, every file is new.
+# are always old, since a build script may watch one. When a file outside every package is gone, every file is new,
+# as when one of Clippy's comes there, which says nothing to what was compiled without it.
 date_sources() { # folder, list
   files() { find "$folder" -name target -prune -o -type f "$@"; }
-  local folder=$1 list=$2 date
+  local folder=$1 list=$2 date dates
+  # sha256sum writes such a name in another form, which nothing below would find again.
+  if [[ -n $(files \( -name '*\\*' -o -name $'*\n*' \) -print -quit) ]]; then
+    echo "compiled: a source's name holds a backslash or a line break." >&2
+    return 1
+  fi
   find "$folder" -name target -prune -o -type d -exec touch -d @0 {} +
   : >> "$list"
   {
@@ -44,7 +51,7 @@ date_sources() { # folder, list
     function change(line, path) {
       path = substr(line, 67)
       if (owner(path) != "") changed[owner(path)]
-      else if (path in present) changed[path]
+      else if (path in present && path !~ /\/\.?clippy\.toml$/) changed[path]
       else everything = 1
     }
     { kind = $1; sub(/^[a-z]+ /, "") }
@@ -60,9 +67,10 @@ date_sources() { # folder, list
       }
     }
   ' | sort > "$list.now"
-  while read -r date; do
+  dates=$(cut -d ' ' -f 1 "$list.now" | uniq)
+  for date in $dates; do
     sed -n "s/^$date [0-9a-f]*  //p" "$list.now" | xargs -r -d '\n' touch -d "@$date"
-  done < <(cut -d ' ' -f 1 "$list.now" | uniq)
+  done
   mv "$list.now" "$list"
 }
 
@@ -81,7 +89,7 @@ case $step in
     mkdir -p "$target"
     clear "$target"
     last=$(runs | tail -n 1) system=$(system)
-    if [[ -n $last && -z ${KEROACK_FRESH:-} && $system == "$(cat "$last/system")" ]]; then
+    if [[ -n $last && -z ${KEROACK_FRESH:-} && $(date +%s%N) > ${last##*/} && $system == "$(cat "$last/system")" ]]; then
       cp -a --reflink=auto "$last/." "$target/"
     fi
     echo "$system" > "$target/system"

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,10 @@ func TestCompiledDatesOnlyChangedPackagesNew(t *testing.T) {
 		"a file outside every package": {func(t *testing.T, root string) {
 			infratest.WriteFile(t, filepath.Join(root, outside), []byte("changed"), 0o644)
 		}, []string{outside}},
+		// Clippy reads one in a folder above its package, and no compiled file of before knows it.
+		"a file of Clippy's outside every package added": {func(t *testing.T, root string) {
+			infratest.WriteFile(t, filepath.Join(root, "crates/clippy.toml"), []byte("msrv = '1.0'"), 0o644)
+		}, []string{"Cargo.toml", "crates/a/Cargo.toml", "crates/a/inner/Cargo.toml", nested, a, "crates/b/Cargo.toml", b, "crates/clippy.toml", outside}},
 		"a file outside every package removed": {func(t *testing.T, root string) {
 			if err := os.Remove(filepath.Join(root, outside)); err != nil {
 				t.Fatal(err)
@@ -90,23 +95,91 @@ func TestCompiledDatesASourceWhenItsContentWasFirstSeen(t *testing.T) {
 	}
 }
 
-// Cargo does not see that a program a build script runs has changed.
+// Cargo does not see that a program a build script runs has changed, nor that another of its name comes first.
 func TestCompiledStartsFromNothingAfterAProgramChanged(t *testing.T) {
-	root, kept, programs := t.TempDir(), t.TempDir(), t.TempDir()
+	root, kept, programs, more := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	target, output := filepath.Join(root, "target"), filepath.Join(root, "target", "out")
 	infratest.WriteText(t, filepath.Join(root, "src/lib.rs"), "one")
-	path := "PATH=" + programs + ":" + smallPath(t)
+	infratest.WriteFile(t, filepath.Join(more, "generator"), []byte("2.0"), 0o755)
+	tools := smallPath(t, filepath.Join(t.TempDir(), "tools"))
+	first, last := "PATH="+programs+":"+more+":"+tools, "PATH="+more+":"+programs+":"+tools
 	for _, step := range []struct {
-		generator string
-		starts    bool
-	}{{"1.0", false}, {"1.0", true}, {"1.1", false}} {
+		generator, path string
+		starts          bool
+	}{{"1.0", first, false}, {"1.0", first, true}, {"1.1", first, false}, {"1.1", first, true}, {"1.1", last, false}} {
+		path := step.path
 		infratest.WriteFile(t, filepath.Join(programs, "generator"), []byte(step.generator), 0o755)
 		compiled(t, kept, "load", "a/check", target, root, path)
 		if _, err := os.Stat(output); (err == nil) != step.starts {
-			t.Errorf("with generator %s a check starts from kept files: %v, want %v", step.generator, err == nil, step.starts)
+			t.Errorf("with generator %s in %s a check starts from kept files: %v, want %v", step.generator, path, err == nil, step.starts)
 		}
 		infratest.WriteText(t, output, "compiled")
 		compiled(t, kept, "save", "a/check", target, path)
+	}
+}
+
+// A source changed after the builder's clock went back would be older than what was compiled before.
+func TestCompiledStartsFromNothingAfterTheClockWentBack(t *testing.T) {
+	root, kept := t.TempDir(), t.TempDir()
+	target, output := filepath.Join(root, "target"), filepath.Join(root, "target", "out")
+	infratest.WriteText(t, filepath.Join(root, "src/lib.rs"), "one")
+	for _, later := range []time.Duration{0, time.Hour} {
+		compiled(t, kept, "load", "a/check", target, root)
+		infratest.WriteText(t, output, "compiled")
+		compiled(t, kept, "save", "a/check", target)
+		runs, err := filepath.Glob(filepath.Join(kept, "a/check/[0-9]*"))
+		if err != nil || len(runs) == 0 {
+			t.Fatalf("kept %v, %v", runs, err)
+		}
+		if err := os.Rename(runs[len(runs)-1], filepath.Join(kept, "a/check", strconv.FormatInt(time.Now().Add(later).UnixNano(), 10))); err != nil {
+			t.Fatal(err)
+		}
+		compiled(t, kept, "load", "a/check", target, root)
+		if _, err := os.Stat(output); (err == nil) != (later == 0) {
+			t.Errorf("after a run %v ahead a check starts from its files: %v", later, err == nil)
+		}
+	}
+}
+
+// A folder made by mistake where a run's list belongs is no run.
+func TestCompiledTakesNoFolderForARun(t *testing.T) {
+	root, kept := t.TempDir(), t.TempDir()
+	target, output := filepath.Join(root, "target"), filepath.Join(root, "target", "out")
+	infratest.WriteText(t, filepath.Join(root, "src/lib.rs"), "one")
+	compiled(t, kept, "load", "a/check", target, root)
+	infratest.WriteText(t, output, "compiled")
+	compiled(t, kept, "save", "a/check", target)
+	if err := os.MkdirAll(filepath.Join(kept, "a/check/9999999999999999999/sources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	compiled(t, kept, "load", "a/check", target, root)
+	if _, err := os.Stat(output); err != nil {
+		t.Errorf("a check starts from nothing: %v", err)
+	}
+}
+
+// Without its dates a changed source could pass for the one compiled before.
+func TestCompiledFailsACheckWhoseSourcesItCannotDate(t *testing.T) {
+	for name, row := range map[string]struct{ source, broken, says string }{
+		"a name it cannot read back": {`src/a\b.rs`, "", "backslash"},
+		"a program that fails":       {"src/lib.rs", "cut", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, tools := t.TempDir(), smallPath(t, filepath.Join(t.TempDir(), "tools"))
+			infratest.WriteText(t, filepath.Join(root, row.source), "one")
+			if row.broken != "" {
+				if err := os.Remove(filepath.Join(tools, row.broken)); err != nil {
+					t.Fatal(err)
+				}
+				infratest.WriteFile(t, filepath.Join(tools, row.broken), []byte("#!/bin/sh\nexit 1\n"), 0o755)
+			}
+			script := filepath.Join(infratest.RepoRoot(t), ".github/actions/bake/compiled.sh")
+			command := exec.CommandContext(t.Context(), "timeout", "20", "bash", script, "load", "a/check", filepath.Join(root, "target"), root)
+			command.Env = append(os.Environ(), "KEROACK_KEPT="+t.TempDir(), "PATH="+tools+":/usr/bin")
+			if out, err := command.CombinedOutput(); err == nil || !strings.Contains(string(out), row.says) || command.ProcessState.ExitCode() == 124 {
+				t.Errorf("the check says %q, %v", out, err)
+			}
+		})
 	}
 }
 
@@ -199,7 +272,7 @@ func TestCompiledKeepsForLaterChecksOnlyWhatMainPassed(t *testing.T) {
 func compiled(t *testing.T, kept, step, name, target string, more ...string) string {
 	t.Helper()
 	command := exec.Command("bash", filepath.Join(infratest.RepoRoot(t), ".github/actions/bake/compiled.sh"), step, name, target)
-	command.Env = append(os.Environ(), "KEROACK_KEPT="+kept, "PATH="+smallPath(t))
+	command.Env = append(os.Environ(), "KEROACK_KEPT="+kept, "PATH="+smallPath(t, kept+"-tools"))
 	for _, extra := range more {
 		if strings.Contains(extra, "=") {
 			command.Env = append(command.Env, extra)
@@ -214,10 +287,12 @@ func compiled(t *testing.T, kept, step, name, target string, more ...string) str
 	return string(out)
 }
 
-// smallPath is a folder of the programs the script runs, since it reads every program on PATH.
-func smallPath(t *testing.T) string {
+// smallPath makes folder the one of the programs the script runs, since it reads every program on PATH.
+func smallPath(t *testing.T, folder string) string {
 	t.Helper()
-	folder := t.TempDir()
+	if os.Mkdir(folder, 0o755) != nil {
+		return folder
+	}
 	for _, name := range strings.Fields("awk bash cat cp cut date find head mkdir mktemp mv rm sed sha256sum sort sync tail touch uniq xargs") {
 		program, err := exec.LookPath(name)
 		if err != nil {
