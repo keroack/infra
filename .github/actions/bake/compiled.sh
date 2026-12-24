@@ -13,6 +13,14 @@ step=$1 kept=${KEROACK_KEPT:-/kept}/$2 target=$3
 runs() { [[ ! -d $kept ]] || find "$kept" -mindepth 2 -maxdepth 2 -path "$kept/[0-9]*/sources" -type f -printf '%h\n' | sort; }
 clear() { find "$1" -mindepth 1 -delete; }
 
+# Only the newest run stays, since each costs the disk several gigabytes. A check may be copying another, so
+# that one loses its name first, by which the check knows.
+prune() {
+  local run
+  runs | head -n -1 | while read -r run; do mv "$run" "$kept/old.${run##*/}"; done
+  rm -rf "$kept"/{new,old}.*
+}
+
 # What Cargo does not see change: the system's packages and the programs on PATH, which build scripts run.
 # Infra's frontend to the compile cache, which no such check uses, has another name with each Infra.
 system() {
@@ -89,14 +97,13 @@ case $step in
   load)
     mkdir -p "$target"
     clear "$target"
-    # Until main's next check, the run before the last stays for a check that is reading it.
-    if [[ -w ${KEROACK_KEPT:-/kept} && -d $kept ]]; then
-      { find "$kept" -mindepth 1 -maxdepth 1 -name 'new.*' && runs | head -n -1; } | xargs -r -d '\n' rm -rf
-    fi
-    last=$(runs | tail -n 1) system=$(system)
-    if [[ -n $last && -z ${KEROACK_FRESH:-} && $(date +%s%N) > ${last##*/} && $system == "$(cat "$last/system")" ]]; then
-      cp -a --reflink=auto "$last/." "$target/"
-    fi
+    system=$(system)
+    while last=$(runs | tail -n 1) && [[ -n $last && -z ${KEROACK_FRESH:-} && $(date +%s%N) > ${last##*/} ]]; do
+      [[ $system != "$(cat "$last/system")" ]] || cp -a --reflink=auto "$last/." "$target/" || [[ ! -d $last ]]
+      # Main's check kept its run meanwhile, and removed this one: what was copied may lack files.
+      [[ ! -d $last ]] || break
+      clear "$target"
+    done
     echo "$system" > "$target/system"
     date_sources "$4" "$target/sources"
     ;;
@@ -104,8 +111,8 @@ case $step in
     [[ -w ${KEROACK_KEPT:-/kept} ]] || exit 0
     if ! keep; then
       echo "compiled: could not keep these files; the next checks start from an earlier run's." >&2
-      rm -rf "$kept"/new.* || true
     fi
+    prune || true
     clear "$target"
     ;;
 esac

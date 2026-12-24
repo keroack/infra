@@ -248,8 +248,8 @@ func TestCompiledKeepsForLaterChecksOnlyWhatMainPassed(t *testing.T) {
 	if err := os.Remove(filepath.Join(kept, "a/check/9999999999999999999")); err != nil {
 		t.Fatal(err)
 	}
-	if runs() != 2 {
-		t.Errorf("%d runs kept, want the newest and the one before, which a check may still read", runs())
+	if runs() != 1 {
+		t.Errorf("%d runs kept, want the newest alone: another costs the disk as much as the builder's own cache", runs())
 	}
 	if start := check("5", false, "KEROACK_FRESH=7"); start != "" {
 		t.Errorf("a fresh check starts from %q, want nothing", start)
@@ -266,14 +266,96 @@ func TestCompiledKeepsForLaterChecksOnlyWhatMainPassed(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(kept, 0o755); _ = os.Chmod(filepath.Join(kept, "a", "check"), 0o755) })
-	if start := check("6", true); start != "5" || runs() != 2 {
-		t.Errorf("a reader starts from %q and leaves %d runs, want 5 and 2", start, runs())
+	if start := check("6", true); start != "5" || runs() != 1 {
+		t.Errorf("a reader starts from %q and leaves %d runs, want 5 and 1", start, runs())
 	}
 	absent := filepath.Join(root, "absent")
 	compiled(t, absent, "load", "a/check", target, root)
 	compiled(t, absent, "save", "a/check", target)
 	if _, err := os.Stat(absent); err == nil {
 		t.Error("a check made the folder its builder does not offer")
+	}
+}
+
+func TestCompiledStartsFromAWholeRunWhileMainKeepsTheNext(t *testing.T) {
+	root, kept := t.TempDir(), t.TempDir()
+	target, next := filepath.Join(root, "target"), filepath.Join(root, "next")
+	tools := smallPath(t, kept+"-tools")
+	copier, armed := filepath.Join(tools, "cp"), filepath.Join(tools, "armed")
+	program, err := os.Readlink(copier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(copier); err != nil {
+		t.Fatal(err)
+	}
+	// Once armed, main's check keeps its run after half of the last one is copied: the rest is gone, and cp says nothing.
+	script := filepath.Join(infratest.RepoRoot(t), ".github/actions/bake/compiled.sh")
+	infratest.WriteText(t, copier, `#!/bin/bash
+if mv "`+armed+`" "`+armed+`.used" 2> /dev/null; then
+  bash "`+script+`" save a/check "`+next+`"
+  echo old | tee "${@: -1}/first" > "${@: -1}/only-old"
+  exit "$(cat "`+tools+`/result")"
+fi
+exec "`+program+`" "$@"
+`)
+	if err := os.Chmod(copier, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	compiled(t, kept, "load", "a/check", target, root)
+	raw, err := os.ReadFile(filepath.Join(target, "system"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	system := string(raw)
+	infratest.WriteText(t, filepath.Join(target, "first"), "old")
+	infratest.WriteText(t, filepath.Join(target, "second"), "old")
+	compiled(t, kept, "save", "a/check", target)
+	// cp may miss a file it had listed, or find a folder empty and say nothing.
+	for _, result := range []string{"1", "0"} {
+		infratest.WriteText(t, filepath.Join(tools, "result"), result)
+		infratest.WriteText(t, armed, "")
+		infratest.WriteText(t, filepath.Join(next, "first"), "new "+result)
+		infratest.WriteText(t, filepath.Join(next, "second"), "new "+result)
+		infratest.WriteText(t, filepath.Join(next, "system"), system)
+		infratest.WriteText(t, filepath.Join(next, "sources"), "")
+		compiled(t, kept, "load", "a/check", target, root)
+		for _, name := range []string{"first", "second"} {
+			if raw, _ := os.ReadFile(filepath.Join(target, name)); string(raw) != "new "+result {
+				t.Errorf("%s holds %q, want the new run whole", name, raw)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(target, "only-old")); err == nil {
+			t.Error("a file of the removed run is left among the new one's")
+		}
+	}
+}
+
+func TestCompiledHidesARunBeforeItsFilesGo(t *testing.T) {
+	root, kept := t.TempDir(), t.TempDir()
+	target := filepath.Join(root, "target")
+	check := func() (runs []string) {
+		infratest.WriteText(t, filepath.Join(target, "folder", "out"), "compiled")
+		compiled(t, kept, "save", "a/check", target)
+		runs, _ = filepath.Glob(filepath.Join(kept, "a/check/[0-9]*"))
+		return runs
+	}
+	for _, run := range check() {
+		infratest.WriteText(t, filepath.Join(run, "sources"), "")
+		// Nothing deletes what this folder holds, as if the deletion took long.
+		if err := os.Chmod(filepath.Join(run, "folder"), 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		left, _ := filepath.Glob(filepath.Join(kept, "a/check/*/folder"))
+		for _, folder := range left {
+			_ = os.Chmod(folder, 0o755)
+		}
+	})
+	infratest.WriteText(t, filepath.Join(target, "sources"), "")
+	if runs := check(); len(runs) != 1 {
+		t.Errorf("checks still find %v, want the newest alone", runs)
 	}
 }
 
@@ -302,7 +384,7 @@ func smallPath(t *testing.T, folder string) string {
 	if os.Mkdir(folder, 0o755) != nil {
 		return folder
 	}
-	for _, name := range strings.Fields("awk bash cat cp cut date find head mkdir mktemp mv rm sed sha256sum sort sync tail touch uniq xargs") {
+	for _, name := range strings.Fields("awk bash cat cp cut date find head mkdir mktemp mv rm sed sha256sum sort sync tail tee touch uniq xargs") {
 		program, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)
