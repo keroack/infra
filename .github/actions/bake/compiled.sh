@@ -14,13 +14,16 @@ runs() { [[ ! -d $kept ]] || find "$kept" -mindepth 2 -maxdepth 2 -path "$kept/[
 clear() { find "$1" -mindepth 1 -delete; }
 
 # What Cargo does not see change: the system's packages and the programs on PATH, which build scripts run.
+# Infra's frontend to the compile cache, which no such check uses, has another name with each Infra.
 system() {
+  local folder path
+  path=$(sed -E 's|[^:]*/infra/managed-commands/[^:]*:?||g' <<< "$PATH")
   {
     cat /var/lib/dpkg/status
-    echo "$PATH"
+    echo "$path"
     while read -rd : folder; do
       [[ ! -d $folder ]] || (cd "$folder" && find . -maxdepth 1 -xtype f -readable -perm -u+x -exec sha256sum {} +)
-    done <<< "$PATH:"
+    done <<< "$path:"
   } | sort | sha256sum
 }
 
@@ -74,12 +77,10 @@ date_sources() { # folder, list
   mv "$list.now" "$list"
 }
 
-# The last run stays for a check that is reading it. The new one is on disk before it has a name that
-# checks read: a power cut leaves no half-written run.
+# The new run is on disk before it has a name that checks read: a power cut leaves no half-written run.
 keep() {
   local new
   mkdir -p "$kept" &&
-    { find "$kept" -mindepth 1 -maxdepth 1 -name 'new.*' && runs | head -n -1; } | xargs -r -d '\n' rm -rf &&
     new=$(mktemp -d "$kept/new.XXXXXX") &&
     cp -a --reflink=auto "$target/." "$new/" && sync -f "$new" && mv "$new" "$kept/$(date +%s%N)"
 }
@@ -88,6 +89,10 @@ case $step in
   load)
     mkdir -p "$target"
     clear "$target"
+    # Until main's next check, the run before the last stays for a check that is reading it.
+    if [[ -w ${KEROACK_KEPT:-/kept} && -d $kept ]]; then
+      { find "$kept" -mindepth 1 -maxdepth 1 -name 'new.*' && runs | head -n -1; } | xargs -r -d '\n' rm -rf
+    fi
     last=$(runs | tail -n 1) system=$(system)
     if [[ -n $last && -z ${KEROACK_FRESH:-} && $(date +%s%N) > ${last##*/} && $system == "$(cat "$last/system")" ]]; then
       cp -a --reflink=auto "$last/." "$target/"

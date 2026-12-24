@@ -103,10 +103,14 @@ func TestCompiledStartsFromNothingAfterAProgramChanged(t *testing.T) {
 	infratest.WriteFile(t, filepath.Join(more, "generator"), []byte("2.0"), 0o755)
 	tools := smallPath(t, filepath.Join(t.TempDir(), "tools"))
 	first, last := "PATH="+programs+":"+more+":"+tools, "PATH="+more+":"+programs+":"+tools
+	// Infra's own frontend to the compile cache, whose folder has another name with each Infra.
+	frontend := filepath.Join(t.TempDir(), "keroack/infra/managed-commands/5f3a")
+	infratest.WriteFile(t, filepath.Join(frontend, "sccache"), []byte("next Infra"), 0o755)
+	infra := strings.Replace(first, more, frontend+":"+more, 1)
 	for _, step := range []struct {
 		generator, path string
 		starts          bool
-	}{{"1.0", first, false}, {"1.0", first, true}, {"1.1", first, false}, {"1.1", first, true}, {"1.1", last, false}} {
+	}{{"1.0", first, false}, {"1.0", first, true}, {"1.1", first, false}, {"1.1", first, true}, {"1.1", infra, true}, {"1.1", last, false}} {
 		path := step.path
 		infratest.WriteFile(t, filepath.Join(programs, "generator"), []byte(step.generator), 0o755)
 		compiled(t, kept, "load", "a/check", target, root, path)
@@ -203,19 +207,21 @@ func TestCompiledKeepsForLaterChecksOnlyWhatMainPassed(t *testing.T) {
 	source := filepath.Join(root, "src", "lib.rs")
 	infratest.WriteText(t, source, "one")
 	infratest.WriteText(t, output, "left by a failed check")
+	runs := func() int {
+		entries, _ := os.ReadDir(filepath.Join(kept, "a", "check"))
+		return len(entries)
+	}
+	during := 0
 	// check is a check that compiles to content and, where it passes, keeps it.
 	check := func(content string, passes bool, env ...string) (start string) {
 		compiled(t, kept, "load", "a/check", target, append(env, root)...)
+		during = runs()
 		raw, _ := os.ReadFile(output)
 		infratest.WriteText(t, output, content)
 		if passes {
 			compiled(t, kept, "save", "a/check", target, env...)
 		}
 		return string(raw)
-	}
-	runs := func() int {
-		entries, _ := os.ReadDir(filepath.Join(kept, "a", "check"))
-		return len(entries)
 	}
 
 	if start := check("1", true); start != "" {
@@ -248,6 +254,9 @@ func TestCompiledKeepsForLaterChecksOnlyWhatMainPassed(t *testing.T) {
 	if start := check("5", false, "KEROACK_FRESH=7"); start != "" {
 		t.Errorf("a fresh check starts from %q, want nothing", start)
 	}
+	if check("5", true); during != 1 {
+		t.Errorf("main's check compiles beside %d runs, want the last one alone: the disk needs the room", during)
+	}
 
 	// A pull request's builder offers the folder read-only, and a workstation's offers none.
 	if err := os.Chmod(filepath.Join(kept, "a", "check"), 0o555); err != nil {
@@ -257,8 +266,8 @@ func TestCompiledKeepsForLaterChecksOnlyWhatMainPassed(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(kept, 0o755); _ = os.Chmod(filepath.Join(kept, "a", "check"), 0o755) })
-	if start := check("6", true); start != "4" || runs() != 2 {
-		t.Errorf("a reader starts from %q and leaves %d runs, want 4 and 2", start, runs())
+	if start := check("6", true); start != "5" || runs() != 2 {
+		t.Errorf("a reader starts from %q and leaves %d runs, want 5 and 2", start, runs())
 	}
 	absent := filepath.Join(root, "absent")
 	compiled(t, absent, "load", "a/check", target, root)

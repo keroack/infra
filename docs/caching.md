@@ -27,7 +27,7 @@ and writes almost nothing. `.github/actions/bake/compiled.sh` does both. Cargo g
 build does not keep, so it also dates each source at the check that first saw its content: only a package
 with a changed file, and what depends on it, compiles again. A check starts from nothing when it is
 dispatched, and when a system package or a program on `PATH` differs, since Cargo does not see a build
-script's `buf` or compiler change.
+script's `buf` or compiler change. A new Infra alone changes neither.
 No image build may ask for the device: only the check action allows it.
 
 `main` skips the checks of a commit that its pull request already passed
