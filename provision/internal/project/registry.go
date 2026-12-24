@@ -417,7 +417,7 @@ func ReadRegistry(input io.Reader) (*Registry, error) {
 		if meta.IsDefined("toolchains", name, "mode-check") || meta.IsDefined("toolchains", name, "mode-join") {
 			return nil, fmt.Errorf("registry: %s inherits mode-check and mode-join from %s", name, toolchain.ComponentOf)
 		}
-		for _, key := range []string{"exclude-deferred", "test-suffix", "targets", "links"} {
+		for _, key := range []string{"exclude-deferred", "test-suffix", "targets", "links", "shared"} {
 			if meta.IsDefined("toolchains", name, key) {
 				return nil, fmt.Errorf("registry: %s inherits %s from %s", name, key, toolchain.ComponentOf)
 			}
@@ -426,6 +426,7 @@ func ReadRegistry(input io.Reader) (*Registry, error) {
 		toolchain.ExcludeDeferred = slices.Clone(source.ExcludeDeferred)
 		toolchain.TestSuffix = source.TestSuffix
 		toolchain.Links = slices.Clone(source.Links)
+		toolchain.Shared = source.Shared
 		if toolchain.Trees || toolchain.PlatformsFile != "" {
 			toolchain.Targets = source.Targets
 		}
@@ -953,7 +954,9 @@ func (r *Registry) rendering(marker *Marker) rendering {
 	for _, toolchain := range toolchains {
 		for _, file := range slices.Sorted(maps.Keys(toolchain.Shared)) {
 			if _, held := out.templates[file]; !held {
-				out.shared = append(out.shared, file)
+				if !slices.Contains(out.shared, file) {
+					out.shared = append(out.shared, file)
+				}
 				out.templates[file] = toolchain.Shared[file]
 			}
 		}

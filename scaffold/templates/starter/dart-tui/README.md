@@ -67,8 +67,8 @@ The arrow keys or `+` and `-` change the counter, `R` resets it, `Q` exits
 normally, and `Ctrl+C` cancels. Resize the terminal to see the layout adapt.
 `--help` works without an interactive terminal.
 
-Application kinds register the Dart MCP server (`dart mcp-server`) for Claude,
-Codex, Grok, Qwen, Antigravity CLI, and ZCode. The harness starts it when Dart
+Infra registers the Dart MCP server, at one pinned version, for Claude, Codex,
+Grok, Qwen, Antigravity CLI, ZCode and OpenCode. The harness starts it when Dart
 is on PATH. Do not add a second Dart MCP server, and do not run `npx skills add`
 against this tree.
 

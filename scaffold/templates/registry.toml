@@ -9,8 +9,8 @@
 # detected at the root whose marker file no component's path names; one with a lane can be a
 # component, whose path is a directory holding one such toolchain's markers, or one marker file.
 # `component-of` names the toolchain whose component form this is: it runs that toolchain's
-# modes and inherits its link sets, and that toolchain runs as a component only in this form.
-# Nothing else branches on a toolchain.
+# modes and inherits its link sets and shared files, and that toolchain runs as a component only
+# in this form. Nothing else branches on a toolchain.
 #
 # A toolchain names its template layers in render order, after the [project] table's, what it
 # develops with beyond every project's and the systems it develops on (any, unless hosts names
@@ -552,6 +552,18 @@ scratch = [
 ]
 temporary = ["TMPDIR"]
 
+# Each agent tool reads the Dart MCP server from its own file: Claude Code, ZCode, Antigravity,
+# Codex, Grok, Qwen Code and OpenCode.
+[toolchains.dart.shared]
+".mcp.json" = "toolchain/dart/.mcp.json"
+".agents/mcp.json" = "toolchain/dart/.agents/mcp.json"
+".agents/plugins/dart-mcp/plugin.json" = "toolchain/dart/.agents/plugins/dart-mcp/plugin.json"
+".agents/plugins/dart-mcp/mcp_config.json" = "toolchain/dart/.agents/plugins/dart-mcp/mcp_config.json"
+".codex/config.toml" = "toolchain/dart/.codex/config.toml"
+".grok/config.toml" = "toolchain/dart/.grok/config.toml"
+".qwen/settings.json" = "toolchain/dart/.qwen/settings.json"
+"opencode.json" = "toolchain/dart/opencode.json"
+
 [toolchains.dart.tests]
 tests = ["test/**/*_test.dart"]
 support = ["test/**"]
@@ -671,6 +683,16 @@ scratch = [
   "${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome-for-testing",
 ]
 temporary = ["TMPDIR"]
+
+[toolchains.flutter.shared]
+".mcp.json" = "toolchain/dart/.mcp.json"
+".agents/mcp.json" = "toolchain/dart/.agents/mcp.json"
+".agents/plugins/dart-mcp/plugin.json" = "toolchain/dart/.agents/plugins/dart-mcp/plugin.json"
+".agents/plugins/dart-mcp/mcp_config.json" = "toolchain/dart/.agents/plugins/dart-mcp/mcp_config.json"
+".codex/config.toml" = "toolchain/dart/.codex/config.toml"
+".grok/config.toml" = "toolchain/dart/.grok/config.toml"
+".qwen/settings.json" = "toolchain/dart/.qwen/settings.json"
+"opencode.json" = "toolchain/dart/opencode.json"
 
 [toolchains.flutter.tests]
 # integration_test/ runs on a device, never in a lane, so no glob claims it.

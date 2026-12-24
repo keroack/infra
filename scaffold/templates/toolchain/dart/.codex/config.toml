@@ -3,4 +3,6 @@ max_depth = 3
 
 [mcp_servers.dart-mcp-server]
 command = "dart"
-args = ["mcp-server"]
+args = ["run", "dart_mcp_server@1.2.2"]
+# The first start of a version compiles the server, which takes about the 10 seconds Codex allows.
+startup_timeout_sec = 60

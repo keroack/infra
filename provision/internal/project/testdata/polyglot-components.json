@@ -27,9 +27,23 @@
     ".agents/hooks/run.sh",
     ".agents/hooks.json",
     ".codex/hooks.json",
-    "opencode.json"
+    "opencode.json",
+    ".agents/mcp.json",
+    ".agents/plugins/dart-mcp/mcp_config.json",
+    ".agents/plugins/dart-mcp/plugin.json",
+    ".codex/config.toml",
+    ".mcp.json"
   ],
-  "templates": {},
+  "templates": {
+    ".agents/mcp.json": "toolchain/dart/.agents/mcp.json",
+    ".agents/plugins/dart-mcp/mcp_config.json": "toolchain/dart/.agents/plugins/dart-mcp/mcp_config.json",
+    ".agents/plugins/dart-mcp/plugin.json": "toolchain/dart/.agents/plugins/dart-mcp/plugin.json",
+    ".codex/config.toml": "toolchain/dart/.codex/config.toml",
+    ".grok/config.toml": "toolchain/dart/.grok/config.toml",
+    ".mcp.json": "toolchain/dart/.mcp.json",
+    ".qwen/settings.json": "toolchain/dart/.qwen/settings.json",
+    "opencode.json": "toolchain/dart/opencode.json"
+  },
   "commands": {
     "fix": "uv run --locked pre-commit run --all-files",
     "test": "git diff --quiet --ignore-submodules=none -- third_party/keroack/infra || { echo 'error: the pinned Infra differs from its gitlink' \u003e\u00262; exit 1; }; bash third_party/keroack/infra/provision/packages.sh project test --root . --",

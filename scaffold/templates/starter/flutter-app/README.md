@@ -70,8 +70,8 @@ Dart counter reducer wrapped by a manual Riverpod provider. The shell uses a
 bottom navigation bar below 600 logical pixels and a navigation rail at wider
 sizes. Counter state and routing participate in Flutter state restoration.
 
-Application kinds register the Dart MCP server (`dart mcp-server`) for Claude,
-Codex, Grok, Qwen, Antigravity CLI, and ZCode. The harness starts it when Dart
+Infra registers the Dart MCP server, at one pinned version, for Claude, Codex,
+Grok, Qwen, Antigravity CLI, ZCode and OpenCode. The harness starts it when Dart
 is on PATH. Do not add a second Dart MCP server, and do not run `npx skills add`
 against this tree.
 

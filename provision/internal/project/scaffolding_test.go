@@ -59,7 +59,7 @@ var (
 		".worktreeinclude",
 	}
 
-	scafMCPFiles = []string{".mcp.json", ".agents/mcp.json", ".agents/mcp_config.json"}
+	scafMCPFiles = []string{".mcp.json", ".agents/mcp.json", ".agents/plugins/dart-mcp/mcp_config.json"}
 
 	scafUniversalRuleNames = []string{"bash", "powershell", "python", "python-uv"}
 	scafDartRuleNames      = []string{"dart", "dart-pub"}
@@ -1313,14 +1313,16 @@ func TestHeavyEachStarterRejectsADispatchThatMissesAVariant(t *testing.T) {
 
 func TestHeavyMCPAdaptersRegisterDartOnlyForApplications(t *testing.T) {
 	fleet := infratest.SharedFleet(t)
-	dartServer := map[string]any{"command": "dart", "args": []any{"mcp-server"}}
+	dartServer := map[string]any{"command": "dart", "args": []any{"run", "dart_mcp_server@1.2.2"}}
+	codexServer := maps.Clone(dartServer)
+	codexServer["startup_timeout_sec"] = int64(60)
 	for _, starter := range infratest.GeneratedStarters {
 		t.Run(starter, func(t *testing.T) {
 			project := fleet.Project(t, starter)
 			isApp := slices.Contains(scafAppStarters, starter)
-			wantServers := map[string]any{}
+			wantServers, wantCodex := map[string]any{}, map[string]any{}
 			if isApp {
-				wantServers["dart-mcp-server"] = dartServer
+				wantServers["dart-mcp-server"], wantCodex["dart-mcp-server"] = dartServer, codexServer
 			}
 			for _, rel := range scafMCPFiles {
 				p := filepath.Join(project, filepath.FromSlash(rel))
@@ -1349,8 +1351,8 @@ func TestHeavyMCPAdaptersRegisterDartOnlyForApplications(t *testing.T) {
 			if gotCodex == nil {
 				gotCodex = map[string]any{}
 			}
-			if !reflect.DeepEqual(gotCodex, wantServers) {
-				t.Fatalf("%s .codex/config.toml mcp_servers = %#v, want %#v", starter, gotCodex, wantServers)
+			if !reflect.DeepEqual(gotCodex, wantCodex) {
+				t.Fatalf("%s .codex/config.toml mcp_servers = %#v, want %#v", starter, gotCodex, wantCodex)
 			}
 			if _, hasFeatures := codex["features"]; hasFeatures {
 				t.Fatalf("%s .codex/config.toml must not contain features", starter)

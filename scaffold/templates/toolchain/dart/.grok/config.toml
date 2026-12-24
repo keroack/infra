@@ -3,4 +3,4 @@
 
 [mcp_servers.dart-mcp-server]
 command = "dart"
-args = ["mcp-server"]
+args = ["run", "dart_mcp_server@1.2.2"]

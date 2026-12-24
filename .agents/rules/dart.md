@@ -18,3 +18,6 @@ Flutter addendum only when its applicability gate is satisfied.
 - Never edit generated Dart by hand. Change schema or annotations, run the
   declared generator, and keep output only when policy tracks it. Let
   `dart format` own layout.
+- Give the Dart MCP server the package's own folder as its root, such as
+  `clients/gui`, never the repository's. In a new worktree, get the package's
+  dependencies first.
