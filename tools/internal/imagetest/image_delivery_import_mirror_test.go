@@ -874,17 +874,29 @@ func TestHeavyThePassDeliversABoundSetOnceAReaderCanPullIt(t *testing.T) {
 			calls := p.calls()[start:]
 			var pulls, memberPulls, recordPulls [][]string
 			for _, c := range calls {
+				if c[0] == "validate" {
+					memberPulls = append(memberPulls, c)
+				}
 				if c[0] == "copy" && strings.HasPrefix(c[len(c)-1], "oci:") {
 					pulls = append(pulls, c)
 					if strings.HasSuffix(c[len(c)-2], recDigest) {
 						recordPulls = append(recordPulls, c)
 					} else {
-						memberPulls = append(memberPulls, c)
+						t.Fatalf("an image is downloaded to check it: %v", c)
 					}
 				}
 			}
 			if len(memberPulls) != 4 || len(recordPulls) != 4 {
 				t.Fatalf("memberPulls=%d recordPulls=%d, want 4/4", len(memberPulls), len(recordPulls))
+			}
+			for _, call := range memberPulls {
+				keys := "keys="
+				if strings.HasPrefix(call[len(call)-1], "ghcr.io/") && tc.reader == "private" {
+					keys += p.authfiles["ghcr.io"]
+				}
+				if call[1] != keys || slices.Contains(call, "--insecure") != (tc.scheme == "http") {
+					t.Fatalf("check = %v, want %s", call, keys)
+				}
 			}
 			for _, call := range pulls {
 				if strings.HasPrefix(call[len(call)-2], "docker://"+imgDelivHarbor) {
@@ -972,6 +984,9 @@ func TestHeavyThePassDeliversABoundSetOnceAReaderCanPullIt(t *testing.T) {
 				}
 			}
 			for _, call := range calls {
+				if call[0] == "validate" {
+					continue
+				}
 				expected := []string{"--tls-verify=false"}
 				if call[0] == "copy" {
 					expected = []string{"--src-tls-verify=false", "--dest-tls-verify=false"}

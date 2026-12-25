@@ -567,8 +567,8 @@ func TestHeavyRestoreRequiresBothDualLeavesBeforeTheRecord(t *testing.T) {
 	}
 }
 
-// 86. test_mirror_refuses_a_successful_copy_without_a_complete_dual_layout (Heavy, 2i)
-func TestHeavyMirrorRefusesASuccessfulCopyWithoutACompleteDualLayout(t *testing.T) {
+// 86. test_mirror_refuses_a_dual_image_that_misses_a_layer (Heavy, 2i)
+func TestHeavyMirrorRefusesADualImageThatMissesALayer(t *testing.T) {
 	t.Parallel()
 	for _, host := range []string{imgDelivHarbor, "ghcr.io"} {
 		t.Run(host, func(t *testing.T) {
@@ -590,7 +590,8 @@ func TestHeavyMirrorRefusesASuccessfulCopyWithoutACompleteDualLayout(t *testing.
 			}
 			p.imported()
 			armDig := imgDelivDigest([]byte("arm64"))
-			p.skopeoControl(map[string]any{"omit_oci_blob": map[string]string{host: armDig}})
+			p.seed("ghcr.io", imgDelivC3, img, false)
+			infratest.WriteText(t, filepath.Join(p.registries, host, "lost", strings.TrimPrefix(armDig, "sha256:")), "")
 			res, outcome := p.mirrored()
 			if res.ExitCode != 1 {
 				t.Fatalf("expected exit 1, got %d: %s", res.ExitCode, res.Stderr)
@@ -599,7 +600,7 @@ func TestHeavyMirrorRefusesASuccessfulCopyWithoutACompleteDualLayout(t *testing.
 			if _, ok := p.tag("ghcr.io", imgDelivC3+".delivery"); ok {
 				t.Fatalf("expected no mirror .delivery tag")
 			}
-			wantSub := fmt.Sprintf("blob %s is missing", armDig)
+			wantSub := fmt.Sprintf("blob %s: blob unknown to registry", armDig)
 			found := false
 			for _, m := range imgDelivWords(outcome, "") {
 				if strings.Contains(m, wantSub) {

@@ -118,10 +118,10 @@ version in `tools/internal/images/toolchain.json`. Docker uses its Buildx plugin
 by the Actions adapter. Nerdctl and the remote client use the caller-provided standalone Buildx binary
 selected by `--buildx-binary` (default `buildx`), not `nerdctl buildx`.
 Nerdctl and containerd remain separately provisioned runtime prerequisites.
-The same toolchain file pins BuildKit by immutable image digest. It also pins two images the
+The same toolchain file pins BuildKit by immutable image digest. It also pins three images the
 estate's publisher runs: the copy tool, `skopeo`, by its upstream `-immutable` tag and digest,
-and `jq`'s upstream image at the catalog's `jq` version and by digest, since the copy tool's
-image carries no `jq` (Delivery, below).
+and two whose binaries the copy tool's image lacks (Delivery, below): `jq`'s upstream image at the
+catalog's `jq` version and by digest, and `crane`'s, which asks for a layer without downloading it.
 
 Freshness is checked natively, and the pinned files keep the facts. Compare the
 toolchain file's `buildx` and `nerdctl` values (they omit the leading `v` the
@@ -133,13 +133,14 @@ gh api repos/docker/buildx/releases/latest --jq .tag_name
 gh api repos/containerd/nerdctl/releases/latest --jq .tag_name
 gh api repos/moby/buildkit/releases/latest --jq .tag_name
 gh api repos/containers/skopeo/releases/latest --jq .tag_name
+gh api repos/google/go-containerregistry/releases/latest --jq .tag_name
 ```
 
 Upstream builds an image of a skopeo release only once Fedora ships it, so the newest release
 may have no `-immutable` tag yet; the pin waits for one.
 
 Digest-pinned references are verified with `docker buildx imagetools inspect`:
-the `buildkit` reference, the `skopeo` and `jq` references, the images stub's job container and
+the `buildkit` reference, the `skopeo`, `crane` and `jq` references, the images stub's job container and
 the service Dockerfile's `PYTHON_IMAGE` and `UV_IMAGE` base defaults each strip their `@sha256:`
 suffix for the lookup only; the top-level `Digest:` the command returns is what the tag currently
 resolves to, and it is compared with the stored digest, never with the
@@ -697,8 +698,9 @@ each approved manifest to be readable at the commit in Harbor or the mirror befo
 A conflicting or unreadable Harbor tag, a conflicting mirror tag, or a failed image stage
 leaves no survey to import. Import uses the resulting survey in the same work directory and attempts
 all surveyed commit tags before any record write. Records follow members whose commit tags serve
-the expected digests and which an anonymous Harbor reader can pull whole by digest, after the
-manifest checks. Each member must belong to the table owner of the name holding the record,
+the expected digests and which stand whole for an anonymous Harbor reader, after the manifest
+checks: `crane validate --fast` reads every manifest and configuration by digest and asks for
+every layer, downloading none. Each member must belong to the table owner of the name holding the record,
 at the record tag's commit. A required member that
 Harbor does not serve at its recorded digest or that an anonymous reader cannot pull prevents
 every record of that set from being restored in the run; other sets continue. The same fence
@@ -733,10 +735,10 @@ whole sets before copying; attributable refused sets are fenced before bound del
 reconciliation. It then resolves imported sets back to the completed fetch bindings and rechecks
 table ownership and commits. Each Harbor member must
 still serve its bound digest. Copies read Harbor by digest, read the mirror before writing and
-check its digest afterward. Every member is then pulled with its blobs at both registries into
-temporary verification layouts, which are removed. Harbor's reader is anonymous; a private
-product's mirror reader uses the authfile, and a public product's uses the fixed bearer value in
-the table, for both manifest inspection and the pull. After verifying every member and Harbor's
+check its digest afterward. Every member must then stand whole at both registries, by the same
+check as at import; a node checks a layer's bytes against its digest when it pulls. Harbor's reader
+is anonymous; a private product's mirror reader uses the authfile, and a public product's is
+anonymous too, with the fixed bearer value in the table where skopeo reads. After verifying every member and Harbor's
 own records, mirror copies the records at their original digest. Delivery counts the set once
 the exact record and its attachments read back from each member repository. A pending record
 retains the bytes survey pulled throughout both steps.

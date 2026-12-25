@@ -22,7 +22,7 @@ declare -rA STEP_FLAGS=(
   [import]='--harbor-authfile --table --work --restore'
   [mirror]='--mirror-authfile --table --work'
 )
-declare -rA STEP_TOOLS=([survey]=skopeo [fetch]='curl tar' [import]=skopeo [mirror]=skopeo)
+declare -rA STEP_TOOLS=([survey]=skopeo [fetch]='curl tar' [import]='skopeo crane' [mirror]='skopeo crane')
 # Predecessors, required modes and traversed arrays; fetch's result has no mode.
 declare -rA STEP_NEEDS=(
   ["fetch:pass"]='survey:pass:words,records,restores'
@@ -525,27 +525,40 @@ function prepare() {
 # TLS mode of every read and write at both registries: http, which only a rehearsal uses, verifies
 # nothing.
 function copy_tool() {
-  local status=0 line
   local -a tls=()
   if [[ "$SCHEME" == http ]]; then
     tls=(--tls-verify=false)
     [[ "$1" != copy ]] || tls=(--src-tls-verify=false --dest-tls-verify=false)
   fi
-  skopeo "$1" "${tls[@]}" "${@:2}" 2> "$STEP_DIR/skopeo.err" < /dev/null || status=$?
+  registry_tool skopeo "$1" "${tls[@]}" "${@:2}"
+}
+
+function registry_tool() { # command
+  local status=0 line
+  "$@" 2> "$STEP_DIR/tool.err" < /dev/null || status=$?
   LAST=""
-  while IFS= read -r line; do LAST="$line"; done < "$STEP_DIR/skopeo.err"
+  while IFS= read -r line; do LAST="$line"; done < "$STEP_DIR/tool.err"
   return "$status"
+}
+
+# An image is whole for a reader who gets its manifests and configurations and is told that every layer
+# stands. skopeo can learn that of a layer only by downloading it.
+function image_stands() { # digest
+  local -a tls=()
+  [[ "$SCHEME" != http ]] || tls=(--insecure)
+  REGISTRY_AUTH_FILE="$KEYS" registry_tool crane validate --fast "${tls[@]}" --remote "$IMAGE@$1" > /dev/null
 }
 
 # Registry reads, with the table's reader form selected only for member verification pulls.
 function side() { # side name [reader]
   case "$1" in
-    harbor) SIDE=Harbor IMAGE="$HARBOR/$2" READ=(--no-creds) SOURCE=(--src-no-creds) WHO='a reader' ;;
+    harbor) SIDE=Harbor IMAGE="$HARBOR/$2" KEYS="" READ=(--no-creds) SOURCE=(--src-no-creds) WHO='a reader' ;;
     mirror)
-      SIDE="the mirror" IMAGE="$MIRROR/$2"
+      SIDE="the mirror" IMAGE="$MIRROR/$2" KEYS="${ARG["--mirror-authfile"]}"
       READ=(--authfile "${ARG["--mirror-authfile"]}") SOURCE=(--src-authfile "${ARG["--mirror-authfile"]}")
       if [[ "${3:-}" == reader ]]; then
         READ=("${READER_READ[@]}") SOURCE=("${READER_SOURCE[@]}") WHO="$READER_WHO"
+        [[ "$MIRROR_READER" == private ]] || KEYS=""
       fi
       ;;
   esac
@@ -797,7 +810,7 @@ table does not accept it: held, nothing written; an operator decides whether it 
       | to_entries[] | .key as $tag | select(($tag | test($record)) and .value != null and ($mirror | has($tag) | not))
       | [$name, .key, .value] | @tsv' <<< "$REPOSITORIES")
   fi
-  rm -f -- "$STEP_DIR/skopeo.err" "$STEP_DIR/tags.json" "$STEP_DIR/manifest" "$STEP_DIR/config"
+  rm -f -- "$STEP_DIR/tool.err" "$STEP_DIR/tags.json" "$STEP_DIR/manifest" "$STEP_DIR/config"
   replace "$WORK/survey.json" -n --arg mode "$MODE" --slurpfile repositories <(printf '%s' "$REPOSITORIES") \
     --slurpfile restores <(printf '%s' "${PULLS[restores]}") --slurpfile records <(printf '%s' "${PULLS[records]}") \
     --slurpfile words <(printf '%s' "$WORDS") \
@@ -2670,7 +2683,7 @@ function mirror_copy() { # name tag digest
 
 function reader_pull() { # side name digest [record]
   local name="$2" digest="$3" kind="${4:-image}" RECORDED
-  local directory="$STEP_DIR/check/$2/$1" status=0 manifest="$STEP_DIR/reader-manifest" dual=false FAULT CLOSURE
+  local directory="$STEP_DIR/check/$2/$1" status=0 manifest="$STEP_DIR/reader-manifest" FAULT CLOSURE
   side "$1" "$name" reader
   copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE@$digest" > "$manifest" || status=$?
   if ((status == 0)); then
@@ -2678,7 +2691,6 @@ function reader_pull() { # side name digest [record]
       LAST="the manifest does not hash to $digest"
       return 1
     elif [[ "$kind" == image ]] && is_index "$manifest"; then
-      dual=true
       registry_dual "$manifest" "$digest"
       if [[ -n "$FAULT" ]]; then
         LAST="$FAULT"
@@ -2686,21 +2698,18 @@ function reader_pull() { # side name digest [record]
       fi
     fi
   fi
-  if ((status == 0)); then
+  if ((status == 0)) && [[ "$kind" == image ]]; then
+    image_stands "$digest" || status=$?
+  elif ((status == 0)); then
     mkdir -p -- "$directory"
     copy_tool copy --all --preserve-digests "${SOURCE[@]}" "docker://$IMAGE@$digest" "oci:$directory" \
       > /dev/null || status=$?
     if ((status == 0)); then
-      if [[ "$kind" == record ]]; then
-        pulled_record "$directory" "$digest"
-        if [[ -z "$RECORDED" ]]; then LAST="${FAULT:-its delivery record is unreadable}" status=1; fi
-      elif [[ "$dual" == true ]]; then
-        verify_copied_dual "$directory" "$digest"
-        if [[ -n "$FAULT" ]]; then LAST="$FAULT" status=1; fi
-      fi
+      pulled_record "$directory" "$digest"
+      if [[ -z "$RECORDED" ]]; then LAST="${FAULT:-its delivery record is unreadable}" status=1; fi
     fi
+    rm -rf -- "$directory"
   fi
-  rm -rf -- "$directory"
   ((status == 0))
 }
 

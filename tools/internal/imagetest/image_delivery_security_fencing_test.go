@@ -1177,7 +1177,7 @@ func TestHeavyRestoreRequiresPullableMembers(t *testing.T) {
 	}
 	var pulls [][]string
 	for _, c := range calls {
-		if c[0] == "copy" && strings.HasPrefix(c[len(c)-1], "oci:") {
+		if c[0] == "validate" || c[0] == "copy" && strings.HasPrefix(c[len(c)-1], "oci:") {
 			pulls = append(pulls, c)
 		}
 	}
@@ -1188,7 +1188,7 @@ func TestHeavyRestoreRequiresPullableMembers(t *testing.T) {
 	for _, name := range []string{imgDelivName, imgDelivWorker, other} {
 		ref := fmt.Sprintf("docker://%s/%s/%s@%s", imgDelivHarbor, imgDelivProject, name, roots[name])
 		inspection := []string{"inspect", "--raw", "--no-creds", ref}
-		pull := []string{"copy", "--all", "--preserve-digests", "--src-no-creds", ref, fmt.Sprintf("oci:%s/import/check/%s/harbor", p.work, name)}
+		pull := []string{"validate", "keys=", "--fast", "--remote", strings.TrimPrefix(ref, "docker://")}
 		tagCheck := []string{"inspect", "--raw", "--no-creds", fmt.Sprintf("docker://%s/%s/%s:%s", imgDelivHarbor, imgDelivProject, name, imgDelivC3)}
 		tcIdx := imgDelivSliceIndexOf(calls, tagCheck)
 		insIdx := imgDelivSliceIndexOf(calls, inspection)
@@ -1238,7 +1238,7 @@ func TestHeavyRestorePullsEachMemberOnce(t *testing.T) {
 						p.seed("ghcr.io", commit, img, false, name)
 						members = append(members, map[string]any{"harbor": fmt.Sprintf("%s/%s/%s:%s", imgDelivHarbor, imgDelivProject, name, commit), "digest": root})
 						if name == imgDelivName || outcome == "success" {
-							expectedPulls = append(expectedPulls, fmt.Sprintf("docker://%s/%s/%s@%s", imgDelivHarbor, imgDelivProject, name, root))
+							expectedPulls = append(expectedPulls, fmt.Sprintf("%s/%s/%s@%s", imgDelivHarbor, imgDelivProject, name, root))
 							expectedTagChecks = append(expectedTagChecks, fmt.Sprintf("docker://%s/%s/%s:%s", imgDelivHarbor, imgDelivProject, name, commit))
 						}
 					}
@@ -1260,7 +1260,7 @@ func TestHeavyRestorePullsEachMemberOnce(t *testing.T) {
 					t.Fatalf("survey failed: %s", res.Stderr)
 				}
 				if outcome == "empty diagnostic" {
-					p.skopeoControl(map[string]any{"fail": fmt.Sprintf("copy:%s:", imgDelivHarbor)})
+					p.skopeoControl(map[string]any{"fail": fmt.Sprintf("validate:%s:", imgDelivHarbor)})
 				}
 				start := len(p.calls())
 				res := p.importCmd(nil, "--restore")
@@ -1275,7 +1275,10 @@ func TestHeavyRestorePullsEachMemberOnce(t *testing.T) {
 				var pulls [][]string
 				var gotPullSrcs []string
 				for _, c := range calls {
-					if c[0] == "copy" && strings.HasPrefix(c[len(c)-1], "oci:") {
+					if c[0] == "validate" {
+						pulls = append(pulls, c)
+						gotPullSrcs = append(gotPullSrcs, c[len(c)-1])
+					} else if c[0] == "copy" && strings.HasPrefix(c[len(c)-1], "oci:") {
 						pulls = append(pulls, c)
 						gotPullSrcs = append(gotPullSrcs, c[len(c)-2])
 					}
@@ -1303,7 +1306,7 @@ func TestHeavyRestorePullsEachMemberOnce(t *testing.T) {
 					}
 					pullIdx := -1
 					for idx, c := range calls {
-						if c[0] == "copy" && strings.HasPrefix(c[len(c)-1], "oci:") && c[len(c)-2] == ref {
+						if c[0] == "validate" && c[len(c)-1] == ref {
 							pullIdx = idx
 							break
 						}
@@ -1344,7 +1347,7 @@ func TestHeavyRestorePullsEachMemberOnce(t *testing.T) {
 					}
 					for _, pl := range pulls {
 						idx := imgDelivSliceIndexOf(calls, pl)
-						if slices.Contains(expectedPulls, pl[len(pl)-2]) && idx >= firstWrite {
+						if slices.Contains(expectedPulls, pl[len(pl)-1]) && idx >= firstWrite {
 							t.Fatalf("expected member pull %d before firstWrite %d", idx, firstWrite)
 						}
 						if slices.Contains(expectedRecordPulls, pl[len(pl)-2]) && idx <= firstWrite {

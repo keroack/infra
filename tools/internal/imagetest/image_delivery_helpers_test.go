@@ -907,6 +907,8 @@ func main() {
 	switch base {
 	case "skopeo":
 		runSkopeo(dir, cfgPath, os.Args[1:])
+	case "crane":
+		runSkopeo(dir, filepath.Join(dir, "skopeo.json"), append([]string{"validate", "keys=" + os.Getenv("REGISTRY_AUTH_FILE")}, os.Args[2:]...))
 	case "curl":
 		runCurl(cfgPath, os.Args[1:])
 	case "jq":
@@ -1166,7 +1168,7 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		parts := strings.SplitN(cfg.Fail, ":", 3)
 		if len(parts) == 3 && parts[0] == op {
 			for _, a := range args {
-				if strings.HasPrefix(a, "docker://") {
+				if strings.HasPrefix(a, "docker://") || op == "validate" && a == args[len(args)-1] {
 					h, _, _, _, _ := parseRef(a)
 					if h == parts[1] {
 						fail(parts[2], 1)
@@ -1234,6 +1236,14 @@ func runSkopeo(dir, cfgPath string, args []string) {
 			}
 		}
 		_, _ = os.Stdout.Write(data)
+
+	case "validate":
+		if !hasFlag(args, "--fast") {
+			fail("a check of an image downloads its layers", 91)
+		}
+		keys := os.Getenv("REGISTRY_AUTH_FILE")
+		host, data := manifestOf(args[len(args)-1], keys, keys != "", "", false)
+		closure(data, func(d string) []byte { return readBlob(host, d) })
 
 	case "copy":
 		source := args[len(args)-2]
@@ -1642,6 +1652,7 @@ func imgDelivNewPublisher(t testing.TB) *imgDelivPublisher {
 		t.Fatalf("mkdir bin: %v", err)
 	}
 	imgDelivInstallFakeTool(t, filepath.Join(binDir, "skopeo"))
+	imgDelivInstallFakeTool(t, filepath.Join(binDir, "crane"))
 	imgDelivInstallFakeTool(t, filepath.Join(binDir, "curl"))
 	infratest.WriteFile(t, p.skopeoFixture, imgDelivCompactJSONBytes(t, map[string]any{
 		"log":              p.log,
