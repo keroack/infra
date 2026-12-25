@@ -1186,6 +1186,10 @@ func TestHeavyBakeExportsLayersOnlyWhenWhatTheyAreMadeOfChanged(t *testing.T) {
 			if !strings.Contains(argv, check+".cache-from=type=registry") {
 				t.Errorf("reads no layer: %s", argv)
 			}
+			// BuildKit dates the folder of a WORKDIR by it, so without it an image build finds no layer above one.
+			if !strings.Contains(argv, "--set *.args.SOURCE_DATE_EPOCH=0 ") {
+				t.Errorf("makes layers no image build finds: %s", argv)
+			}
 		})
 	}
 }

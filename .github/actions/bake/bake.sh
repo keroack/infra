@@ -454,6 +454,8 @@ function main() {
   # A builder that keeps what checks compiled offers it to a step that asks (compiled.sh), and to a check alone.
   [[ -z "${KEROACK_COMPILED:-}" ]] || set_args+=(--allow device --set '*.entitlements=device')
   [[ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]] || set_args+=(--set "*.args.KEROACK_FRESH=${GITHUB_RUN_ID:-1}")
+  # As an image build has it: BuildKit dates a WORKDIR by it, and an image build reads these layers.
+  set_args+=(--set '*.args.SOURCE_DATE_EPOCH=0')
   run_bake --file "$bake_file" --set '*.cache-to=' "${set_args[@]}" --progress=plain \
     --set '*.output=type=cacheonly' "${selected_targets[@]}"
 
