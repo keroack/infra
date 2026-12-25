@@ -30,6 +30,9 @@ dispatched, and when a system package or a program on `PATH` differs, since Carg
 script's `buf` or compiler change. A new Infra alone changes neither.
 No image build may ask for the device: only the check action allows it.
 
+A Flutter check's test step mounts `/tmp` in memory (`--mount=type=tmpfs,target=/tmp`): for each test file
+the compiler writes the whole program there anew, 11.7 GB a run in jaaas's client.
+
 `main` skips the checks of a commit that its pull request already passed
 ([lanes](consumer-contract.md#lanes)), unless the change touches a lockfile, a build definition or a
 CI file: that run also refreshes the dependency layers that pull requests read.

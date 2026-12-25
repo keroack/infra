@@ -151,7 +151,7 @@ function github() { # path
 # this action. Its patterns are not lib.sh's literal pathspecs.
 function cached_layers_stand() { # base bake_file
   GIT_LITERAL_PATHSPECS=0 git --no-replace-objects diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$1..HEAD" -- \
-    ":(literal)$2" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images ':(glob)ci/*.sh' \
+    ":(literal)$2" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images ci \
     ':(glob)**/*Dockerfile*' ':(glob)**/*.dockerignore' ':(glob)**/*.lock' ':(glob)**/go.mod' ':(glob)**/go.sum' \
     ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/Cargo.toml' \
     ':(glob)**/rust-toolchain*' ':(glob)**/pyproject.toml' ':(glob)**/pubspec.yaml'

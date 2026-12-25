@@ -173,7 +173,7 @@ func bakeActSampleCIRepo(t testing.TB, root string, withImages bool) string {
 					"paths": []string{"clients/gui", "contracts/dart/**"},
 				},
 				"lint": map[string]any{
-					"paths": []string{"**/*.sh", "scripts/*.py"},
+					"paths": []string{"ci/*.patch", "**/*.sh", "scripts/*.py"},
 				},
 			},
 		}),
@@ -1152,7 +1152,7 @@ func TestHeavyBakeExportsLayersOnlyWhenWhatTheyAreMadeOfChanged(t *testing.T) {
 		{name: "a source file", change: "services/core/main.rs"},
 		{name: "a lockfile", change: "services/core/Cargo.lock", exports: true},
 		{name: "a build definition", change: "services/core/ci.Dockerfile", exports: true},
-		{name: "a script a toolchain layer is made with", change: "ci/infra-env.sh", check: "lint", exports: true},
+		{name: "a patch a toolchain layer is made with", change: "ci/tool.patch", check: "lint", exports: true},
 		{name: "a source file after a push whose checks did not pass", change: "services/core/main.rs", exports: true,
 			passed: func(string) string { return "" }},
 		{name: "a dispatched check", change: "services/core/main.rs", event: "workflow_dispatch", exports: true},
