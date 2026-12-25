@@ -537,8 +537,9 @@ tags Harbor holds, anonymously, and the mirror's at `<mirror>/<project>/<name>` 
 and records the digest each serves, or `null` for a tag Harbor lists and no longer serves. An absent
 repository is empty; any other refusal stops the pass. Reconciliation runs one way, from Harbor: a
 tag Harbor lists and no longer serves is pulled from the mirror for `import` to restore, and a tag
-the mirror holds that Harbor does not list is a hold, never a write. A tag both serve at different
-digests is held too. A delivery record Harbor serves and the mirror lacks is pulled for `fetch`.
+the mirror holds that Harbor does not list is a hold, never a write, unless Harbor still serves the
+mirror's delivery record of that commit: Harbor then deleted the image for its age, and the mirror
+keeps it. A tag both serve at different digests is held too. A delivery record Harbor serves and the mirror lacks is pulled for `fetch`.
 Each pull bounds the blobs by `max-archive-bytes` and refuses external URLs before copying. A
 delivery record must match the record's own shape. A commit image is either a
 single `linux/amd64` manifest or an OCI index with one runnable `linux/amd64` and one runnable

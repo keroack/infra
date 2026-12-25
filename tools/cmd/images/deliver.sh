@@ -777,11 +777,13 @@ list it: $ACCEPTED_TEXT"
 list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror"
           fi
           ;;
-        "restore absent served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
-        "pass served absent" | "restore served absent" | "restore lost served" | "restore lost absent") ;;
+        "restore absent served" | "restore deleted served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
+        "pass deleted served" | "pass served absent" | "restore served absent" | "restore lost served" | "restore lost absent") ;;
       esac
-    done < <(jq -r --arg name "$name" '.[$name] as $r | ($r.harbor + $r.mirror | keys[]) as $tag
-      | [$tag, ($r.harbor | if has($tag) then (if .[$tag] then "served", .[$tag] else "lost", "-" end) else "absent", "-" end),
+      # A record lands after its images, so one that Harbor still holds says that it deleted the image, for its age.
+    done < <(jq -r --arg name "$name" '.[$name] as $r | ($r.harbor + $r.mirror | keys[]) as $tag | ($tag + ".delivery") as $record
+      | [$tag, ($r.harbor | if has($tag) then (if .[$tag] then "served", .[$tag] else "lost", "-" end)
+          elif .[$record] != null and .[$record] == $r.mirror[$record] then "deleted", "-" else "absent", "-" end),
          ($r.mirror | if has($tag) then "served", .[$tag] else "absent", "-" end)] | @tsv' <<< "$REPOSITORIES")
   done
   if [[ -n "$approved" ]]; then

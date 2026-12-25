@@ -834,13 +834,23 @@ func TestHeavyARecordRefusedInSurveyFencesItsSiblingsButOtherSetsRestore(t *test
 
 func TestHeavyRestoreSeedsOnlySelectedCommit(t *testing.T) {
 	t.Parallel()
+	t.Run("Harbor never had it", func(t *testing.T) { restoresOnlyTheSelectedCommit(t, false) })
+	t.Run("Harbor deleted it for its age and kept its record", func(t *testing.T) { restoresOnlyTheSelectedCommit(t, true) })
+}
+
+func restoresOnlyTheSelectedCommit(t *testing.T, deleted bool) {
+	t.Parallel()
 	p := imgDelivNewPublisher(t)
 	for _, commit := range []string{imgDelivC2, imgDelivC3} {
 		root := p.seed("ghcr.io", commit, imgDelivDualIndex(t, "complete"), false)
 		delivery := imgDelivCompactJSONBytes(t, map[string]any{
 			"images": []any{map[string]any{"harbor": imgDelivHarborImage + ":" + commit, "digest": root}},
 		})
-		p.seed("ghcr.io", commit+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil), false)
+		record := imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil)
+		p.seed("ghcr.io", commit+".delivery", record, false)
+		if deleted && commit == imgDelivC3 {
+			p.seed(imgDelivHarbor, commit+".delivery", record, false)
+		}
 	}
 	for _, invalid := range [][]string{{"--restore-commit", imgDelivC3}, {"--restore", "--restore-commit", "abc"}} {
 		if result := p.survey(nil, invalid...); result.ExitCode == 0 || !strings.Contains(result.Stderr, "--restore-commit requires --restore and a full commit SHA") {
