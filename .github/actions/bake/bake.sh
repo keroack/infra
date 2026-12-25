@@ -14,7 +14,6 @@ source "$INFRA_ROOT/tools/internal/lib/lib.sh"
 source "$INFRA_ROOT/tools/internal/images/layer-cache.sh"
 
 readonly DESCRIPTOR_PATH=".keroack/ci.json"
-readonly IMAGES_DESCRIPTOR_PATH=".keroack/images.json"
 readonly ZERO_SHA="0000000000000000000000000000000000000000"
 
 work_dir=""
@@ -152,7 +151,7 @@ function github() { # path
 # this action. Its patterns are not lib.sh's literal pathspecs.
 function cached_layers_stand() { # base bake_file
   GIT_LITERAL_PATHSPECS=0 git --no-replace-objects diff --quiet --no-ext-diff --no-renames --ignore-submodules=none "$1..HEAD" -- \
-    ":(literal)$2" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images \
+    ":(literal)$2" .github .keroack third_party/keroack/infra tools/internal/lib tools/internal/images ':(glob)ci/*.sh' \
     ':(glob)**/*Dockerfile*' ':(glob)**/*.dockerignore' ':(glob)**/*.lock' ':(glob)**/go.mod' ':(glob)**/go.sum' \
     ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/Cargo.toml' \
     ':(glob)**/rust-toolchain*' ':(glob)**/pyproject.toml' ':(glob)**/pubspec.yaml'
@@ -406,11 +405,7 @@ function main() {
       "DOCKER_CONFIG=$auth_dir"
       "SSL_CERT_FILE=$cache_ca"
     )
-    local has_images=false
-    if [[ -f "$IMAGES_DESCRIPTOR_PATH" && ! -L "$IMAGES_DESCRIPTOR_PATH" ]]; then
-      has_images=true
-    fi
-    local target cache_source main_hash ci_hash ci_ref
+    local target ci_hash ci_ref
     for target in "${selected_targets[@]}"; do
       ci_ref=""
       if image_cache_valid_component "$target"; then
@@ -418,21 +413,6 @@ function main() {
         ci_ref="${cache_project}/${repo_lower}/ci/${target}:cache-v2-${ci_hash}"
         set_args+=(
           --set "${target}.cache-from=type=registry,ref=${ci_ref}"
-        )
-      fi
-      cache_source="$(jq -r --arg target "$target" '.checks[$target].cache_source // ""' <<< "$descriptor")"
-      if [[ -z "$cache_source" && "$has_images" == true ]]; then
-        if jq -e --arg target "$target" '(.images | type == "object") and (.images | has($target))' \
-          "$IMAGES_DESCRIPTOR_PATH" > /dev/null 2>&1; then
-          cache_source="$target"
-        fi
-      fi
-      if [[ -n "$cache_source" ]]; then
-        image_cache_valid_component "$cache_source" ||
-          die "Check target $target has invalid cache_source: $cache_source"
-        main_hash="$(sha256_text "$cache_source:refs/heads/main")"
-        set_args+=(
-          --set "${target}.cache-from=type=registry,ref=${cache_project}/${repo_lower}/${cache_source}:cache-v2-${main_hash}"
         )
       fi
       if [[ "$cache_write" == true && -n "$ci_ref" ]]; then

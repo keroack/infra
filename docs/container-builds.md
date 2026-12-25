@@ -179,8 +179,7 @@ bash "$infra/tools/cmd/images/build.sh" build \
   --output /absolute/receipts/local.json
 ```
 
-Local policy is the default: no image pull or push, and no registry cache unless
-`--layer-cache` is explicit. Loaded images use a
+Local policy is the default: no image pull or push, and no registry cache. Loaded images use a
 repository-scoped `keroack.invalid` namespace. Each local repository component
 encodes the exact target name as `target-SHA256(NAME)`, preserving distinct Bake
 names such as `api`, `API`, and `_api`. Repeat `--target NAME` for a
@@ -264,11 +263,11 @@ Choose an `--output` path distinct from every selected archive.
 On refusal or interruption, uncompleted staged or exposed archives
 and temporary receipts are removed. Alternatively, `--stage-prefix REPOSITORY_PREFIX` (mutually
 exclusive with `--export-directory`, requiring `--git-ref refs/heads/main` and disjoint from
-declared image repositories and `--layer-cache`) stages OCI manifests directly to Harbor at
+declared image repositories) stages OCI manifests directly to Harbor at
 `<prefix>/<target>:build-v2-<recipe_sha256>`, probing for content-addressed reuse before solving
 and recording `.export.staged[TARGET]` (`{ref, digest[, children]}`) in the receipt. The backend
-takes local image policy alone and loads, pulls, and publishes no release images; explicit
-`--layer-cache` and `--stage-prefix` registry traffic remains independent of local image policy.
+takes local image policy alone and loads, pulls, and publishes no release images; the registry
+traffic of `--stage-prefix` and `--layers-from` remains independent of local image policy.
 
 `--verify-reproducibility` repeats each remote `build` solve over the same exported context and
 build arguments, including `SOURCE_DATE_EPOCH`, with Bake's `--no-cache` and no layer-cache import
@@ -312,11 +311,6 @@ A dual build uses the exact `platforms` array in place of the single `platform`
 field. Its archive's `digest` seals the OCI index bytes, with `children` mapping
 each platform to its distinct image manifest digest. The same verifier checks the
 index, both platform configurations and complete blob closure for the CLI and receiver.
-When `--layer-cache` is passed, `layer_cache` records `{import_ref, import_digest, export_ref, import_completed}`,
-capturing requested cache work and observed import completion rather than hit rates.
-Plans record requested tags with null observations. A completed import records its digest and
-`true`; an authenticated cold build records null and `false`; native image reuse records null
-and null because it performs no cache operation. `published:false` still describes the image.
 
 ### Exported owning source
 
@@ -437,14 +431,25 @@ permissions enforcement.
 Registry image probing uses the pinned Buildx client. Missing manifests permit a build;
 authentication and transport errors stop the invocation.
 
-### Explicit layer caching (`--layer-cache`)
+### Layers of an image build (`--layers-from`)
 
-Explicit cache traffic is independent of `--policy local|registry` and never publishes images:
+An image build writes no layers to the registry: a second copy of what the checks leave there cost
+minutes and gigabytes a run and was read by nothing else. A staged build may read them.
+`--layers-from REPOSITORY_PREFIX` requires `--stage-prefix`, and imports the layers `main`'s checks
+left at `<prefix>/<check>:cache-v2-SHA256(<check>:refs/heads/main)`, for every check
+`.keroack/ci.json` declares. The `images` action passes `<project>/<owner>/<repo>/ci` once
+`KEROACK_LAYER_CACHE_PROJECT` is set, which it accepts only beside `KEROACK_IMAGE_STAGE_PROJECT`,
+`KEROACK_LAYER_CACHE_AUTHFILE` and `KEROACK_LAYER_CACHE_CA`. A toolchain a builder has dropped then
+comes from the registry, not from the internet, as long as a check installs it with the same steps.
+A missing or unreachable copy only costs the time to build the layer, and neither the recipe's
+identity nor `--verify-reproducibility` depends on it.
 
-An explicit-cache miss stages a verified decoder for the **client** platform. The
-private Infra Action carries Linux/amd64 in its immutable Action tree. Matching
-direct Linux/amd64 checkouts can use that copy. Other direct clients supply
-`--cache-decoder ABSOLUTE_PATH` to the artifact prepared in advance with their
+Staging probes the registry with one native HTTPS `curl` manifest GET, which reads
+`DOCKER_CONFIG/config.json` without exposing secret values and pins what it finds to the returned
+body's digest. A structured `404` (`MANIFEST_UNKNOWN`, `NAME_UNKNOWN` or `NOT_FOUND`) is a miss; any
+other response fails before solving. Its verified decoder runs on the **client**: Infra's Action
+carries Linux/amd64 in its immutable tree, which direct Linux/amd64 checkouts can use too. Other
+direct clients supply `--cache-decoder ABSOLUTE_PATH` to the artifact prepared in advance with their
 trusted setup. The same size, SHA-256 and producer stamp apply to either path.
 Planning, native reuse and ordinary builds work without the decoder executable.
 
@@ -458,22 +463,7 @@ bash tools/ci/build-layer-cache-decoder.sh PRODUCER_OID ABSOLUTE_GO_ARCHIVE \
 
 Read the producer OID and archive identities from
 `tools/internal/images/toolchain.json`. The producer runs on Linux/amd64 and
-builds the five locked client targets. Consumers outside Infra's Action-sharing
-organization use their eligible private preparation and direct artifact route.
-
-- `--layer-cache REPOSITORY_PREFIX` requires `--git-ref refs/heads/main` and an explicit registry
-  authority with a dot or port, or `localhost`. Docker Hub aliases and repository collisions are
-  refused. `preflight` rejects the option. `plan` performs no authenticated probe. Prefixes,
-  credentials, and CA paths do not enter `recipe_sha256`.
-- For missing targets (`reused` images skip cache probes and exports), `tools/internal/images/layer-cache.sh`
-  reads `DOCKER_CONFIG/config.json` without exposing secret values, runs one native HTTPS `curl` manifest
-  GET using an optional CA bundle (`--cacert` / `KEROACK_LAYER_CACHE_CA`), pins `cache-from` to the
-  returned body digest `@sha256:...` (omitting `cache-from` on structured `404` `MANIFEST_UNKNOWN`,
-  `NAME_UNKNOWN`, or `NOT_FOUND` cold misses and failing before solving on any other response), sets `cache-to`
-  `mode=max` to `PREFIX/TARGET:cache-v2-SHA256(TARGET:refs/heads/main)`, and accepts the solve only
-  after `--progress=plain` (`PROGRESS_NO_TRUNC=1`) shows terminal `DONE` import completion with no vertex
-  errors. Explicit cache sharing across `main` jobs relies on the estate's procedural writer trust
-  boundaries and confers no release authority.
+builds the five locked client targets.
 
 The estate adapter requires its declared Harbor CA bundle. Relative CA paths are based on
 the invocation directory. Curl and Buildx's authentication client use the same file, through
@@ -481,24 +471,13 @@ the invocation directory. Curl and Buildx's authentication client use the same f
 mirror routing and TLS trust agree with the probe. A loopback name can reach a different
 endpoint from the daemon's namespace. Buildx and the daemon are trusted authentication participants;
 no authfile is mounted into the daemon or supplied as a Dockerfile input or `RUN` secret.
-For explicit caching with Docker, keep the selected builder and use the authority's exact
-`DOCKER_CONFIG/config.json` entry. The build refuses alternate Buildx auth scopes for that
-authority so the probe and solve use the same credential source.
-A cache robot can overwrite sibling repositories in its project. Digest integrity and import
-completion do not establish that a writer's cached layer implements the recipe.
+A cache robot can overwrite sibling repositories in its project. Digest integrity does not establish
+that a writer's cached layer implements the recipe.
 The internal resolver's `--allow-http-loopback` is for disposable rehearsal on localhost or
 127.0.0.1 and bypasses ambient HTTP proxies. The production image command leaves it disabled.
 
-With `KEROACK_LAYER_CACHE_MODE=ro` beside `KEROACK_IMAGE_STAGE_PROJECT`, the `images` action passes
-`--layers-from <project>/<owner>/<repo>/ci` in place of `--layer-cache`: a staged build then reads
-the layers `main`'s checks left at `<prefix>/<check>:cache-v2-SHA256(<check>:refs/heads/main)`, for
-every check `.keroack/ci.json` declares, and writes none. A toolchain a builder has dropped comes
-from the registry, not from the internet, as long as a check installs it with the same steps. A
-missing or unreachable copy only costs the time to build the layer, and neither the recipe's
-identity nor `--verify-reproducibility` depends on it.
-
-Build caches and staging stay strictly regional to the executing region's Harbor. A build reads
-and writes only its own region's `--layer-cache` (`KEROACK_LAYER_CACHE_PROJECT`, companion
+Build caches and staging stay strictly regional to the executing region's Harbor. A run reads
+and writes only its own region's layers (`KEROACK_LAYER_CACHE_PROJECT`, companion
 `*-build-cache` projects), `--stage-prefix` (`KEROACK_IMAGE_STAGE_PROJECT`), tool caches, and
 pull-through caches, and never copies or mirrors cache projects or whole Harbor storage buckets
 across regions. An empty region starts cold on a structured `404` cache miss and warms locally
@@ -508,13 +487,12 @@ images, their delivery records, and the readiness canary.
 When `KEROACK_LAYER_CACHE_PROJECT`, `KEROACK_LAYER_CACHE_AUTHFILE`, and `KEROACK_LAYER_CACHE_CA`
 are set for the `bake` action, each selected check target with an OCI-valid target name imports
 `cache-from` from its disjoint CI cache reference
-`<project>/<owner>/<repo>/ci/<target>:cache-v2-SHA256(<target>:refs/heads/main)` before any
-declared `cache_source` release fallback. `KEROACK_LAYER_CACHE_MODE` defaults to read-only (`ro`
+`<project>/<owner>/<repo>/ci/<target>:cache-v2-SHA256(<target>:refs/heads/main)`. `KEROACK_LAYER_CACHE_MODE` defaults to read-only (`ro`
 or unset), neutralizing all `cache-to` entries with `--set '*.cache-to='` so pull requests and
 non-`main` checks never write Harbor cache. Setting `KEROACK_LAYER_CACHE_MODE=rw` requires a
 remote non-act `push` or `workflow_dispatch` on `refs/heads/main` (failing closed otherwise) and
 exports best-effort (`ignore-error=true`) `mode=max` zstd cache solely to each selected target's
-`/ci/<target>` reference. A push exports only when a build definition, lockfile, dependency manifest
+`/ci/<target>` reference. A push exports only when a build definition, a script of `ci/`, a lockfile, a dependency manifest
 or the pinned Infra changed since the last commit of `main` that passed: pull requests read the
 toolchain and dependency layers, which any other change leaves as they are, while preparing an
 export took 17 to 46 seconds a target for 19 MB of new layers in all (jaaas, 2026-12-24).
@@ -856,7 +834,7 @@ resume the CronJob. The publisher deletes no tags.
 The service image test uses two empty BuildKit workers and a private
 Distribution registry. It checks that the image digest is reproducible and
 that the non-root container runs. The layer-cache tests use simulated clients
-to check digest-bound imports, misses, progress and failure handling.
+to check digest-bound imports, misses and failure handling.
 The action tests also simulate local execution.
 
 For a native cache check, use disposable builders and a private registry.

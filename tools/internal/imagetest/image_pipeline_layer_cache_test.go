@@ -1,7 +1,6 @@
 package imagetest_test
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -17,619 +15,112 @@ import (
 	"github.com/keroack/infra/internal/infratest"
 )
 
-func TestHeavyRelativeLayerCacheCAIsSharedByProbeAndStagedSolve(t *testing.T) {
+const imgPipeStagePrefix = "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo"
+
+// TestHeavyStagedBuildKeepsTheRegistryCredentialPrivate gives a staged build a relative CA path and ambient
+// credentials: the probe and the solve trust the same CA, and no secret reaches Buildx, an argument or a log.
+func TestHeavyStagedBuildKeepsTheRegistryCredentialPrivate(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
 	repository := imgPipeImageFixture(t, tmp)
-	env, _, args := imgPipeRemoteFixture(t, tmp)
-	env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-	invocation := filepath.Join(tmp, "caller")
-	if err := os.MkdirAll(invocation, 0o755); err != nil {
-		t.Fatalf("mkdir caller: %v", err)
-	}
-	ca := filepath.Join(invocation, "CA with spaces.pem")
+	env, _, curlLog, args := imgPipeStagedRemoteFixture(t, tmp)
+	ca := filepath.Join(tmp, "caller", "CA with spaces.pem")
 	infratest.WriteText(t, ca, "synthetic CA")
 	env["KEROACK_LAYER_CACHE_CA"] = filepath.Base(ca)
-	env["FAKE_CAPTURE_ENV"] = "1"
-
-	callArgs := append(slices.Clone(args), "--target", "api", "--layer-cache", "registry.example.invalid/build-cache/service")
-	res := imgPipeInvokeAt(t, imgPipeBuildImagesScript(t), repository, invocation, env, "build", callArgs...)
+	env["DOCKER_AUTH_CONFIG"] = "fake-auth-config"
+	env["SSLKEYLOGFILE"] = filepath.Join(tmp, "tls-keys")
+	res := imgPipeInvokeAt(t, imgPipeBuildImagesScript(t), repository, filepath.Dir(ca), env, "build",
+		append(args, "--target", "api", "--stage-prefix", imgPipeStagePrefix)...)
 	if res.ExitCode != 0 {
-		t.Fatalf("build failed (exit %d): %s", res.ExitCode, res.Stderr)
-	}
-	probes := infratest.ReadJSON[[]map[string]any](t, curlLog)
-	if len(probes) != 1 {
-		t.Fatalf("expected 1 curl probe, got %d", len(probes))
-	}
-	probeArgs := imgPipeRowArgs(probes[0])
-	cacertIdx := slices.Index(probeArgs, "--cacert")
-	if cacertIdx < 0 || cacertIdx+1 >= len(probeArgs) {
-		t.Fatalf("expected --cacert in curl args %v", probeArgs)
-	}
-	if got := imgPipeResolvePath(t, probeArgs[cacertIdx+1]); got != imgPipeResolvePath(t, ca) {
-		t.Fatalf("curl --cacert = %s, want %s", got, imgPipeResolvePath(t, ca))
+		t.Fatalf("build failed: %s", res.Stderr)
 	}
 	solves := imgPipeMetadataBuilds(imgPipeCalls(t, env))
 	if len(solves) != 1 {
-		t.Fatalf("expected 1 solve, got %d", len(solves))
+		t.Fatalf("solves = %d, want 1", len(solves))
 	}
-	sslCert := infratest.PathFromBash(t, solves[0]["ssl_cert_file"].(string), tmp)
-	if imgPipeResolvePath(t, sslCert) != imgPipeResolvePath(t, ca) {
-		t.Fatalf("solve ssl_cert_file = %s, want %s", sslCert, ca)
+	if got := infratest.PathFromBash(t, solves[0]["ssl_cert_file"].(string), tmp); imgPipeResolvePath(t, got) != imgPipeResolvePath(t, ca) {
+		t.Errorf("solve trusts %s, want %s", got, ca)
 	}
-}
-
-func TestHeavyUnrecognizedCacheDescriptorRefusesBeforeSolving(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name    string
-		field   string
-		absent  bool
-		rawJSON string
-	}{
-		{name: "mediaType-None", field: "mediaType", absent: true},
-		{name: "mediaType-7", field: "mediaType", rawJSON: `7`},
-		{name: "mediaType-empty", field: "mediaType", rawJSON: `""`},
-		{name: "size-None", field: "size", absent: true},
-		{name: "size-12", field: "size", rawJSON: `"12"`},
-		{name: "size--1", field: "size", rawJSON: `-1`},
-		{name: "size-0.5", field: "size", rawJSON: `0.5`},
-		{name: "size-9223372036854775808", field: "size", rawJSON: `9223372036854775808`},
-		{name: "size-1.0", field: "size", rawJSON: `1e0`},
+	if solves[0]["docker_auth_config_present"] != false || solves[0]["ssl_key_log_present"] != false {
+		t.Errorf("ambient credentials or TLS keys reached Buildx: %v", solves[0])
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			rc := imgPipeNewResolvedCache(t, tmp)
-			ctrlPath := rc.Env["FAKE_CURL_CONTROL"]
-			resp := infratest.ReadJSONMap(t, ctrlPath)
-			body := imgPipeUnmarshalJSONMap(t, resp["body"].(string))
-			cfg := imgPipeMapAt(t, body, "config")
-			if tc.absent {
-				delete(cfg, tc.field)
-			} else {
-				cfg[tc.field] = json.RawMessage(tc.rawJSON)
-			}
-			wire, err := json.Marshal(body)
-			if err != nil {
-				t.Fatalf("marshal mutated cache manifest: %v", err)
-			}
-			resp["body"] = string(wire)
-			infratest.WriteJSON(t, ctrlPath, resp)
-
-			callArgs := append(slices.Clone(rc.Args), "--layer-cache", rc.Prefix)
-			res := imgPipeInvoke(t, rc.Repository, rc.Env, "build", callArgs...)
-			if res.ExitCode == 0 {
-				t.Fatalf("expected unrecognized manifest refusal for %s", tc.name)
-			}
-			if !strings.Contains(res.Stderr, "unrecognized manifest") {
-				t.Fatalf("expected 'unrecognized manifest' in stderr, got:\n%s", res.Stderr)
-			}
-			if len(imgPipeMetadataBuilds(imgPipeCallsIfExists(t, rc.Env))) != 0 {
-				t.Fatalf("expected no bake solve calls")
-			}
-			if entries := imgPipeDirEntryNames(t, rc.Exports); len(entries) != 0 {
-				t.Fatalf("expected empty exports, got %v", entries)
-			}
-		})
+	probes := infratest.ReadJSON[[]map[string]any](t, curlLog)
+	if len(probes) == 0 {
+		t.Fatal("no probe")
+	}
+	for _, probe := range probes {
+		probeArgs := imgPipeRowArgs(probe)
+		at := slices.Index(probeArgs, "--cacert")
+		if at < 0 || imgPipeResolvePath(t, probeArgs[at+1]) != imgPipeResolvePath(t, ca) {
+			t.Errorf("probe does not trust %s: %v", ca, probeArgs)
+		}
+		if probe["auth_present"] != true || probe["ssl_key_log_present"] != false {
+			t.Errorf("probe = %v, want the credential on standard input and no TLS key log", probe)
+		}
+	}
+	seen := res.Stdout + res.Stderr + infratest.ReadText(t, curlLog) + infratest.ReadText(t, env["PIPELINE_DOCKER_LOG"])
+	const secret = "stage-robot:fake-canary-secret"
+	for _, form := range []string{"fake-canary-secret", base64.StdEncoding.EncodeToString([]byte(secret))} {
+		if strings.Contains(seen, form) {
+			t.Errorf("the credential leaked as %q", form)
+		}
 	}
 }
 
-func TestHeavyLayerCacheComparesEffectiveHTTPSPortForAllPublications(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name            string
-		publicationPort string
-		cachePort       string
-		collides        bool
-	}{
-		{name: "default-vs-443", publicationPort: "", cachePort: ":443", collides: true},
-		{name: "443-vs-default", publicationPort: ":443", cachePort: "", collides: true},
-		{name: "default-vs-8443", publicationPort: "", cachePort: ":8443", collides: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			repository := imgPipeImageFixture(t, tmp)
-			descPath := filepath.Join(repository, ".keroack", "images.json")
-			data := infratest.ReadJSONMap(t, descPath)
-			imgPipeMapAt(t, data, "images", "worker")["repository"] = fmt.Sprintf("registry.example.invalid%s/cache/api", tc.publicationPort)
-			infratest.WriteJSON(t, descPath, data)
-			infratest.GitCommitAll(t, repository, "Declare separate worker publication")
-
-			env, _, args := imgPipeRemoteFixture(t, tmp)
-			env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-				Authority: "registry.example.invalid",
-			})
-			callArgs := append(slices.Clone(args), "--target", "api", "--layer-cache", fmt.Sprintf("REGISTRY.example.invalid%s/cache", tc.cachePort))
-			res := imgPipeInvoke(t, repository, env, "plan", callArgs...)
-			if (res.ExitCode != 0) != tc.collides {
-				t.Fatalf("collides=%v exit=%d stderr:\n%s", tc.collides, res.ExitCode, res.Stderr)
-			}
-			if strings.Contains(res.Stderr, "collides") != tc.collides {
-				t.Fatalf("collides=%v stderr:\n%s", tc.collides, res.Stderr)
-			}
-			if imgPipeExists(curlLog) {
-				t.Fatalf("expected no curl calls during plan")
-			}
-			if len(imgPipeMetadataBuilds(imgPipeCallsIfExists(t, env))) != 0 {
-				t.Fatalf("expected no solve calls during plan")
-			}
-		})
-	}
-}
-
-func TestHeavyRemoteExplicitLayerCacheIsIndependentOfImagePolicy(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		thin bool
-	}{
-		{name: "runner-checkout", thin: false},
-		{name: "explicit-artifact", thin: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			script := imgPipeBuildImagesScript(t)
-			var decoderOpts []string
-			if tc.thin {
-				infra := infratest.ThinImageTools(t)
-				script = filepath.Join(infra, "tools", "cmd", "images", "build.sh")
-				decoderOpts = infratest.CacheDecoderOptions(t, infratest.CacheDecoderArtifact(t))
-			}
-			repository := imgPipeImageFixture(t, tmp)
-			env, exports, args := imgPipeRemoteFixture(t, tmp)
-			prefix := "registry.example.invalid/build-cache/org/repo"
-			env, curlLog, manifestDigest := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-				Authority: "registry.example.invalid",
-			})
-			env = infratest.JQWindowsStdoutEnv(t, tmp, env)
-			callArgs := append(slices.Clone(args),
-				"--policy", "local",
-				"--publish", "false",
-				"--layer-cache", prefix,
-			)
-			callArgs = append(callArgs, decoderOpts...)
-			res := imgPipeInvokeAt(t, script, repository, filepath.Dir(repository), env, "build", callArgs...)
-			if runtime.GOOS != "windows" && !imgPipeIsFile(filepath.Join(tmp, "jq text output", "translated")) {
-				t.Fatalf("expected jq text output translation marker")
-			}
-			if res.ExitCode != 0 {
-				t.Fatalf("build failed (exit %d): %s", res.ExitCode, res.Stderr)
-			}
-			builds := imgPipeMetadataBuilds(imgPipeCalls(t, env))
-			if len(builds) != 2 {
-				t.Fatalf("expected 2 solves, got %d", len(builds))
-			}
-			for i, wantName := range []string{"api", "worker"} {
-				a := imgPipeRowArgs(builds[i])
-				if a[len(a)-1] != wantName || slices.Contains(a, "--no-cache") {
-					t.Fatalf("build[%d] args=%v, want target=%s without --no-cache", i, a, wantName)
-				}
-			}
-			if !imgPipeIsFile(curlLog) {
-				t.Fatalf("expected curl log to exist")
-			}
-			if probes := infratest.ReadJSON[[]map[string]any](t, curlLog); len(probes) != 2 {
-				t.Fatalf("expected 2 curl probes, got %d", len(probes))
-			}
-			receipt := imgPipeUnmarshalJSONMap(t, res.Stdout)
-			images := imgPipeMapAt(t, receipt, "images")
-			for _, row := range builds {
-				a := imgPipeRowArgs(row)
-				target := a[len(a)-1]
-				if !slices.Contains(a, "--progress=plain") {
-					t.Fatalf("%s missing --progress=plain", target)
-				}
-				if row["progress_no_trunc"] != "1" {
-					t.Fatalf("%s progress_no_trunc = %v, want 1", target, row["progress_no_trunc"])
-				}
-				mainHash := imgPipeSHA256Hex(target + ":refs/heads/main")
-				expectedTag := fmt.Sprintf("%s/%s:cache-v2-%s", prefix, target, mainHash)
-				expectedDigestRef := fmt.Sprintf("%s/%s@%s", prefix, target, manifestDigest)
-				targetRecipe := imgPipeMapAt(t, row, "recipe", "target", target)
-				wantFrom := []any{map[string]any{"type": "registry", "ref": expectedDigestRef}}
-				if !reflect.DeepEqual(targetRecipe["cache-from"], wantFrom) {
-					t.Fatalf("%s cache-from = %#v, want %#v", target, targetRecipe["cache-from"], wantFrom)
-				}
-				wantCacheTo := []any{map[string]any{
-					"type":              "registry",
-					"ref":               expectedTag,
-					"mode":              "max",
-					"compression":       "zstd",
-					"oci-mediatypes":    "true",
-					"force-compression": "true",
-				}}
-				if !reflect.DeepEqual(targetRecipe["cache-to"], wantCacheTo) {
-					t.Fatalf("%s cache-to = %#v, want %#v", target, targetRecipe["cache-to"], wantCacheTo)
-				}
-				img := imgPipeMapAt(t, images, target)
-				if img["published"] != false || img["digest"] != nil || img["reference"] != nil {
-					t.Fatalf("%s unexpected publish fields: %v", target, img)
-				}
-				wantLC := map[string]any{
-					"import_ref":       expectedTag,
-					"import_digest":    manifestDigest,
-					"export_ref":       expectedTag,
-					"import_completed": true,
-				}
-				if !reflect.DeepEqual(img["layer_cache"], wantLC) {
-					t.Fatalf("%s layer_cache = %#v, want %#v", target, img["layer_cache"], wantLC)
-				}
-				if !imgPipeIsFile(filepath.Join(exports, target+".oci.tar")) {
-					t.Fatalf("missing exported archive for %s", target)
-				}
-			}
-		})
-	}
-}
-
-func TestHeavyRemoteExplicitLayerCacheColdMissOmitsCacheFrom(t *testing.T) {
-	t.Parallel()
-	for _, errCode := range []string{"MANIFEST_UNKNOWN", "NAME_UNKNOWN", "NOT_FOUND"} {
-		t.Run(errCode, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			repository := imgPipeImageFixture(t, tmp)
-			env, exports, args := imgPipeRemoteFixture(t, tmp)
-			prefix := "registry.example.invalid/build-cache/org/repo"
-			body := fmt.Sprintf(`{"errors":[{"code":%q}]}`, errCode)
-			env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-				Authority: "registry.example.invalid",
-				Status:    404,
-				Body:      &body,
-			})
-			env = infratest.JQWindowsStdoutEnv(t, tmp, env)
-			callArgs := append(slices.Clone(args),
-				"--policy", "local",
-				"--publish", "false",
-				"--layer-cache", prefix,
-			)
-			res := imgPipeInvoke(t, repository, env, "build", callArgs...)
-			if runtime.GOOS != "windows" && !imgPipeIsFile(filepath.Join(tmp, "jq text output", "translated")) {
-				t.Fatalf("expected jq text output translation marker")
-			}
-			if res.ExitCode != 0 {
-				t.Fatalf("cold miss build failed (exit %d): %s", res.ExitCode, res.Stderr)
-			}
-			if !strings.Contains(res.Stderr, "layer-cache: cold miss for") {
-				t.Fatalf("expected cold miss message in stderr, got:\n%s", res.Stderr)
-			}
-			if probes := infratest.ReadJSON[[]map[string]any](t, curlLog); len(probes) != 2 {
-				t.Fatalf("expected 2 curl probes, got %d", len(probes))
-			}
-			receipt := imgPipeUnmarshalJSONMap(t, res.Stdout)
-			images := imgPipeMapAt(t, receipt, "images")
-			builds := imgPipeMetadataBuilds(imgPipeCalls(t, env))
-			if len(builds) != 2 {
-				t.Fatalf("expected 2 solves, got %d", len(builds))
-			}
-			for _, row := range builds {
-				a := imgPipeRowArgs(row)
-				target := a[len(a)-1]
-				expectedTag := fmt.Sprintf("%s/%s:cache-v2-%s", prefix, target, imgPipeSHA256Hex(target+":refs/heads/main"))
-				targetRecipe := imgPipeMapAt(t, row, "recipe", "target", target)
-				if _, has := targetRecipe["cache-from"]; has {
-					t.Fatalf("%s expected no cache-from on cold miss, got %v", target, targetRecipe["cache-from"])
-				}
-				wantCacheTo := []any{map[string]any{
-					"type":              "registry",
-					"ref":               expectedTag,
-					"mode":              "max",
-					"compression":       "zstd",
-					"oci-mediatypes":    "true",
-					"force-compression": "true",
-				}}
-				if !reflect.DeepEqual(targetRecipe["cache-to"], wantCacheTo) {
-					t.Fatalf("%s cache-to = %#v, want %#v", target, targetRecipe["cache-to"], wantCacheTo)
-				}
-				wantLC := map[string]any{
-					"import_ref":       expectedTag,
-					"import_digest":    nil,
-					"export_ref":       expectedTag,
-					"import_completed": false,
-				}
-				if !reflect.DeepEqual(imgPipeMapAt(t, images, target)["layer_cache"], wantLC) {
-					t.Fatalf("%s layer_cache = %#v, want %#v", target, imgPipeMapAt(t, images, target)["layer_cache"], wantLC)
-				}
-				if !imgPipeIsFile(filepath.Join(exports, target+".oci.tar")) {
-					t.Fatalf("missing exported archive for %s", target)
-				}
-			}
-		})
-	}
-}
-
-func TestHeavyRemoteExplicitLayerCacheProbeRefusalStartsNoSolve(t *testing.T) {
-	t.Parallel()
-	strPtr := func(s string) *string { return &s }
-	cases := []struct {
-		name string
-		opts imgPipeFakeCurlOptions
-	}{
-		{name: "text-404", opts: imgPipeFakeCurlOptions{Authority: "registry.example.invalid", Status: 404, Body: strPtr("not found")}},
-		{name: "http-401", opts: imgPipeFakeCurlOptions{Authority: "registry.example.invalid", Status: 401, Body: strPtr(`{"errors":[{"code":"UNAUTHORIZED"}]}`)}},
-		{name: "tls-failure", opts: imgPipeFakeCurlOptions{Authority: "registry.example.invalid", ExitCode: 60, Body: strPtr("")}},
-		{name: "partial-response", opts: imgPipeFakeCurlOptions{Authority: "registry.example.invalid", ExitCode: 18}},
-		{name: "cred-helper", opts: imgPipeFakeCurlOptions{
-			Authority: "registry.example.invalid",
-			ConfigData: map[string]any{
-				"credHelpers": map[string]any{"registry.example.invalid": "ecr"},
-				"auths":       map[string]any{},
-			},
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			rc := imgPipeNewResolvedCache(t, tmp)
-			env, _, _ := imgPipeInstallFakeCurl(t, tmp, rc.Env, tc.opts)
-			output := filepath.Join(tmp, "receipt.json")
-			callArgs := append(slices.Clone(rc.Args), "--layer-cache", rc.Prefix, "--output", filepath.ToSlash(output))
-			res := imgPipeInvoke(t, rc.Repository, env, "build", callArgs...)
-			if res.ExitCode == 0 {
-				t.Fatalf("%s: expected probe refusal", tc.name)
-			}
-			if res.Stdout != "" {
-				t.Fatalf("%s: expected empty stdout, got %q", tc.name, res.Stdout)
-			}
-			if imgPipeExists(output) {
-				t.Fatalf("%s: receipt should not exist", tc.name)
-			}
-			if entries := imgPipeDirEntryNames(t, rc.Exports); len(entries) != 0 {
-				t.Fatalf("%s: exports should be empty, got %v", tc.name, entries)
-			}
-			if len(imgPipeMetadataBuilds(imgPipeCallsIfExists(t, env))) != 0 {
-				t.Fatalf("%s: expected no solve calls", tc.name)
-			}
-		})
-	}
-}
-
-func TestHeavyRemoteExplicitLayerCacheD411ImportErrorWithZeroExitRefusesAndWithholdsExports(t *testing.T) {
-	t.Parallel()
-	tmp := t.TempDir()
-	rc := imgPipeNewResolvedCache(t, tmp)
-	digestRef := fmt.Sprintf("%s/api@%s", rc.Prefix, rc.Digest)
-	rc.Env["FAKE_BAKE_PROGRESS"] = fmt.Sprintf(
-		"#4 importing cache manifest from %s\n"+
-			"#4 inferred cache manifest type: application/vnd.oci.image.manifest.v1+json done\n"+
-			"#4 ERROR: httpReadSeeker: failed open: not found\n"+
-			"#8 exporting to oci image format\n#8 DONE 0.1s\n",
-		digestRef,
-	)
-	output := filepath.Join(tmp, "receipt.json")
-	callArgs := append(slices.Clone(rc.Args), "--target", "api", "--layer-cache", rc.Prefix, "--output", filepath.ToSlash(output))
-	res := imgPipeInvoke(t, rc.Repository, rc.Env, "build", callArgs...)
-	if res.ExitCode == 0 {
-		t.Fatalf("expected cache-import-error refusal")
-	}
-	if !strings.Contains(res.Stderr, "Layer cache verification failed for api (cache-import-error).") {
-		t.Fatalf("unexpected stderr:\n%s", res.Stderr)
-	}
-	if res.Stdout != "" || imgPipeExists(output) || len(imgPipeDirEntryNames(t, rc.Exports)) != 0 {
-		t.Fatalf("expected withheld output and exports")
-	}
-}
-
-func TestHeavyRemoteExplicitLayerCacheRejectsFaultyProgress(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name     string
-		template string
-	}{
-		{name: "truncated-cached", template: "#4 importing cache manifest from __DIGEST_REF__\n#4 CACHED\n"},
-		{name: "tag-form-observation", template: "#4 importing cache manifest from __TAG_REF__\n#4 DONE 0.0s\n"},
-		{name: "duplicate-import", template: "#4 importing cache manifest from __DIGEST_REF__\n#4 DONE 0.0s\n#5 importing cache manifest from __DIGEST_REF__\n#5 DONE 0.0s\n"},
-		{name: "canceled-import", template: "#4 importing cache manifest from __DIGEST_REF__\n#4 CANCELED\n"},
-		{name: "sticky-import-error", template: "#4 importing cache manifest from __DIGEST_REF__\n#4 DONE 0.0s\n#4 ERROR: late\n"},
-		{name: "unrelated-export-error", template: "#4 importing cache manifest from __DIGEST_REF__\n#4 DONE 0.0s\n#8 ERROR writing layer quota\n"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			rc := imgPipeNewResolvedCache(t, tmp)
-			mainHash := imgPipeSHA256Hex("api:refs/heads/main")
-			tagRef := fmt.Sprintf("%s/api:cache-v2-%s", rc.Prefix, mainHash)
-			digestRef := fmt.Sprintf("%s/api@%s", rc.Prefix, rc.Digest)
-			progress := strings.ReplaceAll(tc.template, "__DIGEST_REF__", digestRef)
-			progress = strings.ReplaceAll(progress, "__TAG_REF__", tagRef)
-			rc.Env["FAKE_BAKE_PROGRESS"] = progress
-			output := filepath.Join(tmp, "receipt.json")
-			callArgs := append(slices.Clone(rc.Args), "--target", "api", "--layer-cache", rc.Prefix, "--output", filepath.ToSlash(output))
-			res := imgPipeInvoke(t, rc.Repository, rc.Env, "build", callArgs...)
-			if res.ExitCode == 0 {
-				t.Fatalf("%s: expected faulty progress refusal", tc.name)
-			}
-			if res.Stdout != "" || imgPipeExists(output) || len(imgPipeDirEntryNames(t, rc.Exports)) != 0 {
-				t.Fatalf("%s: expected withheld output and exports", tc.name)
-			}
-		})
-	}
-}
-
-func TestHeavyRemoteExplicitLayerCacheExportFailureAfterFirstTargetWithholdsAllArchives(t *testing.T) {
-	t.Parallel()
-	tmp := t.TempDir()
-	rc := imgPipeNewResolvedCache(t, tmp)
-	rc.Env["PIPELINE_FAIL_AFTER_ARCHIVE"] = "worker"
-	output := filepath.Join(tmp, "receipt.json")
-	callArgs := append(slices.Clone(rc.Args), "--layer-cache", rc.Prefix, "--output", filepath.ToSlash(output))
-	res := imgPipeInvoke(t, rc.Repository, rc.Env, "build", callArgs...)
-	if res.ExitCode != 54 {
-		t.Fatalf("exit = %d, want 54\nstderr:\n%s", res.ExitCode, res.Stderr)
-	}
-	if res.Stdout != "" || imgPipeExists(output) || len(imgPipeDirEntryNames(t, rc.Exports)) != 0 {
-		t.Fatalf("expected withheld output and exports")
-	}
-}
-
-func TestHeavyExplicitLayerCacheValidatesCLITargetsAndCollisionsBeforeProbe(t *testing.T) {
+func TestHeavyStagingRefusesAnUnusableDestinationBeforeProbing(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
 	repository := imgPipeImageFixture(t, tmp)
-	env, _, args := imgPipeRemoteFixture(t, tmp)
-	env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-
-	nonMainArgs := append([]string{
-		"build",
-		"--repository-root", filepath.ToSlash(repository),
-		"--git-ref", "refs/heads/feature",
-	}, args...)
-	nonMainArgs = append(nonMainArgs, "--layer-cache", "registry.example.invalid/build-cache/org/repo")
-	nonMain := infratest.TryBash(t, infratest.CmdOptions{Dir: filepath.Dir(repository), Env: env}, imgPipeBuildImagesScript(t), nonMainArgs...)
-	if nonMain.ExitCode == 0 || !strings.Contains(nonMain.Stderr, "refs/heads/main") || imgPipeExists(curlLog) {
-		t.Fatalf("non-main refusal mismatch: exit=%d stderr=%s", nonMain.ExitCode, nonMain.Stderr)
-	}
-
-	preflightDir := filepath.Join(tmp, "preflight")
-	if err := os.MkdirAll(preflightDir, 0o755); err != nil {
-		t.Fatalf("mkdir preflight: %v", err)
-	}
-	preflightEnv := imgPipeNerdctlFixture(t, preflightDir, repository)
-	preflight := infratest.TryBash(t, infratest.CmdOptions{Dir: filepath.Dir(repository), Env: preflightEnv}, imgPipeBuildImagesScript(t),
-		"preflight",
-		"--repository-root", filepath.ToSlash(repository),
-		"--container-client", "nerdctl",
-		"--builder", "fixture-buildkit",
-		"--layer-cache", "registry.example.invalid/build-cache/org/repo",
-	)
-	if preflight.ExitCode == 0 || !strings.Contains(preflight.Stderr, "not supported for preflight") {
-		t.Fatalf("preflight refusal mismatch: exit=%d stderr=%s", preflight.ExitCode, preflight.Stderr)
-	}
-
-	planArgs := []string{"--container-client", "remote", "--buildx-binary", args[len(args)-1]}
-	badPrefixes := []string{
-		"https://registry.example.invalid/build-cache/org",
-		"user@registry.example.invalid/build-cache/org",
-		"registry/build-cache/org",
-		"index.docker.io/build-cache/org",
-		"docker.io/build-cache/org",
-		"docker.io:443/build-cache/org",
-		"registry-1.docker.io/build-cache/org",
-		"registry.example.invalid/build-cache/org:tag",
-		"registry.example.invalid/build-cache/org@sha256:" + strings.Repeat("a", 64),
-		"registry.example.invalid/build-cache/../org",
-		"registry.example.invalid/build-cache/Org",
-		"registry.example.invalid/build-cache/org/",
-	}
-	for _, badPrefix := range badPrefixes {
-		callArgs := append(slices.Clone(planArgs), "--layer-cache", badPrefix)
-		bad := imgPipeInvoke(t, repository, env, "plan", callArgs...)
-		if bad.ExitCode == 0 || !strings.Contains(bad.Stderr, "Invalid --layer-cache repository prefix.") || imgPipeExists(curlLog) {
-			t.Fatalf("bad prefix %q: exit=%d stderr=%s", badPrefix, bad.ExitCode, bad.Stderr)
+	descPath := filepath.Join(repository, ".keroack", "images.json")
+	desc := infratest.ReadJSONMap(t, descPath)
+	imgPipeMapAt(t, desc, "images", "worker")["repository"] = "registry.example.invalid/stage/api"
+	imgPipeMapAt(t, desc, "images", "api")["repository"] = "other.example.invalid:443/stage/api"
+	infratest.WriteJSON(t, descPath, desc)
+	infratest.GitCommitAll(t, repository, "declare publications")
+	env, _, curlLog, args := imgPipeStagedRemoteFixture(t, tmp)
+	const invalid, collides = "Invalid --stage-prefix repository prefix.", "collides with declared image repository"
+	for prefix, refusal := range map[string]string{
+		"https://registry.example.invalid/build-cache/org":                           invalid,
+		"user@registry.example.invalid/build-cache/org":                              invalid,
+		"registry/build-cache/org":                                                   invalid,
+		"index.docker.io/build-cache/org":                                            invalid,
+		"docker.io/build-cache/org":                                                  invalid,
+		"docker.io:443/build-cache/org":                                              invalid,
+		"registry-1.docker.io/build-cache/org":                                       invalid,
+		"registry.example.invalid/build-cache/org:tag":                               invalid,
+		"registry.example.invalid/build-cache/org@sha256:" + strings.Repeat("a", 64): invalid,
+		"registry.example.invalid/build-cache/../org":                                invalid,
+		"registry.example.invalid/build-cache/Org":                                   invalid,
+		"registry.example.invalid/build-cache/org/":                                  invalid,
+		"REGISTRY.example.invalid:443/stage":                                         collides,
+		"other.example.invalid/stage":                                                collides,
+		"registry.example.invalid:8443/stage":                                        "",
+	} {
+		res := imgPipeInvoke(t, repository, env, "plan", append(slices.Clone(args), "--target", "api", "--stage-prefix", prefix)...)
+		if (res.ExitCode == 0) != (refusal == "") || !strings.Contains(res.Stderr, refusal) {
+			t.Errorf("prefix %q: exit %d, want refusal %q: %s", prefix, res.ExitCode, refusal, res.Stderr)
 		}
 	}
 
-	for _, collisionPrefix := range []string{"registry.example.invalid/org", "REGISTRY.example.invalid/org"} {
-		callArgs := append(slices.Clone(planArgs), "--layer-cache", collisionPrefix)
-		colliding := imgPipeInvoke(t, repository, env, "plan", callArgs...)
-		if colliding.ExitCode == 0 || !strings.Contains(colliding.Stderr, "collides") {
-			t.Fatalf("collision prefix %q: exit=%d stderr=%s", collisionPrefix, colliding.ExitCode, colliding.Stderr)
-		}
-	}
-
-	upperRepo := filepath.Join(tmp, "upper-repo")
+	upper := filepath.Join(tmp, "upper-repo")
 	upperDesc, _ := json.Marshal(map[string]any{
-		"schema":    1,
-		"bake_file": "docker-bake.json",
-		"images": map[string]any{
-			"Api": map[string]any{
-				"repository":  "registry.example.invalid/org/api",
-				"build_paths": []string{"components/api"},
-			},
-		},
+		"schema": 1, "bake_file": "docker-bake.json",
+		"images": map[string]any{"Api": map[string]any{
+			"repository": "registry.example.invalid/org/api", "build_paths": []string{"components/api"},
+		}},
 	})
-	upperRecipe, _ := json.Marshal(map[string]any{
-		"target": map[string]any{
-			"Api": map[string]any{"context": "components/api", "dockerfile": "Dockerfile"},
-		},
-	})
-	infratest.InitGitRepo(t, upperRepo, map[string]string{
+	infratest.InitGitRepo(t, upper, map[string]string{
 		".keroack/images.json":      string(upperDesc),
-		"docker-bake.json":          string(upperRecipe),
+		"docker-bake.json":          `{"target":{"Api":{"context":"components/api","dockerfile":"Dockerfile"}}}`,
 		"version.txt":               "v1.0.0\n",
 		"components/api/Dockerfile": "FROM scratch\n",
 	})
-	if res := imgPipeInvoke(t, upperRepo, env, "plan", planArgs...); res.ExitCode != 0 {
-		t.Fatalf("uppercase target without --layer-cache should succeed: %s", res.Stderr)
+	res := imgPipeInvoke(t, upper, env, "plan", append(slices.Clone(args), "--stage-prefix", imgPipeStagePrefix)...)
+	if res.ExitCode == 0 || !strings.Contains(res.Stderr, "incompatible with --stage-prefix") {
+		t.Errorf("a target no repository can be named after: exit %d: %s", res.ExitCode, res.Stderr)
 	}
-	badTargetArgs := append(slices.Clone(planArgs), "--layer-cache", "registry.example.invalid/build-cache/org/repo")
-	badTarget := imgPipeInvoke(t, upperRepo, env, "plan", badTargetArgs...)
-	if badTarget.ExitCode == 0 || !strings.Contains(badTarget.Stderr, "incompatible with --layer-cache") {
-		t.Fatalf("uppercase target with --layer-cache: exit=%d stderr=%s", badTarget.ExitCode, badTarget.Stderr)
-	}
-}
-
-func TestHeavyExplicitLayerCachePlanIsProbeFreeAndExcludesEnvFromRecipeIdentity(t *testing.T) {
-	t.Parallel()
-	tmp := t.TempDir()
-	repository := imgPipeImageFixture(t, tmp)
-	baseEnv, _, baseArgs := imgPipeRemoteFixture(t, tmp)
-	withCurl := filepath.Join(tmp, "with-curl")
-	if err := os.MkdirAll(withCurl, 0o755); err != nil {
-		t.Fatalf("mkdir with-curl: %v", err)
-	}
-	envWithCurl, curlLog, _ := imgPipeInstallFakeCurl(t, withCurl, baseEnv, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-	planArgs := []string{"--container-client", "remote", "--buildx-binary", baseArgs[len(baseArgs)-1]}
-
-	noCache := imgPipeInvoke(t, repository, baseEnv, "plan", planArgs...)
-	if noCache.ExitCode != 0 {
-		t.Fatalf("no_cache plan failed: %s", noCache.Stderr)
-	}
-	planA := imgPipeInvoke(t, repository, baseEnv, "plan",
-		append(slices.Clone(planArgs), "--layer-cache", "registry.example.invalid/build-cache/org/first")...)
-	if planA.ExitCode != 0 {
-		t.Fatalf("plan_a failed: %s", planA.Stderr)
-	}
-	plannedOutput := filepath.Join(tmp, "plan.json")
-	planBEnv := infratest.MergeEnv(envWithCurl, map[string]string{
-		"KEROACK_LAYER_CACHE_CA": filepath.Join(tmp, "ca.crt"),
-	})
-	planB := imgPipeInvoke(t, repository, planBEnv, "plan",
-		append(slices.Clone(planArgs),
-			"--layer-cache", "registry.example.invalid/build-cache/org/second",
-			"--output", filepath.ToSlash(plannedOutput),
-		)...)
-	if planB.ExitCode != 0 {
-		t.Fatalf("plan_b failed: %s", planB.Stderr)
-	}
-	if !imgPipeIsFile(plannedOutput) || planB.Stdout != "" || imgPipeExists(curlLog) {
-		t.Fatalf("unexpected plan_b output or curl invocation")
-	}
-	dataNone := imgPipeUnmarshalJSONMap(t, noCache.Stdout)
-	dataA := imgPipeUnmarshalJSONMap(t, planA.Stdout)
-	dataB := infratest.ReadJSONMap(t, plannedOutput)
-	apiNone := imgPipeMapAt(t, dataNone, "images", "api")
-	apiA := imgPipeMapAt(t, dataA, "images", "api")
-	apiB := imgPipeMapAt(t, dataB, "images", "api")
-	if _, has := apiNone["layer_cache"]; has {
-		t.Fatalf("expected no layer_cache key without --layer-cache")
-	}
-	if apiNone["recipe_sha256"] != apiA["recipe_sha256"] || apiA["recipe_sha256"] != apiB["recipe_sha256"] {
-		t.Fatalf("recipe_sha256 differed across plans: %v %v %v", apiNone["recipe_sha256"], apiA["recipe_sha256"], apiB["recipe_sha256"])
-	}
-	mainHash := imgPipeSHA256Hex("api:refs/heads/main")
-	wantLC := map[string]any{
-		"import_ref":       fmt.Sprintf("registry.example.invalid/build-cache/org/first/api:cache-v2-%s", mainHash),
-		"import_digest":    nil,
-		"export_ref":       fmt.Sprintf("registry.example.invalid/build-cache/org/first/api:cache-v2-%s", mainHash),
-		"import_completed": nil,
-	}
-	if !reflect.DeepEqual(apiA["layer_cache"], wantLC) {
-		t.Fatalf("plan_a layer_cache = %#v, want %#v", apiA["layer_cache"], wantLC)
+	if imgPipeExists(curlLog) {
+		t.Error("a plan asked the registry")
 	}
 }
 
@@ -673,7 +164,7 @@ func TestHeavyLayerCacheHelperBytesChangeRecipeIdentity(t *testing.T) {
 	}
 }
 
-func TestHeavyExplicitLayerCacheRequiresVerifiedDecoderBeforeProbe(t *testing.T) {
+func TestHeavyStagingRequiresAVerifiedDecoderBeforeProbe(t *testing.T) {
 	t.Parallel()
 	artifacts := []string{"missing", "good", "size", "digest", "stamp", "identity", "symlink", "platform"}
 	expectedErrors := map[string]string{
@@ -690,10 +181,7 @@ func TestHeavyExplicitLayerCacheRequiresVerifiedDecoderBeforeProbe(t *testing.T)
 			t.Parallel()
 			tmp := t.TempDir()
 			repository := imgPipeImageFixture(t, tmp)
-			env, exports, args := imgPipeRemoteFixture(t, tmp)
-			env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-				Authority: "registry.example.invalid",
-			})
+			env, store, curlLog, args := imgPipeStagedRemoteFixture(t, tmp)
 			infra := infratest.ThinImageTools(t)
 			cacheDecoder := infratest.CacheDecoderArtifact(t)
 			var options []string
@@ -767,7 +255,7 @@ esac
 				"build",
 				"--repository-root", repository,
 				"--git-ref", "refs/heads/main",
-				"--layer-cache", "registry.example.invalid/build-cache/service",
+				"--stage-prefix", imgPipeStagePrefix,
 			}
 			cmdArgs = append(cmdArgs, args...)
 			cmdArgs = append(cmdArgs, options...)
@@ -777,11 +265,8 @@ esac
 				if res.ExitCode != 0 {
 					t.Fatalf("good decoder build failed: %s", res.Stderr)
 				}
-				if probes := infratest.ReadJSON[[]map[string]any](t, curlLog); len(probes) != 2 {
-					t.Fatalf("expected 2 curl probes, got %d", len(probes))
-				}
-				if got := imgPipeDirEntryNames(t, exports); !slices.Equal(got, []string{"api.oci.tar", "worker.oci.tar"}) {
-					t.Fatalf("exports = %v", got)
+				if staged := infratest.ReadJSON[map[string]string](t, store); len(staged) != 2 {
+					t.Fatalf("staged = %v, want two images", staged)
 				}
 				if got := infratest.ReadText(t, copyLog); got != "copy\n" {
 					t.Fatalf("copy_log = %q, want copy\\n", got)
@@ -800,371 +285,7 @@ esac
 			if len(imgPipeMetadataBuilds(imgPipeCallsIfExists(t, env))) != 0 {
 				t.Fatalf("artifact=%s expected no bake solves", artifact)
 			}
-			if entries := imgPipeDirEntryNames(t, exports); len(entries) != 0 {
-				t.Fatalf("artifact=%s expected empty exports, got %v", artifact, entries)
-			}
 		})
-	}
-}
-
-func TestHeavyExplicitLayerCacheChecksNativeTypesBeforeSolving(t *testing.T) {
-	t.Parallel()
-	for _, fault := range []string{"config", "schema"} {
-		t.Run(fault, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			repository := imgPipeImageFixture(t, tmp)
-			env, exports, args := imgPipeRemoteFixture(t, tmp)
-			env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-				Authority: "registry.example.invalid",
-			})
-			if fault == "config" {
-				cfgPath := filepath.Join(env["DOCKER_CONFIG"], "config.json")
-				cfg := infratest.ReadJSONMap(t, cfgPath)
-				cfg["currentContext"] = 42
-				infratest.WriteJSON(t, cfgPath, cfg)
-			} else {
-				ctrlPath := env["FAKE_CURL_CONTROL"]
-				ctrl := infratest.ReadJSONMap(t, ctrlPath)
-				origBody := ctrl["body"].(string)
-				mutated := strings.Replace(origBody, `"schemaVersion":2`, `"schemaVersion":2.0`, 1)
-				if mutated == origBody {
-					mutated = strings.Replace(origBody, `"schemaVersion": 2`, `"schemaVersion": 2.0`, 1)
-				}
-				if mutated == origBody {
-					t.Fatalf("failed to mutate schemaVersion in %s", origBody)
-				}
-				ctrl["body"] = mutated
-				infratest.WriteJSON(t, ctrlPath, ctrl)
-			}
-			receipt := filepath.Join(tmp, "receipt.json")
-			callArgs := append([]string{
-				"--layer-cache", "registry.example.invalid/cache/project",
-				"--output", filepath.ToSlash(receipt),
-			}, args...)
-			res := imgPipeInvoke(t, repository, env, "build", callArgs...)
-			if res.ExitCode == 0 {
-				t.Fatalf("fault=%s expected refusal", fault)
-			}
-			if fault == "config" {
-				if !strings.Contains(res.Stderr, "malformed auth") {
-					t.Fatalf("expected 'malformed auth', got:\n%s", res.Stderr)
-				}
-				if imgPipeExists(curlLog) {
-					t.Fatalf("expected no curl probes for malformed auth")
-				}
-			} else {
-				if !strings.Contains(res.Stderr, "unrecognized manifest") {
-					t.Fatalf("expected 'unrecognized manifest', got:\n%s", res.Stderr)
-				}
-				if probes := infratest.ReadJSON[[]map[string]any](t, curlLog); len(probes) != 1 {
-					t.Fatalf("expected 1 curl probe, got %d", len(probes))
-				}
-			}
-			if len(imgPipeMetadataBuilds(imgPipeCallsIfExists(t, env))) != 0 || imgPipeExists(receipt) || len(imgPipeDirEntryNames(t, exports)) != 0 {
-				t.Fatalf("fault=%s expected no solve, receipt, or exports", fault)
-			}
-		})
-	}
-}
-
-func TestHeavyPortableExplicitLayerCacheRefusesConflictingBuildxAuth(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name        string
-		configScope string
-		defaultPath bool
-	}{
-		{name: "registry-default", configScope: "registry.example.invalid", defaultPath: true},
-		{name: "pull-custom", configScope: "registry.example.invalid@pull", defaultPath: false},
-		{name: "repo-push-custom", configScope: "registry.example.invalid/build-cache/org/repo/api@push", defaultPath: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			repository := imgPipeImageFixture(t, tmp)
-			env := imgPipeDockerFixture(t, tmp)
-			env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-				Authority: "registry.example.invalid",
-			})
-			buildxConfig := filepath.Join(tmp, "builder-selection")
-			if tc.defaultPath {
-				buildxConfig = filepath.Join(env["DOCKER_CONFIG"], "buildx")
-			}
-			scopedConfig := filepath.Join(buildxConfig, "config", filepath.FromSlash(tc.configScope), "config.json")
-			infratest.WriteText(t, scopedConfig, infratest.ReadText(t, filepath.Join(env["DOCKER_CONFIG"], "config.json")))
-			if tc.defaultPath {
-				env["BUILDX_CONFIG"] = ""
-			} else {
-				env["BUILDX_CONFIG"] = buildxConfig
-			}
-			res := imgPipeInvoke(t, repository, env, "build", "--layer-cache", "registry.example.invalid/build-cache/org/repo")
-			if res.ExitCode == 0 {
-				t.Fatalf("expected conflicting buildx auth refusal")
-			}
-			if !strings.Contains(res.Stderr, "Buildx scoped auth") {
-				t.Fatalf("expected 'Buildx scoped auth', got:\n%s", res.Stderr)
-			}
-			if res.Stdout != "" || !imgPipeIsFile(scopedConfig) || imgPipeExists(curlLog) {
-				t.Fatalf("unexpected side effects after conflicting buildx auth refusal")
-			}
-			if len(imgPipeMetadataBuilds(imgPipeCallsIfExists(t, env))) != 0 {
-				t.Fatalf("expected no bake solve calls")
-			}
-		})
-	}
-}
-
-func TestHeavyPortableExplicitLayerCacheKeepsSelectedBuilderAndConfigIdentity(t *testing.T) {
-	t.Parallel()
-	tmp := t.TempDir()
-	repository := imgPipeImageFixture(t, tmp)
-	env := imgPipeDockerFixture(t, tmp)
-	env, curlLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-	configDir := env["DOCKER_CONFIG"]
-	buildxDir := filepath.Join(tmp, "existing-buildx")
-	unrelated := filepath.Join(buildxDir, "config", "other.example.invalid", "config.json")
-	infratest.WriteText(t, unrelated, "{}")
-
-	logPath := env["PIPELINE_DOCKER_LOG"]
-	builderState := strings.TrimSuffix(logPath, filepath.Ext(logPath)) + ".builder.json"
-	infratest.WriteJSON(t, builderState, map[string]string{
-		"name":  "selected",
-		"image": imgPipeToolchain(t).Buildkit,
-		"owner": "",
-	})
-	env["DOCKER_CONFIG"] = filepath.Base(configDir)
-	env["BUILDX_CONFIG"] = filepath.Base(buildxDir)
-	env["DOCKER_AUTH_CONFIG"] = `{"auths":{"ambient":{}}}`
-	env["PIPELINE_RECORD_CONFIG"] = "true"
-
-	res := imgPipeInvoke(t, repository, env, "build",
-		"--target", "api",
-		"--builder", "selected",
-		"--layer-cache", "registry.example.invalid/build-cache/org/repo",
-	)
-	if res.ExitCode != 0 {
-		t.Fatalf("build failed (exit %d): %s", res.ExitCode, res.Stderr)
-	}
-	if probes := infratest.ReadJSON[[]map[string]any](t, curlLog); len(probes) != 1 {
-		t.Fatalf("expected 1 curl probe, got %d", len(probes))
-	}
-	rows := imgPipeCalls(t, env)
-	for _, row := range rows {
-		a := imgPipeRowArgs(row)
-		if len(a) >= 2 && a[0] == "buildx" && a[1] == "create" {
-			t.Fatalf("expected selected builder to be reused without buildx create")
-		}
-	}
-	solves := imgPipeMetadataBuilds(rows)
-	if len(solves) != 1 {
-		t.Fatalf("expected 1 solve, got %d", len(solves))
-	}
-	solve := solves[0]
-	sa := imgPipeRowArgs(solve)
-	bIdx := slices.Index(sa, "--builder")
-	if bIdx < 0 || bIdx+1 >= len(sa) || sa[bIdx+1] != "selected" {
-		t.Fatalf("expected --builder selected in %v", sa)
-	}
-	if solve["docker_config"] != imgPipeResolvePath(t, configDir) {
-		t.Fatalf("docker_config = %v, want %s", solve["docker_config"], imgPipeResolvePath(t, configDir))
-	}
-	if solve["buildx_config"] != imgPipeResolvePath(t, buildxDir) {
-		t.Fatalf("buildx_config = %v, want %s", solve["buildx_config"], imgPipeResolvePath(t, buildxDir))
-	}
-	if solve["docker_auth_override"] != false {
-		t.Fatalf("expected DOCKER_AUTH_CONFIG to be stripped from solve")
-	}
-	if got := infratest.ReadText(t, unrelated); got != "{}" {
-		t.Fatalf("unrelated buildx config modified: %q", got)
-	}
-}
-
-func TestHeavyExplicitLayerCachePolicyIndependenceNativeReuseAndCanaryNonleak(t *testing.T) {
-	t.Parallel()
-	tmp := t.TempDir()
-	repository := imgPipeImageFixture(t, tmp)
-	prefix := "registry.example.invalid/build-cache/org/repo"
-
-	// 1. Explicit cache overrides registry policy's current/main cache-from/cache-to.
-	regDir := filepath.Join(tmp, "reg")
-	if err := os.MkdirAll(regDir, 0o755); err != nil {
-		t.Fatalf("mkdir reg: %v", err)
-	}
-	regEnv := imgPipeDockerFixture(t, regDir)
-	regEnv, curlLog, manifestDigest := imgPipeInstallFakeCurl(t, regDir, regEnv, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-	regEnv["DOCKER_AUTH_CONFIG"] = `{"auths":{"leaked":{}}}`
-	regRes := imgPipeInvoke(t, repository, regEnv, "build", "--policy", "registry", "--publish", "true", "--layer-cache", prefix)
-	if regRes.ExitCode != 0 {
-		t.Fatalf("registry policy explicit cache build failed: %s", regRes.Stderr)
-	}
-	if probes := infratest.ReadJSON[[]map[string]any](t, curlLog); len(probes) != 2 {
-		t.Fatalf("expected 2 curl probes, got %d", len(probes))
-	}
-	regBuilds := imgPipeMetadataBuilds(imgPipeCalls(t, regEnv))
-	apiRegTarget := imgPipeMapAt(t, regBuilds[0], "recipe", "target", "api")
-	wantRegFrom := []any{map[string]any{"type": "registry", "ref": fmt.Sprintf("%s/api@%s", prefix, manifestDigest)}}
-	if !reflect.DeepEqual(apiRegTarget["cache-from"], wantRegFrom) {
-		t.Fatalf("reg cache-from = %#v, want %#v", apiRegTarget["cache-from"], wantRegFrom)
-	}
-	mainHash := imgPipeSHA256Hex("api:refs/heads/main")
-	wantRegTo := []any{map[string]any{
-		"type":              "registry",
-		"ref":               fmt.Sprintf("%s/api:cache-v2-%s", prefix, mainHash),
-		"mode":              "max",
-		"compression":       "zstd",
-		"oci-mediatypes":    "true",
-		"force-compression": "true",
-	}}
-	if !reflect.DeepEqual(apiRegTarget["cache-to"], wantRegTo) {
-		t.Fatalf("reg cache-to = %#v, want %#v", apiRegTarget["cache-to"], wantRegTo)
-	}
-	if imgPipeMapAt(t, imgPipeUnmarshalJSONMap(t, regRes.Stdout), "images", "api")["published"] != true {
-		t.Fatalf("expected api published=true")
-	}
-
-	// 2. Without --layer-cache, portable registry policy keeps current/main fallback behavior.
-	plainRegDir := filepath.Join(tmp, "plain-reg")
-	if err := os.MkdirAll(plainRegDir, 0o755); err != nil {
-		t.Fatalf("mkdir plain-reg: %v", err)
-	}
-	plainEnv := infratest.JQWindowsStdoutEnv(t, plainRegDir, imgPipeDockerFixture(t, plainRegDir))
-	plainRes := imgPipeInvoke(t, repository, plainEnv, "build", "--policy", "registry", "--publish", "true")
-	if plainRes.ExitCode != 0 {
-		t.Fatalf("plain registry build failed: %s", plainRes.Stderr)
-	}
-	plainAPI := imgPipeMapAt(t, imgPipeUnmarshalJSONMap(t, plainRes.Stdout), "images", "api")
-	if plainAPI["reference"] != fmt.Sprintf("registry.example.invalid/org/api@%s", plainAPI["digest"]) {
-		t.Fatalf("plain reference = %v", plainAPI["reference"])
-	}
-	plainBuilds := imgPipeMetadataBuilds(imgPipeCalls(t, plainEnv))
-	wantPlainFrom := []any{map[string]any{"type": "registry", "ref": fmt.Sprintf("registry.example.invalid/org/api:cache-v2-%s", mainHash)}}
-	if got := imgPipeMapAt(t, plainBuilds[0], "recipe", "target", "api")["cache-from"]; !reflect.DeepEqual(got, wantPlainFrom) {
-		t.Fatalf("plain cache-from = %#v, want %#v", got, wantPlainFrom)
-	}
-
-	// 3. Reused native images perform no cache probe or Bake solve.
-	reuseDir := filepath.Join(tmp, "reuse")
-	if err := os.MkdirAll(reuseDir, 0o755); err != nil {
-		t.Fatalf("mkdir reuse: %v", err)
-	}
-	reuseEnv := imgPipeDockerFixture(t, reuseDir)
-	reuseEnv, reuseCurlLog, _ := imgPipeInstallFakeCurl(t, reuseDir, reuseEnv, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-	reuseEnv["PIPELINE_CACHE_HIT"] = "true"
-	reuseRes := imgPipeInvoke(t, repository, reuseEnv, "build",
-		"--policy", "local",
-		"--layer-cache", prefix,
-		"--cache-decoder", filepath.Join(tmp, "unavailable decoder"),
-	)
-	if reuseRes.ExitCode != 0 {
-		t.Fatalf("reused native build failed: %s", reuseRes.Stderr)
-	}
-	if imgPipeExists(reuseCurlLog) {
-		t.Fatalf("reused build should not probe cache")
-	}
-	if len(imgPipeMetadataBuilds(imgPipeCalls(t, reuseEnv))) != 0 {
-		t.Fatalf("reused build should not run bake solve")
-	}
-	reuseAPI := imgPipeMapAt(t, imgPipeUnmarshalJSONMap(t, reuseRes.Stdout), "images", "api")
-	reuseLC := imgPipeMapAt(t, reuseAPI, "layer_cache")
-	if reuseAPI["source"] != "reused" || reuseLC["import_digest"] != nil || reuseLC["import_completed"] != nil {
-		t.Fatalf("unexpected reused image receipt: %#v", reuseAPI)
-	}
-
-	// 4. Canary non-leak across remote build output, recipe, buildx env, and exports.
-	canaryRaw := "cache-robot:fake-canary-secret"
-	canaryB64 := base64.StdEncoding.EncodeToString([]byte(canaryRaw))
-	remDir := filepath.Join(tmp, "canary-remote")
-	if err := os.MkdirAll(remDir, 0o755); err != nil {
-		t.Fatalf("mkdir canary-remote: %v", err)
-	}
-	remEnv, remExports, remArgs := imgPipeRemoteFixture(t, remDir)
-	remEnv, remCurlLog, _ := imgPipeInstallFakeCurl(t, remDir, remEnv, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-	ca := filepath.Join(remDir, "ca.crt")
-	infratest.WriteText(t, ca, "fake test CA\n")
-	relCA, err := filepath.Rel(filepath.Dir(repository), ca)
-	if err != nil {
-		t.Fatalf("rel ca: %v", err)
-	}
-	remEnv["DOCKER_AUTH_CONFIG"] = "fake-auth-config"
-	remEnv["SSLKEYLOGFILE"] = filepath.Join(remDir, "tls-keys")
-	remEnv["KEROACK_LAYER_CACHE_CA"] = filepath.ToSlash(relCA)
-	remEnv["FAKE_CAPTURE_ENV"] = "1"
-	// Only this synthetic environment reaches the recorder; it contains no live credential.
-	remFullArgs := append([]string{
-		"build",
-		"--repository-root", filepath.ToSlash(repository),
-		"--git-ref", "refs/heads/main",
-	}, remArgs...)
-	remFullArgs = append(remFullArgs, "--layer-cache", prefix)
-	remFullArgs = append(remFullArgs, infratest.CacheDecoderOptions(t, "")...)
-	remRes := infratest.TryBash(t, infratest.CmdOptions{
-		Dir:     filepath.Dir(repository),
-		FullEnv: remEnv,
-	}, imgPipeBuildImagesScript(t), remFullArgs...)
-	if remRes.ExitCode != 0 {
-		t.Fatalf("canary remote build failed: %s", remRes.Stderr)
-	}
-	remRows := imgPipeCalls(t, remEnv)
-	remRowsJSON, _ := json.Marshal(remRows)
-	for _, secret := range []string{canaryRaw, strings.Split(canaryRaw, ":")[1], canaryB64} {
-		if strings.Contains(remRes.Stdout+remRes.Stderr, secret) {
-			t.Fatalf("canary secret %q leaked into build output", secret)
-		}
-		if bytes.Contains(remRowsJSON, []byte(secret)) {
-			t.Fatalf("canary secret %q leaked into recorded calls", secret)
-		}
-		for _, name := range imgPipeDirEntryNames(t, remExports) {
-			archiveBytes, err := os.ReadFile(filepath.Join(remExports, name))
-			if err != nil {
-				t.Fatalf("read archive %s: %v", name, err)
-			}
-			if bytes.Contains(archiveBytes, []byte(secret)) {
-				t.Fatalf("canary secret %q leaked into archive %s", secret, name)
-			}
-		}
-	}
-	for _, row := range remRows {
-		if row["docker_auth_config_present"] == true {
-			t.Fatalf("DOCKER_AUTH_CONFIG leaked to buildx")
-		}
-		if _, hasRecipe := row["recipe"]; hasRecipe {
-			if row["context_has_canary"] != false {
-				t.Fatalf("context had canary")
-			}
-			if syms := imgPipeStringSlice(row["context_symlinks"]); len(syms) != 0 {
-				t.Fatalf("unexpected context symlinks: %v", syms)
-			}
-			if row["run_secret_mount"] != false {
-				t.Fatalf("unexpected run secret mount")
-			}
-			if row["environment"] == nil {
-				t.Fatalf("expected captured environment")
-			}
-			if row["ssl_key_log_present"] != false {
-				t.Fatalf("SSLKEYLOGFILE leaked to buildx")
-			}
-			gotCA := infratest.PathFromBash(t, row["ssl_cert_file"].(string), tmp)
-			if imgPipeResolvePath(t, gotCA) != imgPipeResolvePath(t, ca) {
-				t.Fatalf("ssl_cert_file = %s, want %s", gotCA, ca)
-			}
-		}
-	}
-	for _, rec := range infratest.ReadJSON[[]map[string]any](t, remCurlLog) {
-		for _, a := range imgPipeRowArgs(rec) {
-			if strings.Contains(a, canaryB64) || strings.Contains(a, canaryRaw) {
-				t.Fatalf("canary leaked into curl arg %q", a)
-			}
-		}
 	}
 }
 
@@ -1226,6 +347,17 @@ func TestHeavyLayerCacheResolveBodyOutWritesVerifiedBodyOnlyOn200(t *testing.T) 
 	if got := infratest.ReadText(t, hitOut); got != manifest {
 		t.Fatalf("hit-body.json = %q, want %q", got, manifest)
 	}
+
+	sample, fired := filepath.Join(tmp, "manifest"), filepath.Join(tmp, "fired")
+	infratest.WriteText(t, sample, manifest)
+	for _, fault := range []string{"io", "malformed"} {
+		out := filepath.Join(tmp, fault+"-body.json")
+		refused := infratest.TryBash(t, infratest.CmdOptions{Dir: tmp, Env: infratest.MergeEnv(env, imgPipeFaultyChecksum(t, tmp, env, sample, fired, "manifest", fault))},
+			layerCacheScript, "resolve", "--body-out", infratest.PosixPath(out), ref)
+		if refused.ExitCode == 0 || !strings.Contains(refused.Stderr, "checksum") || refused.Stdout != "" || imgPipeExists(out) {
+			t.Errorf("a %s checksum fault: exit %d, stdout %q: %s", fault, refused.ExitCode, refused.Stdout, refused.Stderr)
+		}
+	}
 }
 
 func TestHeavyRemoteStagedBuildColdPushThenContentAddressedReuseSkipsBuildx(t *testing.T) {
@@ -1250,8 +382,7 @@ func TestHeavyRemoteStagedBuildColdPushThenContentAddressedReuseSkipsBuildx(t *t
 				infratest.GitCommitAll(t, repository, "declare dual api")
 			}
 			env, _, curlLog, baseArgs := imgPipeStagedRemoteFixture(t, tmp)
-			stagePrefix := "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo"
-			cachePrefix := "registry.example.invalid:18443/jaaas-build-cache/keroack/demo"
+			stagePrefix := imgPipeStagePrefix
 
 			// Changing --stage-prefix must NOT change recipe_sha256.
 			p1 := imgPipeInvoke(t, repository, env, "plan", append(slices.Clone(baseArgs), "--stage-prefix", stagePrefix)...)
@@ -1275,7 +406,7 @@ func TestHeavyRemoteStagedBuildColdPushThenContentAddressedReuseSkipsBuildx(t *t
 			_ = os.Remove(env["PIPELINE_DOCKER_LOG"])
 
 			// First run: cold miss on both targets -> builds, pushes, and verifies pushed manifests.
-			buildArgs := append(slices.Clone(baseArgs), "--stage-prefix", stagePrefix, "--layer-cache", cachePrefix)
+			buildArgs := append(slices.Clone(baseArgs), "--stage-prefix", stagePrefix)
 			first := imgPipeInvoke(t, repository, env, "build", buildArgs...)
 			if first.ExitCode != 0 {
 				t.Fatalf("first staged build failed: %s", first.Stderr)
@@ -1326,9 +457,6 @@ func TestHeavyRemoteStagedBuildColdPushThenContentAddressedReuseSkipsBuildx(t *t
 				if img1["source"] != "built" {
 					t.Fatalf("%s source = %v, want built", name, img1["source"])
 				}
-				if imgPipeMapAt(t, img1, "layer_cache")["import_completed"] != false {
-					t.Fatalf("%s expected import_completed=false", name)
-				}
 				stagedEntry := imgPipeMapAt(t, staged1, name)
 				if stagedEntry["ref"] != expectedRef {
 					t.Fatalf("%s staged ref = %v, want %s", name, stagedEntry["ref"], expectedRef)
@@ -1367,8 +495,7 @@ func TestHeavyRemoteStagedBuildColdPushThenContentAddressedReuseSkipsBuildx(t *t
 			}
 			for _, name := range []string{"api", "worker"} {
 				img2 := imgPipeMapAt(t, receipt2, "images", name)
-				lc2 := imgPipeMapAt(t, img2, "layer_cache")
-				if img2["source"] != "reused" || lc2["import_digest"] != nil || lc2["import_completed"] != nil {
+				if img2["source"] != "reused" {
 					t.Fatalf("%s unexpected reused receipt: %#v", name, img2)
 				}
 			}
@@ -1433,7 +560,7 @@ func TestHeavyStagedBuildReadsTheLayersOfMainsChecks(t *testing.T) {
 	repository := imgPipeImageFixture(t, tmp)
 	env, store, _, args := imgPipeStagedRemoteFixture(t, tmp)
 	const layers = "registry.example.invalid:18443/jaaas-build-cache/keroack/demo/ci"
-	args = append(args, "--stage-prefix", "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo", "--layers-from", layers)
+	args = append(args, "--stage-prefix", imgPipeStagePrefix, "--layers-from", layers)
 	read := func() (recipe string, from any) {
 		t.Helper()
 		_ = os.Remove(env["PIPELINE_DOCKER_LOG"])
@@ -1473,7 +600,7 @@ func TestHeavyRemoteStagedVerifyReproducibilityAndRefusals(t *testing.T) {
 	tmp := t.TempDir()
 	repository := imgPipeImageFixture(t, tmp)
 	env, store, _, baseArgs := imgPipeStagedRemoteFixture(t, tmp)
-	stagePrefix := "registry.example.invalid:18443/jaaas-build-cache/stage/keroack/demo"
+	stagePrefix := imgPipeStagePrefix
 
 	// --verify-reproducibility passes when rebuild matches containerimage.digest.
 	okArgs := append(slices.Clone(baseArgs), "--target", "api", "--stage-prefix", stagePrefix, "--verify-reproducibility")
@@ -1529,13 +656,6 @@ func TestHeavyRemoteStagedVerifyReproducibilityAndRefusals(t *testing.T) {
 		append(slices.Clone(baseArgs), "--export-directory", infratest.BashPwd(t, exports), "--stage-prefix", stagePrefix)...)
 	if both.ExitCode == 0 || !strings.Contains(both.Stderr, "mutually exclusive") {
 		t.Fatalf("expected mutual exclusion refusal: exit=%d stderr=%s", both.ExitCode, both.Stderr)
-	}
-
-	// Must be disjoint from --layer-cache.
-	collide := imgPipeInvoke(t, repository, env, "plan",
-		append(slices.Clone(baseArgs), "--layer-cache", stagePrefix, "--stage-prefix", stagePrefix)...)
-	if collide.ExitCode == 0 || !strings.Contains(collide.Stderr, "disjoint from --layer-cache") {
-		t.Fatalf("expected disjoint refusal: exit=%d stderr=%s", collide.ExitCode, collide.Stderr)
 	}
 
 	// Requires refs/heads/main.

@@ -466,6 +466,36 @@ func sharedAutoActionWorkspace(t testing.TB, baseDir string) (string, string) {
 	return workspace, commit
 }
 
+const sharedAutoStageProject = "registry.example.invalid:18443/estate-build-cache/stage"
+
+// sharedAutoStagedReceipt writes the receipt a staged build of sharedAutoActionWorkspace's image leaves,
+// for a fake CLI to copy.
+func sharedAutoStagedReceipt(t testing.TB, baseDir, commit, repository string) string {
+	t.Helper()
+	recipe := strings.Repeat("a", 64)
+	path := filepath.Join(baseDir, "staged-receipt.json")
+	infratest.WriteJSON(t, path, map[string]any{
+		"schema":        1,
+		"source_commit": commit,
+		"git_ref":       "refs/heads/main",
+		"images": map[string]any{"api": map[string]any{
+			"repository":       "fixture.example.invalid/product/api",
+			"recipe_sha256":    recipe,
+			"container_client": "remote",
+			"platform":         "linux/amd64",
+			"source":           "built",
+			"published":        false,
+			"digest":           nil,
+			"reference":        nil,
+		}},
+		"export": map[string]any{"buildkit": "v0.34.2", "staged": map[string]any{"api": map[string]any{
+			"ref":    sharedAutoStageProject + "/" + repository + "/api:build-v2-" + recipe,
+			"digest": "sha256:" + strings.Repeat("b", 64),
+		}}},
+	})
+	return infratest.PosixPath(path)
+}
+
 func sharedAutoImageAdapterFixture(t testing.TB, baseDir string) (string, string) {
 	t.Helper()
 	infra := filepath.Join(baseDir, "infra")
@@ -1459,13 +1489,26 @@ func TestHeavySharedAutoRemotePrepareSyncInitializesOnlySelectedWholeSubmodules(
 // 9. test_image_action_rolls_back_after_cli_success (4 items)
 func TestHeavySharedAutoImageActionRollsBackAfterCLISuccess(t *testing.T) {
 	t.Parallel()
-	for _, fault := range []string{"validation", "auth-cleanup", "partial-append", "signal"} {
-		t.Run(fault, func(t *testing.T) {
+	for _, tc := range []struct {
+		fault  string
+		staged bool
+	}{
+		{"validation", false}, {"partial-append", false}, {"signal", false},
+		{"validation", true}, {"partial-append", true}, {"signal", true}, {"auth-cleanup", true},
+	} {
+		fault := tc.fault
+		t.Run(fmt.Sprintf("%s-staged-%t", fault, tc.staged), func(t *testing.T) {
 			t.Parallel()
 			base := t.TempDir()
 			entry, tool, temp, auth, caPath, _ := sharedAutoLayerCacheActionFixture(t, base, false)
+			workspace, commit := sharedAutoActionWorkspace(t, base)
 			infratest.WriteExecutable(t, tool, `#!/bin/bash
 while [[ "$1" != --output ]]; do shift; done
+if [[ -n "$STAGED_RECEIPT" ]]; then
+  printf 'unrelated' > "${2%/*}/other.oci.tar"
+  if [[ "$FAULT" == validation ]]; then printf '{}' > "$2"; else cp -- "$STAGED_RECEIPT" "$2"; fi
+  exit
+fi
 archive="${2%/*}/api.oci.tar"
 printf 'archive bytes' > "$archive"
 printf 'unrelated' > "${2%/*}/other.oci.tar"
@@ -1497,29 +1540,32 @@ if [[ "$FAULT" == partial-append || "$FAULT" == signal ]]; then
 fi
 exec %s "$@"
 `, catCmd))
-			workspace, commit := sharedAutoActionWorkspace(t, base)
 			output := filepath.Join(base, "command-file")
 			infratest.WriteFile(t, output, sharedAutoPriorOutput, 0o644)
-			env := sharedAutoCleanEnv(t, map[string]string{
-				"PATH":                         fixtureTools + string(os.PathListSeparator) + os.Getenv("PATH"),
-				"FAULT":                        fault,
-				"FAULT_MARKER":                 infratest.PosixPath(marker),
-				"ACT":                          "",
-				"CLIENT":                       "remote",
-				"BUILDKIT_HOST":                "tcp://127.0.0.1:1234",
-				"RUNNER_TEMP":                  infratest.PosixPath(temp),
-				"GITHUB_WORKSPACE":             infratest.PosixPath(workspace),
-				"GITHUB_ACTION_PATH":           infratest.PosixPath(filepath.Dir(entry)),
-				"GITHUB_OUTPUT":                infratest.PosixPath(output),
-				"GITHUB_REPOSITORY":            "keroack/service",
-				"GITHUB_EVENT_NAME":            "push",
-				"COMMIT_OID":                   commit,
-				"GIT_REF":                      "refs/heads/main",
-				"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/estate-build-cache",
-				"KEROACK_LAYER_CACHE_AUTHFILE": infratest.PosixPath(auth),
-				"KEROACK_LAYER_CACHE_CA":       caPath,
-			})
-			res := infratest.TryBash(t, infratest.CmdOptions{Dir: workspace, FullEnv: env}, entry)
+			overrides := map[string]string{
+				"PATH":               fixtureTools + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"FAULT":              fault,
+				"FAULT_MARKER":       infratest.PosixPath(marker),
+				"ACT":                "",
+				"CLIENT":             "remote",
+				"BUILDKIT_HOST":      "tcp://127.0.0.1:1234",
+				"RUNNER_TEMP":        infratest.PosixPath(temp),
+				"GITHUB_WORKSPACE":   infratest.PosixPath(workspace),
+				"GITHUB_ACTION_PATH": infratest.PosixPath(filepath.Dir(entry)),
+				"GITHUB_OUTPUT":      infratest.PosixPath(output),
+				"GITHUB_REPOSITORY":  "keroack/service",
+				"GITHUB_EVENT_NAME":  "push",
+				"COMMIT_OID":         commit,
+				"GIT_REF":            "refs/heads/main",
+				"STAGED_RECEIPT":     "",
+			}
+			if tc.staged {
+				overrides["STAGED_RECEIPT"] = sharedAutoStagedReceipt(t, base, commit, "keroack/service")
+				overrides["KEROACK_IMAGE_STAGE_PROJECT"] = sharedAutoStageProject
+				overrides["KEROACK_LAYER_CACHE_AUTHFILE"] = infratest.PosixPath(auth)
+				overrides["KEROACK_LAYER_CACHE_CA"] = caPath
+			}
+			res := infratest.TryBash(t, infratest.CmdOptions{Dir: workspace, FullEnv: sharedAutoCleanEnv(t, overrides)}, entry)
 			if res.ExitCode == 0 {
 				t.Fatalf("expected failure for fault %q: %s", fault, res.Stderr)
 			}
@@ -1605,10 +1651,7 @@ receipt=""
 while (( $# > 0 )); do
   if [[ "$1" == --output ]]; then receipt="$2"; shift 2; else shift; fi
 done
-archive="${receipt%/*}/api.oci.tar"
-printf 'ordinary remote test archive' > "$archive"
-sha="$(sha256sum < "$archive")"
-printf '{"schema":1,"images":{"api":{}},"export":{"archives":{"api":{"sha256":"%s"}}}}\n' "${sha%% *}" > "$receipt"
+cp -- "$STAGED_RECEIPT" "$receipt"
 `)
 					output := filepath.Join(base, "output")
 					infratest.WriteFile(t, output, []byte("prior=kept\n"), 0o644)
@@ -1629,6 +1672,8 @@ printf '{"schema":1,"images":{"api":{}},"export":{"archives":{"api":{"sha256":"%
 						"GIT_REF":                      "refs/heads/main",
 						"LOCAL_REPOSITORY":             "",
 						"DOCKER_AUTH_CONFIG":           `{"auths":{"ambient":{}}}`,
+						"STAGED_RECEIPT":               sharedAutoStagedReceipt(t, base, commit, "keroack/demo-service"),
+						"KEROACK_IMAGE_STAGE_PROJECT":  sharedAutoStageProject,
 						"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/estate-build-cache",
 						"KEROACK_LAYER_CACHE_AUTHFILE": infratest.PosixPath(auth),
 						"KEROACK_LAYER_CACHE_CA":       caPath,
@@ -1658,13 +1703,13 @@ printf '{"schema":1,"images":{"api":{}},"export":{"archives":{"api":{"sha256":"%
 						LayerCacheCA        *string  `json:"layer_cache_ca"`
 					}](t, argLog)
 
-					idx := slices.Index(observed.Args, "--layer-cache")
+					idx := slices.Index(observed.Args, "--layers-from")
 					if idx < 0 || idx+1 >= len(observed.Args) {
-						t.Fatalf("missing --layer-cache in args: %v", observed.Args)
+						t.Fatalf("missing --layers-from in args: %v", observed.Args)
 					}
-					wantCache := "registry.example.invalid:18443/estate-build-cache/keroack/demo-service"
+					wantCache := "registry.example.invalid:18443/estate-build-cache/keroack/demo-service/ci"
 					if observed.Args[idx+1] != wantCache {
-						t.Fatalf("--layer-cache = %q, want %q", observed.Args[idx+1], wantCache)
+						t.Fatalf("--layers-from = %q, want %q", observed.Args[idx+1], wantCache)
 					}
 					exportDir := filepath.Join(temp, "keroack-images")
 					dockerConfig := infratest.PathFromBash(t, observed.DockerConfig, base)
@@ -1701,15 +1746,11 @@ printf '{"schema":1,"images":{"api":{}},"export":{"archives":{"api":{"sha256":"%
 					if info, err := os.Stat(filepath.Join(exportDir, "images-receipt.json")); err != nil || info.IsDir() {
 						t.Fatalf("receipt missing: %v", err)
 					}
-					if got, err := os.ReadFile(filepath.Join(exportDir, "api.oci.tar")); err != nil || !bytes.Equal(got, []byte("ordinary remote test archive")) {
-						t.Fatalf("archive mismatch: %q", got)
-					}
-					archivesJSON, _ := json.Marshal(map[string]string{"api": infratest.PosixPath(filepath.Join(exportDir, "api.oci.tar"))})
 					wantOut := map[string]string{
 						"prior":    "kept",
 						"receipt":  infratest.PosixPath(filepath.Join(exportDir, "images-receipt.json")),
-						"archive":  infratest.PosixPath(filepath.Join(exportDir, "api.oci.tar")),
-						"archives": string(archivesJSON),
+						"archive":  "",
+						"archives": "{}",
 					}
 					if got := infratest.ParseGitHubFile(t, output); !reflect.DeepEqual(got, wantOut) {
 						t.Fatalf("outputs:\ngot:  %#v\nwant: %#v", got, wantOut)
@@ -1835,11 +1876,6 @@ cp -- %s "$out"
 					"KEROACK_LAYER_CACHE_AUTHFILE": infratest.PosixPath(auth),
 					"KEROACK_LAYER_CACHE_CA":       caPath,
 				}
-				cacheOption, cachePrefix := "--layer-cache", "registry.example.invalid:18443/product-build-cache/keroack/demo-service"
-				if reused { // as the estate's image builds, which read main's checks and write no layer
-					baseEnv["KEROACK_LAYER_CACHE_MODE"] = "ro"
-					cacheOption, cachePrefix = "--layers-from", cachePrefix+"/ci"
-				}
 				res := infratest.TryBash(t, infratest.CmdOptions{Dir: base, FullEnv: sharedAutoCleanEnv(t, baseEnv)}, entry)
 				if res.ExitCode != 0 {
 					t.Fatalf("staged build.sh failed (exit %d): %s", res.ExitCode, res.Stderr)
@@ -1852,9 +1888,9 @@ cp -- %s "$out"
 				if stageIdx < 0 || args[stageIdx+1] != stageProject+"/keroack/demo-service" {
 					t.Fatalf("--stage-prefix mismatch in %v", args)
 				}
-				cacheIdx := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--layer") })
-				if cacheIdx < 0 || args[cacheIdx] != cacheOption || args[cacheIdx+1] != cachePrefix {
-					t.Fatalf("want %s %s in %v", cacheOption, cachePrefix, args)
+				cachePrefix := "registry.example.invalid:18443/product-build-cache/keroack/demo-service/ci"
+				if cacheIdx := slices.Index(args, "--layers-from"); cacheIdx < 0 || args[cacheIdx+1] != cachePrefix {
+					t.Fatalf("want --layers-from %s in %v", cachePrefix, args)
 				}
 				wantOut := map[string]string{
 					"receipt":  infratest.PosixPath(filepath.Join(temp, "keroack-images", "images-receipt.json")),
@@ -1924,6 +1960,7 @@ func TestHeavySharedAutoImageActionCleansPrivateAuthAndWithholdsOutputsOnFailure
 		"GITHUB_EVENT_NAME":            "push",
 		"COMMIT_OID":                   commit,
 		"GIT_REF":                      "refs/heads/main",
+		"KEROACK_IMAGE_STAGE_PROJECT":  sharedAutoStageProject,
 		"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/estate-build-cache",
 		"KEROACK_LAYER_CACHE_AUTHFILE": infratest.PosixPath(auth),
 		"KEROACK_LAYER_CACHE_CA":       caPath,
@@ -1984,21 +2021,17 @@ func TestHeavySharedAutoImageActionCleansPrivateAuthAndWithholdsOutputsOnFailure
 		t.Fatalf("outBad should be absent or empty, got %q", data)
 	}
 
-	// 3. Cancel while the CLI holds a valid receipt and archive at the handoff.
+	// 3. Cancel while the CLI holds a valid receipt at the handoff.
 	t3 := filepath.Join(base, "t3")
 	if err := os.MkdirAll(t3, 0o755); err != nil {
 		t.Fatalf("mkdir t3: %v", err)
 	}
-	infratest.WriteExecutable(t, tool, `#!/bin/bash
+	infratest.WriteExecutable(t, tool, fmt.Sprintf(`#!/bin/bash
 set -euo pipefail
 while [[ "$1" != --output ]]; do shift; done
-archive="${2%/*}/api.oci.tar"
-printf 'ordinary remote test archive' > "$archive"
-sha="$(sha256sum < "$archive")"
-printf '{"schema":1,"images":{"api":{}},"export":{"archives":{"api":{"sha256":"%s"}}}}\n' \
-  "${sha%% *}" > "$2"
+cp -- %s "$2"
 interrupt_at_handoff
-`)
+`, infratest.ShellQuote(sharedAutoStagedReceipt(t, base, commit, "keroack/service"))))
 	outTerm := filepath.Join(base, "out-term")
 	outputsDir := filepath.Join(t3, "keroack-images")
 	termEnv := sharedAutoCleanEnv(t, infratest.MergeEnv(baseEnv, map[string]string{
@@ -2025,9 +2058,6 @@ interrupt_at_handoff
 		if info, err := os.Stat(filepath.Join(outputsDir, "images-receipt.json")); err != nil || info.IsDir() {
 			t.Fatalf("receipt missing at handoff: %v", err)
 		}
-		if info, err := os.Stat(filepath.Join(outputsDir, "api.oci.tar")); err != nil || info.IsDir() {
-			t.Fatalf("archive missing at handoff: %v", err)
-		}
 		if _, err := os.Stat(outTerm); !os.IsNotExist(err) {
 			t.Fatalf("outTerm should not exist at handoff")
 		}
@@ -2050,9 +2080,10 @@ func TestHeavySharedAutoImageActionRefusesDisallowedOrIncompleteLayerCacheBindin
 		name      string
 		overrides map[string]string
 	}{
-		{"project-only", map[string]string{"KEROACK_LAYER_CACHE_AUTHFILE": ""}},
-		{"authfile-only", map[string]string{"KEROACK_LAYER_CACHE_PROJECT": ""}},
-		{"ca-only", map[string]string{"KEROACK_LAYER_CACHE_PROJECT": "", "KEROACK_LAYER_CACHE_AUTHFILE": ""}},
+		{"no-stage-project", map[string]string{"KEROACK_IMAGE_STAGE_PROJECT": ""}},
+		{"authfile-only", map[string]string{"KEROACK_IMAGE_STAGE_PROJECT": "", "KEROACK_LAYER_CACHE_PROJECT": "", "KEROACK_LAYER_CACHE_CA": ""}},
+		{"ca-only", map[string]string{"KEROACK_IMAGE_STAGE_PROJECT": "", "KEROACK_LAYER_CACHE_PROJECT": "", "KEROACK_LAYER_CACHE_AUTHFILE": ""}},
+		{"absent-authfile", map[string]string{"KEROACK_LAYER_CACHE_AUTHFILE": ""}},
 		{"docker-client", map[string]string{"CLIENT": "docker"}},
 		{"act-true", map[string]string{"ACT": "true"}},
 		{"non-main-ref", map[string]string{"GIT_REF": "refs/heads/feature"}},
@@ -2087,6 +2118,7 @@ func TestHeavySharedAutoImageActionRefusesDisallowedOrIncompleteLayerCacheBindin
 				"GITHUB_EVENT_NAME":            "push",
 				"COMMIT_OID":                   commit,
 				"GIT_REF":                      "refs/heads/main",
+				"KEROACK_IMAGE_STAGE_PROJECT":  sharedAutoStageProject,
 				"KEROACK_LAYER_CACHE_PROJECT":  "registry.example.invalid:18443/estate-build-cache",
 				"KEROACK_LAYER_CACHE_AUTHFILE": infratest.PosixPath(auth),
 				"KEROACK_LAYER_CACHE_CA":       caPath,

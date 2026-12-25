@@ -1,6 +1,7 @@
 package workflowtest_test
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -166,8 +167,7 @@ func bakeActSampleCIRepo(t testing.TB, root string, withImages bool) string {
 			"bake_file": "docker-bake.json",
 			"checks": map[string]any{
 				"core-ci": map[string]any{
-					"paths":        []string{"services/core", "contracts/**"},
-					"cache_source": "core",
+					"paths": []string{"services/core", "contracts/**"},
 				},
 				"gui-ci": map[string]any{
 					"paths": []string{"clients/gui", "contracts/dart/**"},
@@ -373,7 +373,7 @@ func TestHeavyBakeRejectsInvalidCIDescriptor(t *testing.T) {
 		},
 		{
 			name:    "invalid-cache-source",
-			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}, "cache_source": "bad/name"}}},
+			payload: map[string]any{"schema": 1, "bake_file": "docker-bake.json", "checks": map[string]any{"ci": map[string]any{"paths": []string{"src"}, "cache_source": "core"}}},
 		},
 		{
 			name:    "unknown-top-level-field",
@@ -964,28 +964,20 @@ func TestHeavyBakeWiresReadonlyHarborCacheFromAndCargoBuildJobs(t *testing.T) {
 	argv := bakeCall.Argv
 
 	coreCIHash := bakeActSHA256Hex("core-ci:refs/heads/main")
-	coreHash := bakeActSHA256Hex("core:refs/heads/main")
 	guiHash := bakeActSHA256Hex("gui-ci:refs/heads/main")
 	lintHash := bakeActSHA256Hex("lint:refs/heads/main")
 	expectedCoreCICache := "core-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/core-ci:cache-v2-" + coreCIHash
-	expectedCoreCache := "core-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/core:cache-v2-" + coreHash
 	expectedGuiCICache := "gui-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/gui-ci:cache-v2-" + guiHash
-	expectedGuiCache := "gui-ci.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/gui-ci:cache-v2-" + guiHash
 	expectedLintCICache := "lint.cache-from=type=registry,ref=registry.example.invalid:18443/cache/keroack/example-repo/ci/lint:cache-v2-" + lintHash
 
 	for _, wantCache := range []string{
 		expectedCoreCICache,
-		expectedCoreCache,
 		expectedGuiCICache,
-		expectedGuiCache,
 		expectedLintCICache,
 	} {
 		if !slices.Contains(argv, wantCache) {
 			t.Fatalf("missing %q in argv %v", wantCache, argv)
 		}
-	}
-	if slices.Index(argv, expectedCoreCICache) > slices.Index(argv, expectedCoreCache) {
-		t.Fatalf("expected CI check cache-from before release cache_source fallback in argv %v", argv)
 	}
 	// Read-only checks must neutralize any cache-to from docker-bake.json and never export cache-to.
 	var cacheToArgs []string
@@ -1053,8 +1045,8 @@ func TestHeavyBakeWiresReadonlyHarborCacheFromAndCargoBuildJobs(t *testing.T) {
 		t.Fatalf("pull_request ro exit = %d, stderr = %s", prRes.ExitCode, prRes.Stderr)
 	}
 	prArgv := prCalls[len(prCalls)-1].Argv
-	if !slices.Contains(prArgv, expectedCoreCICache) || !slices.Contains(prArgv, expectedCoreCache) {
-		t.Fatalf("pull_request missing CI/release cache-from in argv %v", prArgv)
+	if !slices.Contains(prArgv, expectedCoreCICache) {
+		t.Fatalf("pull_request missing the check's cache-from in argv %v", prArgv)
 	}
 	for _, arg := range prArgv {
 		if strings.Contains(arg, "MyCheck.cache-") {
@@ -1153,12 +1145,14 @@ func TestHeavyBakeExportsMainCILayerCacheWhenModeIsRW(t *testing.T) {
 func TestHeavyBakeExportsLayersOnlyWhenWhatTheyAreMadeOfChanged(t *testing.T) {
 	for _, tc := range []struct {
 		name, change, event string
+		check               string // core-ci, unless the change selects another
 		passed              func(before string) string
 		exports             bool
 	}{
 		{name: "a source file", change: "services/core/main.rs"},
 		{name: "a lockfile", change: "services/core/Cargo.lock", exports: true},
 		{name: "a build definition", change: "services/core/ci.Dockerfile", exports: true},
+		{name: "a script a toolchain layer is made with", change: "ci/infra-env.sh", check: "lint", exports: true},
 		{name: "a source file after a push whose checks did not pass", change: "services/core/main.rs", exports: true,
 			passed: func(string) string { return "" }},
 		{name: "a dispatched check", change: "services/core/main.rs", event: "workflow_dispatch", exports: true},
@@ -1185,10 +1179,11 @@ func TestHeavyBakeExportsLayersOnlyWhenWhatTheyAreMadeOfChanged(t *testing.T) {
 			}
 			_, calls, _ := bakeActRun(t, repo, tmpDir, env, true)
 			argv := strings.Join(calls[len(calls)-1].Argv, " ")
-			if exports := strings.Contains(argv, "core-ci.cache-to=type=registry"); exports != tc.exports {
+			check := cmp.Or(tc.check, "core-ci")
+			if exports := strings.Contains(argv, check+".cache-to=type=registry"); exports != tc.exports {
 				t.Errorf("exports %t, want %t: %s", exports, tc.exports, argv)
 			}
-			if !strings.Contains(argv, "core-ci.cache-from=type=registry") {
+			if !strings.Contains(argv, check+".cache-from=type=registry") {
 				t.Errorf("reads no layer: %s", argv)
 			}
 		})

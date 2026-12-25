@@ -748,9 +748,6 @@ func TestHeavyRemoteReproducibilityChecksBothDualArchivesBeforeHandoff(t *testin
 			infratest.GitCommitAll(t, repository, "Declare a dual-platform target")
 
 			env, exports, args := imgPipeRemoteFixture(t, tmp)
-			env, probeLog, _ := imgPipeInstallFakeCurl(t, tmp, env, imgPipeFakeCurlOptions{
-				Authority: "registry.example.invalid",
-			})
 			original := filepath.Join(tmp, "original.oci.tar")
 			digest := imgPipeEstateArchive(t, original, "", nil)
 			env["FAKE_OCI_ARCHIVE"] = original
@@ -770,7 +767,6 @@ func TestHeavyRemoteReproducibilityChecksBothDualArchivesBeforeHandoff(t *testin
 			infratest.WriteText(t, output, "prior receipt\n")
 			callArgs := append(slices.Clone(args),
 				"--target", "api",
-				"--layer-cache", "registry.example.invalid/build-cache/org/repo",
 				"--verify-reproducibility",
 				"--output", infratest.BashPwd(t, tmp)+"/receipt.json",
 			)
@@ -802,11 +798,6 @@ func TestHeavyRemoteReproducibilityChecksBothDualArchivesBeforeHandoff(t *testin
 			}
 			cached := imgPipeMapAt(t, first, "recipe", "target", "api")
 			uncached := imgPipeMapAt(t, second, "recipe", "target", "api")
-			if cached["cache-from"] == nil || cached["cache-to"] == nil {
-				t.Fatalf("expected cached solve to have cache-from and cache-to")
-			}
-			delete(cached, "cache-from")
-			delete(cached, "cache-to")
 			cachedOut := cached["output"].([]any)[0].(map[string]any)
 			uncachedOut := uncached["output"].([]any)[0].(map[string]any)
 			if cachedOut["dest"] == uncachedOut["dest"] {
@@ -816,10 +807,6 @@ func TestHeavyRemoteReproducibilityChecksBothDualArchivesBeforeHandoff(t *testin
 			delete(uncachedOut, "dest")
 			if !reflect.DeepEqual(cached, uncached) {
 				t.Fatalf("cached vs uncached recipe diverged:\ncached: %#v\nuncached: %#v", cached, uncached)
-			}
-			probes := infratest.ReadJSON[[]map[string]any](t, probeLog)
-			if len(probes) != 1 {
-				t.Fatalf("expected 1 curl probe, got %d", len(probes))
 			}
 			if tc.fault != "" {
 				if got := infratest.ReadText(t, output); got != "prior receipt\n" {
@@ -855,73 +842,31 @@ func TestHeavyRemoteReproducibilityChecksBothDualArchivesBeforeHandoff(t *testin
 func TestHeavyChecksumRefusalIsCheckedBeforeAdvancing(t *testing.T) {
 	t.Parallel()
 	for _, fault := range []string{"io", "malformed"} {
-		for _, stage := range []string{"manifest", "second-archive"} {
-			t.Run(fault+"-"+stage, func(t *testing.T) {
-				t.Parallel()
-				tmp := t.TempDir()
-				rc := imgPipeNewResolvedCache(t, tmp)
-				ctrlPath := rc.Env["FAKE_CURL_CONTROL"]
-				manifest := infratest.ReadJSONMap(t, ctrlPath)
-				manifest["header_digest"] = ""
-				infratest.WriteJSON(t, ctrlPath, manifest)
-
-				sample := filepath.Join(tmp, "checksum-input")
-				if stage == "manifest" {
-					infratest.WriteFile(t, sample, []byte(manifest["body"].(string)), 0o644)
-				} else {
-					b, err := os.ReadFile(filepath.Join(tmp, "worker-archive-input"))
-					if err != nil {
-						t.Fatalf("read worker-archive-input: %v", err)
-					}
-					infratest.WriteFile(t, sample, b, 0o644)
-				}
-				fired := filepath.Join(tmp, "checksum-fault")
-				bash := infratest.RequireBash(t)
-				realSHA := strings.TrimSpace(infratest.RunCmd(t, infratest.CmdOptions{Dir: tmp}, bash, "-c", `type -P sha256sum`).Stdout)
-				imgPipeWriteStubShim(t, imgPipePathEntry0(rc.Env), "sha256sum", "sha256sum")
-				env := infratest.MergeEnv(rc.Env, map[string]string{
-					"IMGPIPE_REAL_SHA256SUM": realSHA,
-					"IMGPIPE_SHA_SAMPLE":     sample,
-					"IMGPIPE_SHA_FIRED":      fired,
-					"IMGPIPE_SHA_STAGE":      stage,
-					"IMGPIPE_SHA_FAULT":      fault,
-				})
-				output := filepath.Join(tmp, "receipt.json")
-				callArgs := append(slices.Clone(rc.Args), "--layer-cache", rc.Prefix, "--output", filepath.ToSlash(output))
-				res := imgPipeInvoke(t, rc.Repository, env, "build", callArgs...)
-
-				var observed []string
-				for _, row := range imgPipeMetadataBuilds(imgPipeCalls(t, env)) {
-					a := imgPipeRowArgs(row)
-					observed = append(observed, a[len(a)-1])
-				}
-				var wantObserved []string
-				if stage != "manifest" {
-					wantObserved = []string{"api", "worker"}
-				}
-				if !slices.Equal(observed, wantObserved) {
-					t.Fatalf("observed solves = %v, want %v", observed, wantObserved)
-				}
-				if res.ExitCode == 0 {
-					t.Fatalf("expected checksum refusal failure")
-				}
-				if !strings.Contains(res.Stderr, "checksum") {
-					t.Fatalf("expected 'checksum' in stderr, got:\n%s", res.Stderr)
-				}
-				if gotFired := infratest.ReadText(t, fired); gotFired != stage {
-					t.Fatalf("fired = %q, want %q", gotFired, stage)
-				}
-				if res.Stdout != "" {
-					t.Fatalf("expected empty stdout, got %q", res.Stdout)
-				}
-				if imgPipeExists(output) {
-					t.Fatalf("expected no receipt file")
-				}
-				if entries := imgPipeDirEntryNames(t, rc.Exports); len(entries) != 0 {
-					t.Fatalf("expected empty exports dir, got %v", entries)
-				}
-			})
-		}
+		t.Run(fault, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			rc := imgPipeNewArchiveBuild(t, tmp)
+			fired, output := filepath.Join(tmp, "checksum-fault"), filepath.Join(tmp, "receipt.json")
+			env := infratest.MergeEnv(rc.Env, imgPipeFaultyChecksum(t, tmp, rc.Env, filepath.Join(tmp, "worker-archive-input"), fired, "second-archive", fault))
+			res := imgPipeInvoke(t, rc.Repository, env, "build", append(slices.Clone(rc.Args), "--output", filepath.ToSlash(output))...)
+			var solved []string
+			for _, row := range imgPipeMetadataBuilds(imgPipeCalls(t, env)) {
+				a := imgPipeRowArgs(row)
+				solved = append(solved, a[len(a)-1])
+			}
+			if !slices.Equal(solved, []string{"api", "worker"}) {
+				t.Fatalf("solves = %v, want [api worker]", solved)
+			}
+			if res.ExitCode == 0 || !strings.Contains(res.Stderr, "checksum") || res.Stdout != "" {
+				t.Fatalf("exit %d, stdout %q, want a checksum refusal: %s", res.ExitCode, res.Stdout, res.Stderr)
+			}
+			if got := infratest.ReadText(t, fired); got != "second-archive" {
+				t.Fatalf("fired = %q", got)
+			}
+			if entries := imgPipeDirEntryNames(t, rc.Exports); len(entries) != 0 || imgPipeExists(output) {
+				t.Fatalf("left archives %v or a receipt", entries)
+			}
+		})
 	}
 }
 
@@ -964,7 +909,7 @@ func TestHeavyRemoteArchiveExposureRefusalRemovesOnlyAttemptsArchives(t *testing
 		t.Run(fault, func(t *testing.T) {
 			t.Parallel()
 			tmp := t.TempDir()
-			rc := imgPipeNewResolvedCache(t, tmp)
+			rc := imgPipeNewArchiveBuild(t, tmp)
 			move := infratest.BashFixtureCommand(t, "mv", tmp)
 			infratest.WriteStub(t, imgPipePathEntry0(rc.Env), "mv", fmt.Sprintf(`#!/bin/bash
 set -euo pipefail
@@ -1010,7 +955,7 @@ exec %s "$@"
 				expectedExit = 72
 			}
 			output := infratest.BashPwd(t, tmp) + "/" + filepath.Base(receipt)
-			callArgs := append(slices.Clone(rc.Args), "--layer-cache", rc.Prefix, "--output", output)
+			callArgs := append(slices.Clone(rc.Args), "--output", output)
 			if expectedExit == 143 {
 				imgPipeInterruptBash(t, imgPipeBuildImagesScript(t),
 					imgPipeImageArguments(t, rc.Repository, "build", callArgs...),
@@ -1079,7 +1024,7 @@ func TestHeavyRemoteInterruptionRemovesReceiptScratchAndExposedArchives(t *testi
 		t.Run(fault, func(t *testing.T) {
 			t.Parallel()
 			tmp := t.TempDir()
-			rc := imgPipeNewResolvedCache(t, tmp)
+			rc := imgPipeNewArchiveBuild(t, tmp)
 			receipt := filepath.Join(tmp, "receipt.json")
 			output := infratest.BashPwd(t, tmp) + "/" + filepath.Base(receipt)
 			tools := imgPipePathEntry0(rc.Env)
@@ -1098,7 +1043,7 @@ interrupt_at_handoff
 				imgPipeReceiptMoveFixture(t, tools, output, fault == "receipt-directory")
 			}
 
-			callArgs := append(slices.Clone(rc.Args), "--layer-cache", rc.Prefix, "--output", output)
+			callArgs := append(slices.Clone(rc.Args), "--output", output)
 			if fault == "receipt-directory" {
 				res := imgPipeInvoke(t, rc.Repository, rc.Env, "build", callArgs...)
 				if res.ExitCode != 1 {

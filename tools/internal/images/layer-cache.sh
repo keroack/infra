@@ -1,5 +1,5 @@
 #!/bin/bash
-# Native gap: Curl and Buildx plain progress do not enforce Infra's opaque Docker-config resolution, cold classification, or import-completion checks.
+# Native gap: Curl and Buildx plain progress do not enforce Infra's opaque Docker-config resolution or cold classification.
 
 set -euo pipefail
 
@@ -23,17 +23,10 @@ function image_cache_validate_prefix() {
 }
 
 function image_cache_validate_ref() {
-  local kind="$1" ref="${2:-}"
-  [[ -n "$ref" && "$ref" != *[[:space:][:cntrl:]]* ]] || return 1
-  if [[ "$kind" == tag ]]; then
-    [[ "$ref" != *@* && "${ref##*/}" == *:* ]] &&
-      image_cache_validate_prefix "${ref%:*}" &&
-      [[ "${ref##*:}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
-  else
-    [[ "$ref" == *@* && "$ref" != *@*@* ]] &&
-      image_cache_validate_prefix "${ref%@*}" &&
-      [[ "${ref#*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
-  fi
+  local ref="${1:-}"
+  [[ -n "$ref" && "$ref" != *[[:space:][:cntrl:]]* && "$ref" != *@* && "${ref##*/}" == *:* ]] &&
+    image_cache_validate_prefix "${ref%:*}" &&
+    [[ "${ref##*:}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
 }
 
 function image_cache_sha256() {
@@ -119,7 +112,7 @@ function image_cache_resolve() {
         ;;
     esac
   done
-  image_cache_validate_ref tag "$tag_ref" || fail "Invalid cache tag reference: $tag_ref" || return 1
+  image_cache_validate_ref "$tag_ref" || fail "Invalid cache tag reference: $tag_ref" || return 1
   cacert="${cacert:-${KEROACK_LAYER_CACHE_CA:-}}"
   [[ -z "$cacert" || "$cacert" == /* ]] || cacert="$PWD/$cacert"
   [[ -z "$cacert" ]] || [[ -f "$cacert" && -r "$cacert" && "$cacert" != *[[:cntrl:]]* ]] ||
@@ -195,116 +188,17 @@ function image_cache_resolve() {
   )
 }
 
-function image_cache_check_progress() {
-  (($# >= 2)) || fail "check-progress requires LOG and NATIVE_EXIT." || return 1
-  local log_file="$1" native_exit="$2" ref expected_joined="" summary result
-  shift 2
-  [[ -f "$log_file" && -r "$log_file" && "$native_exit" =~ ^[0-9]+$ ]] ||
-    fail "check-progress requires a readable LOG and non-negative integer NATIVE_EXIT." || return 1
-  local -A seen_expected=()
-  for ref in "$@"; do
-    image_cache_validate_ref digest "$ref" || fail "Expected digest reference is invalid: $ref" || return 1
-    [[ ! -v "seen_expected[$ref]" ]] || fail "Duplicate expected digest reference: $ref" || return 1
-    seen_expected["$ref"]=1
-    expected_joined+="${expected_joined:+$'\n'}$ref"
-  done
-
-  summary="$(
-    LC_ALL=C awk -v native_exit="$native_exit" -v expected_joined="$expected_joined" '
-      BEGIN {
-        n_exp = (expected_joined != "") ? split(expected_joined, exp_arr, "\n") : 0
-        for (i = 1; i <= n_exp; i++) expected[exp_arr[i]] = 1
-        prefix = "importing cache manifest from "
-        other_err = 0; changed = 0; failed_n = 0; unexp_n = 0; obs_n = 0
-      }
-      {
-        sub(/\r$/, "")
-        if (!match($0, /^#[0-9]+ /)) next
-        id = substr($0, 2, RLENGTH - 2); rest = substr($0, RLENGTH + 1)
-        if (index(rest, prefix) == 1) {
-          ref = substr(rest, length(prefix) + 1)
-          if (id in import_ref) {
-            if (import_ref[id] != ref || (id in vertex_term) || previous == id) changed = 1
-          } else {
-            if (id in vertex_any) changed = 1
-            import_ref[id] = ref
-            if (!(ref in obs_map)) { obs_map[ref] = 1; obs_order[++obs_n] = ref }
-            import_seen[ref]++
-            import_verts[ref] = (import_seen[ref] > 1 ? import_verts[ref] "," id : id)
-            if (!(ref in expected) && !(ref in unexp_map)) { unexp_map[ref] = 1; unexp[++unexp_n] = ref }
-          }
-        } else if (match(rest, /^DONE( [0-9]+(\.[0-9]+)?s)?$/)) {
-          if (id in import_ref) import_done[id] = 1
-          vertex_any[id] = 1; vertex_term[id] = 1
-        } else if (match(rest, /^(ERROR|CANCELED)($|[[:space:]:].*)/)) {
-          if (id in import_ref) import_err[id] = 1; else other_err = 1
-          if (!(id in failed_map)) { failed_map[id] = 1; failed[++failed_n] = id }
-          vertex_any[id] = 1; vertex_term[id] = 1
-        } else if (match(rest, /^\[/) || !(id in import_ref) || (id in vertex_term)) {
-          if (id in import_ref) changed = 1
-          vertex_any[id] = 1
-        }
-        previous = id
-      }
-      END {
-        for (i = 1; i <= n_exp; i++) {
-          ref = exp_arr[i]; c = import_seen[ref] + 0
-          if (c == 0) { miss_imp = 1; continue }
-          if (c > 1) dup_imp = 1
-          n_v = split(import_verts[ref], vs, ",")
-          for (j = 1; j <= n_v; j++) {
-            if (vs[j] in import_err) failed_imp = 1
-            if (!(vs[j] in import_done)) miss_imp = 1
-          }
-        }
-        if (native_exit + 0 != 0) reason = "native-error"
-        else if (failed_imp) reason = "cache-import-error"
-        else if (other_err) reason = "progress-error"
-        else if (changed) reason = "changed-vertex-identity"
-        else if (unexp_n > 0) reason = "unexpected-import"
-        else if (dup_imp) reason = "duplicate-import-observation"
-        else if (miss_imp) reason = "missing-import-observation"
-        else reason = "accepted"
-        printf "R\t%s\n", reason
-        for (i = 1; i <= failed_n; i++) printf "F\t%s\n", failed[i]
-        for (i = 1; i <= unexp_n; i++) printf "U\t%s\n", unexp[i]
-        for (i = 1; i <= obs_n; i++) {
-          ref = obs_order[i]; n_v = split(import_verts[ref], vs, ",")
-          ok = (n_v == 1 && (vs[1] in import_done)) ? 1 : 0; bad = 0
-          for (j = 1; j <= n_v; j++) if (vs[j] in import_err) bad = 1
-          printf "O\t%s\t%s\t%d\t%d\n", ref, import_verts[ref], (ok && !bad), bad
-        }
-      }
-    ' "$log_file"
-  )"
-  result="$(
-    printf '%s\n' "$summary" | jq -Rs --argjson native_exit "$native_exit" \
-      --argjson expected "$(printf '%s\n' "$@" | jq -Rn '[inputs | select(length > 0)]')" '
-      split("\n") | map(select(length > 0) | split("\t")) as $rows | ($rows | map(select(.[0] == "R"))[0][1]) as $reason |
-      {accepted: ($reason == "accepted"), reason: $reason, native_exit: $native_exit, expected_imports: $expected,
-       observed_imports: [$rows[] | select(.[0] == "O") | {reference: .[1], vertices: (.[2] | split(",")), completed: (.[3] == "1"), failed: (.[4] == "1")}],
-       unexpected_imports: [$rows[] | select(.[0] == "U") | .[1]], failed_vertices: [$rows[] | select(.[0] == "F") | .[1]]}'
-  )"
-  printf '%s\n' "$result"
-  jq -e '.accepted == true' <<< "$result" > /dev/null
-}
-
 function main() {
   case "${1:-}" in
     resolve)
       shift
       image_cache_resolve "" "$@"
       ;;
-    check-progress)
-      shift
-      image_cache_check_progress "$@"
-      ;;
     -h | --help | help)
       printf '%s\n' \
-        'Usage: layer-cache.sh resolve [--cache-decoder ABSOLUTE_PATH] [--cacert PATH] [--body-out PATH] [--allow-http-loopback] TAG_REFERENCE' \
-        '       layer-cache.sh check-progress LOG NATIVE_EXIT [EXPECTED_DIGEST_REFERENCE...]'
+        'Usage: layer-cache.sh resolve [--cache-decoder ABSOLUTE_PATH] [--cacert PATH] [--body-out PATH] [--allow-http-loopback] TAG_REFERENCE'
       ;;
-    *) fail "Expected resolve or check-progress; use --help." ;;
+    *) fail "Expected resolve; use --help." ;;
   esac
 }
 

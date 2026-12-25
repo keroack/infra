@@ -354,73 +354,6 @@ func imgPipeRemoteFixture(t testing.TB, dir string) (map[string]string, string, 
 	return env, exports, args
 }
 
-type imgPipeFakeCurlOptions struct {
-	Authority  string
-	Status     int
-	Body       *string
-	ExitCode   int
-	ConfigData map[string]any
-}
-
-func imgPipeInstallFakeCurl(t testing.TB, dir string, env map[string]string, opts imgPipeFakeCurlOptions) (map[string]string, string, string) {
-	t.Helper()
-	tools := imgPipePathEntry0(env)
-	imgPipeWriteStubShim(t, tools, "curl", "curl")
-
-	status := opts.Status
-	if status == 0 {
-		status = 200
-	}
-	var body string
-	if opts.Body != nil {
-		body = *opts.Body
-	} else {
-		defaultBody, err := json.Marshal(map[string]any{
-			"schemaVersion": 2,
-			"mediaType":     "application/vnd.oci.image.manifest.v1+json",
-			"config": map[string]any{
-				"mediaType": "application/vnd.buildkit.cacheconfig.v0",
-				"digest":    "sha256:" + strings.Repeat("d", 64),
-				"size":      12,
-			},
-			"layers": []any{},
-		})
-		if err != nil {
-			t.Fatalf("marshal default curl body: %v", err)
-		}
-		body = string(defaultBody)
-	}
-	digest := "sha256:" + imgPipeSHA256Hex(body)
-	controlPath := filepath.Join(dir, "curl-control.json")
-	infratest.WriteJSON(t, controlPath, map[string]any{
-		"status":    status,
-		"body":      body,
-		"exit_code": opts.ExitCode,
-	})
-	curlLog := filepath.Join(dir, "curl-log.json")
-	dockerConfig := filepath.Join(dir, "docker-config")
-	if err := os.MkdirAll(dockerConfig, 0o700); err != nil {
-		t.Fatalf("mkdir %s: %v", dockerConfig, err)
-	}
-	_ = os.Chmod(dockerConfig, 0o700)
-	token := base64.StdEncoding.EncodeToString([]byte("cache-robot:fake-canary-secret"))
-	payload := opts.ConfigData
-	if payload == nil {
-		payload = map[string]any{
-			"auths": map[string]any{
-				opts.Authority: map[string]any{"auth": token},
-			},
-		}
-	}
-	infratest.WriteJSON(t, filepath.Join(dockerConfig, "config.json"), payload)
-	updated := infratest.MergeEnv(env, map[string]string{
-		"DOCKER_CONFIG":     dockerConfig,
-		"FAKE_CURL_CONTROL": controlPath,
-		"FAKE_CURL_LOG":     curlLog,
-	})
-	return updated, curlLog, digest
-}
-
 func imgPipeStagedRemoteFixture(t testing.TB, dir string) (map[string]string, string, string, []string) {
 	t.Helper()
 	authority := "registry.example.invalid:18443"
@@ -464,15 +397,7 @@ func imgPipeStagedRemoteFixture(t testing.TB, dir string) (map[string]string, st
 
 func imgPipeImageArguments(t testing.TB, repository, action string, extra ...string) []string {
 	t.Helper()
-	var decoder []string
-	if action == "build" && slices.Contains(extra, "--layer-cache") && !slices.Contains(extra, "--cache-decoder") {
-		decoder = infratest.CacheDecoderOptions(t, "")
-	}
-	args := make([]string, 0, 5+len(extra)+len(decoder))
-	args = append(args, action, "--repository-root", filepath.ToSlash(repository), "--git-ref", "refs/heads/main")
-	args = append(args, extra...)
-	args = append(args, decoder...)
-	return args
+	return append([]string{action, "--repository-root", filepath.ToSlash(repository), "--git-ref", "refs/heads/main"}, extra...)
 }
 
 func imgPipeInvoke(t testing.TB, repository string, env map[string]string, action string, args ...string) infratest.CmdResult {
@@ -810,27 +735,34 @@ func imgPipeInterruptBash(t testing.TB, script string, args []string, cwd string
 	}
 }
 
-type imgPipeResolvedCacheFixture struct {
+// imgPipeFaultyChecksum puts a sha256sum before env's tools that fails on the sample's bytes at one stage.
+func imgPipeFaultyChecksum(t testing.TB, dir string, env map[string]string, sample, fired, stage, fault string) map[string]string {
+	t.Helper()
+	realSHA := strings.TrimSpace(infratest.RunCmd(t, infratest.CmdOptions{Dir: dir}, infratest.RequireBash(t), "-c", `type -P sha256sum`).Stdout)
+	imgPipeWriteStubShim(t, imgPipePathEntry0(env), "sha256sum", "sha256sum")
+	return map[string]string{
+		"IMGPIPE_REAL_SHA256SUM": realSHA,
+		"IMGPIPE_SHA_SAMPLE":     sample,
+		"IMGPIPE_SHA_FIRED":      fired,
+		"IMGPIPE_SHA_STAGE":      stage,
+		"IMGPIPE_SHA_FAULT":      fault,
+	}
+}
+
+type imgPipeArchiveBuild struct {
 	Repository string
 	Env        map[string]string
 	Exports    string
 	Args       []string
-	Prefix     string
-	Digest     string
 }
 
-func imgPipeNewResolvedCache(t testing.TB, dir string) imgPipeResolvedCacheFixture {
+func imgPipeNewArchiveBuild(t testing.TB, dir string) imgPipeArchiveBuild {
 	t.Helper()
 	repository := imgPipeImageFixture(t, dir)
 	env, exports, args := imgPipeRemoteFixture(t, dir)
-	prefix := "registry.example.invalid/build-cache/org/repo"
-	env, _, digest := imgPipeInstallFakeCurl(t, dir, env, imgPipeFakeCurlOptions{
-		Authority: "registry.example.invalid",
-	})
-	buildArgs := append(slices.Clone(args), "--layer-cache", prefix)
-	control := imgPipeInvoke(t, repository, env, "build", buildArgs...)
+	control := imgPipeInvoke(t, repository, env, "build", args...)
 	if control.ExitCode != 0 {
-		t.Fatalf("resolved cache setup failed: %s", control.Stderr)
+		t.Fatalf("archive build setup failed: %s", control.Stderr)
 	}
 	doc := imgPipeUnmarshalJSONMap(t, control.Stdout)
 	published := imgPipeMapAt(t, doc, "export", "archives")
@@ -858,13 +790,11 @@ func imgPipeNewResolvedCache(t testing.TB, dir string) imgPipeResolvedCacheFixtu
 	if err := os.Remove(env["PIPELINE_DOCKER_LOG"]); err != nil {
 		t.Fatalf("remove docker log: %v", err)
 	}
-	return imgPipeResolvedCacheFixture{
+	return imgPipeArchiveBuild{
 		Repository: repository,
 		Env:        env,
 		Exports:    exports,
 		Args:       args,
-		Prefix:     prefix,
-		Digest:     digest,
 	}
 }
 
@@ -1108,8 +1038,6 @@ func main() {
 		runNerdctl(filepath.Base(argv0), args)
 	case "remote":
 		runRemote(filepath.Base(argv0), args)
-	case "curl":
-		runCurl(args)
 	case "staged-buildx":
 		runStagedBuildx(filepath.Base(argv0), args)
 	case "staged-curl":
@@ -1181,22 +1109,6 @@ func envOrNil(key string) any {
 		return v
 	}
 	return nil
-}
-
-func printCacheImportProgress(target map[string]any) {
-	list, ok := target["cache-from"].([]any)
-	if !ok {
-		return
-	}
-	for _, raw := range list {
-		entry, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		if ref, ok := entry["ref"].(string); ok {
-			fmt.Fprintf(os.Stderr, "#4 importing cache manifest from %s\n#4 DONE 0.0s\n", ref)
-		}
-	}
 }
 
 func runDocker(args []string) {
@@ -1289,9 +1201,6 @@ func runDocker(args []string) {
 					name: map[string]any{"containerimage.digest": "sha256:" + strings.Repeat("a", 64)},
 				})
 				_ = os.WriteFile(metadataPath, meta, 0o644)
-			}
-			if slices.Contains(args, "--progress=plain") {
-				printCacheImportProgress(target)
 			}
 		}
 	} else if len(args) >= 2 && (args[0] == "image" || args[0] == "manifest") && args[1] == "inspect" {
@@ -1606,11 +1515,6 @@ func runRemote(client string, args []string) {
 				}
 			}
 			record["env_secret_names"] = secretNames
-			if progress := os.Getenv("FAKE_BAKE_PROGRESS"); progress != "" {
-				fmt.Fprint(os.Stderr, strings.ReplaceAll(progress, "__TARGET__", name))
-			} else if slices.Contains(args, "--progress=plain") {
-				printCacheImportProgress(target)
-			}
 			digest := os.Getenv("FAKE_IMAGE_DIGEST")
 			if digest == "" {
 				digest = "sha256:" + strings.Repeat("c", 64)
@@ -1672,67 +1576,6 @@ func runRemote(client string, args []string) {
 		finish(91)
 	}
 	finish(0)
-}
-
-func runCurl(args []string) {
-	configBytes, _ := io.ReadAll(os.Stdin)
-	type curlControl struct {
-		Status       int     ` + "`json:\"status\"`" + `
-		Body         string  ` + "`json:\"body\"`" + `
-		ExitCode     int     ` + "`json:\"exit_code\"`" + `
-		HeaderDigest *string ` + "`json:\"header_digest\"`" + `
-	}
-	b, err := os.ReadFile(os.Getenv("FAKE_CURL_CONTROL"))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	var ctrl curlControl
-	if err := json.Unmarshal(b, &ctrl); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if ctrl.Status == 0 {
-		ctrl.Status = 200
-	}
-	logPath := os.Getenv("FAKE_CURL_LOG")
-	var records []map[string]any
-	if existing, err := os.ReadFile(logPath); err == nil {
-		_ = json.Unmarshal(existing, &records)
-	}
-	authPresent := false
-	for line := range strings.SplitSeq(string(configBytes), "\n") {
-		if strings.Contains(line, "Authorization:") {
-			authPresent = true
-			break
-		}
-	}
-	records = append(records, map[string]any{
-		"args":          args,
-		"auth_present":  authPresent,
-		"sslkeylogfile": envOrNil("SSLKEYLOGFILE"),
-	})
-	recBytes, _ := json.Marshal(records)
-	_ = os.WriteFile(logPath, recBytes, 0o644)
-
-	outputPath := argAfter(args, "--output")
-	_ = os.WriteFile(outputPath, []byte(ctrl.Body), 0o644)
-	if hdrPath := argAfter(args, "--dump-header"); hdrPath != "" {
-		digest := "sha256:" + sha256Hex([]byte(ctrl.Body))
-		headerDigest := digest
-		if ctrl.HeaderDigest != nil {
-			headerDigest = *ctrl.HeaderDigest
-		}
-		headers := fmt.Sprintf("HTTP/1.1 %d OK\r\n", ctrl.Status)
-		if headerDigest != "" {
-			headers += fmt.Sprintf("Docker-Content-Digest: %s\r\n", headerDigest)
-		}
-		_ = os.WriteFile(hdrPath, []byte(headers), 0o644)
-	}
-	fmt.Printf("%d", ctrl.Status)
-	if ctrl.ExitCode != 0 {
-		os.Exit(ctrl.ExitCode)
-	}
 }
 
 func stagedManifestFor(targetName string, platforms []any, salt string) (string, string) {
@@ -1814,9 +1657,7 @@ func runStagedBuildx(client string, args []string) {
 			record["ssl_cert_file"] = envOrNil("SSL_CERT_FILE")
 			_, hasDAC := os.LookupEnv("DOCKER_AUTH_CONFIG")
 			record["docker_auth_config_present"] = hasDAC
-			if slices.Contains(args, "--progress=plain") {
-				printCacheImportProgress(target)
-			}
+			record["ssl_key_log_present"] = os.Getenv("SSLKEYLOGFILE") != ""
 			outputs := target["output"].([]any)
 			out := outputs[0].(map[string]any)
 			platforms, _ := target["platforms"].([]any)
@@ -1874,6 +1715,8 @@ func runStagedCurl(args []string) {
 	records = append(records, map[string]any{
 		"url":          rawURL,
 		"ref":          ref,
+		"args":         args,
+		"ssl_key_log_present": os.Getenv("SSLKEYLOGFILE") != "",
 		"auth_present": strings.Contains(string(configBytes), "Authorization:"),
 	})
 	recBytes, _ := json.Marshal(records)

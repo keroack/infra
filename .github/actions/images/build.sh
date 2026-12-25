@@ -60,28 +60,16 @@ cache_project="${KEROACK_LAYER_CACHE_PROJECT:-}"
 cache_authfile="${KEROACK_LAYER_CACHE_AUTHFILE:-}"
 cache_ca="${KEROACK_LAYER_CACHE_CA:-}"
 stage_project="${KEROACK_IMAGE_STAGE_PROJECT:-}"
-staged_mode=false
-if [[ -n "$stage_project" ]]; then
-  staged_mode=true
-fi
-if [[ "$staged_mode" == true || -n "$cache_project" || -n "$cache_authfile" || -n "$cache_ca" ]]; then
-  if [[ "$staged_mode" == true ]]; then
-    [[ "$CLIENT" == remote && "${ACT:-}" != true && "$GIT_REF" == refs/heads/main &&
-      ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "${GITHUB_EVENT_NAME:-}" == workflow_run) ]] ||
-      die 'Staged image transport requires remote non-act main push, workflow_dispatch, or workflow_run.'
-    [[ -n "$cache_authfile" && -n "$cache_ca" ]] ||
-      die 'KEROACK_IMAGE_STAGE_PROJECT requires KEROACK_LAYER_CACHE_AUTHFILE and KEROACK_LAYER_CACHE_CA.'
-    # shellcheck source=tools/internal/images/layer-cache.sh
-    source "$GITHUB_ACTION_PATH/../../../tools/internal/images/layer-cache.sh"
-    image_cache_validate_prefix "$stage_project" ||
-      die 'Invalid KEROACK_IMAGE_STAGE_PROJECT repository prefix.'
-  else
-    [[ -n "$cache_project" && -n "$cache_authfile" ]] ||
-      die 'KEROACK_LAYER_CACHE_PROJECT and KEROACK_LAYER_CACHE_AUTHFILE must be set together.'
-    [[ "$CLIENT" == remote && "${ACT:-}" != true && "$GIT_REF" == refs/heads/main &&
-      ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "${GITHUB_EVENT_NAME:-}" == workflow_run) ]] ||
-      die 'Explicit layer caching requires remote non-act main push, workflow_dispatch, or workflow_run.'
-  fi
+if [[ -n "$stage_project$cache_project$cache_authfile$cache_ca" ]]; then
+  [[ -n "$stage_project" && -n "$cache_authfile" && -n "$cache_ca" ]] ||
+    die 'KEROACK_IMAGE_STAGE_PROJECT, KEROACK_LAYER_CACHE_AUTHFILE and KEROACK_LAYER_CACHE_CA must be set together.'
+  [[ "$CLIENT" == remote && "${ACT:-}" != true && "$GIT_REF" == refs/heads/main &&
+    ("${GITHUB_EVENT_NAME:-}" == push || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "${GITHUB_EVENT_NAME:-}" == workflow_run) ]] ||
+    die 'Staged image transport requires remote non-act main push, workflow_dispatch, or workflow_run.'
+  # shellcheck source=tools/internal/images/layer-cache.sh
+  source "$GITHUB_ACTION_PATH/../../../tools/internal/images/layer-cache.sh"
+  image_cache_validate_prefix "$stage_project" ||
+    die 'Invalid KEROACK_IMAGE_STAGE_PROJECT repository prefix.'
   repo_lower="${GITHUB_REPOSITORY:-}"
   repo_lower="${repo_lower,,}"
   owner="${repo_lower%%/*}"
@@ -90,19 +78,13 @@ if [[ "$staged_mode" == true || -n "$cache_project" || -n "$cache_authfile" || -
     die 'GITHUB_REPOSITORY must be a canonical owner/repository identity.'
   [[ -f "$cache_authfile" && -r "$cache_authfile" ]] ||
     die 'KEROACK_LAYER_CACHE_AUTHFILE must name a readable credential file.'
-  [[ -n "$cache_ca" && -f "$cache_ca" && -r "$cache_ca" ]] ||
+  [[ -f "$cache_ca" && -r "$cache_ca" ]] ||
     die 'KEROACK_LAYER_CACHE_CA must name a readable CA-bundle file.'
   auth_dir="$(mktemp -d "$RUNNER_TEMP/.keroack-layer-cache.XXXXXX")"
   chmod 700 -- "$auth_dir"
   (umask 077 && install -m 0600 -- "$cache_authfile" "$auth_dir/config.json")
-  if [[ -n "$cache_project" ]]; then
-    if [[ "$staged_mode" == true && "${KEROACK_LAYER_CACHE_MODE:-}" == ro ]]; then
-      arguments+=(--layers-from "$cache_project/$repo_lower/ci")
-    else
-      arguments+=(--layer-cache "$cache_project/$repo_lower")
-    fi
-  fi
-  [[ "$staged_mode" != true ]] || arguments+=(--stage-prefix "$stage_project/$repo_lower")
+  [[ -z "$cache_project" ]] || arguments+=(--layers-from "$cache_project/$repo_lower/ci")
+  arguments+=(--stage-prefix "$stage_project/$repo_lower")
   cli_env=(-u DOCKER_AUTH_CONFIG -u KEROACK_LAYER_CACHE_AUTHFILE
     "DOCKER_CONFIG=$auth_dir" "KEROACK_LAYER_CACHE_CA=$cache_ca")
 fi
@@ -134,14 +116,14 @@ if [[ "$CLIENT" == remote ]]; then
   mkdir -m 0700 -- "$directory"
   receipt="$directory/images-receipt.json"
   for target in "${selected_targets[@]}"; do
-    if [[ "$staged_mode" != true ]]; then
+    if [[ -z "$stage_project" ]]; then
       archives+=("$directory/$target.oci.tar")
     fi
     if [[ "$explicit_targets" == true ]]; then
       arguments+=(--target "$target")
     fi
   done
-  if [[ "$staged_mode" == true ]]; then
+  if [[ -n "$stage_project" ]]; then
     arguments+=(--buildkit-host "${BUILDKIT_HOST:-}" --buildx-binary "$buildx")
   else
     arguments+=(--buildkit-host "${BUILDKIT_HOST:-}" --export-directory "$directory"
@@ -175,7 +157,7 @@ jq -se 'length == 1 and (.[0] | type == "object" and .schema == 1 and (.images |
 record="receipt=$receipt"
 if [[ "$CLIENT" == remote ]]; then
   targets_json="$(jq "${jq_binary[@]}" -cn '$ARGS.positional' --args -- "${selected_targets[@]}")"
-  if [[ "$staged_mode" == true ]]; then
+  if [[ -n "$stage_project" ]]; then
     stage_prefix="$stage_project/$repo_lower"
     jq "${jq_binary[@]}" -e --argjson targets "$targets_json" '
       (.images | keys) == $targets and (.export.staged | keys) == $targets and
