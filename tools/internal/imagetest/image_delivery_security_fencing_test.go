@@ -1188,7 +1188,7 @@ func TestHeavyRestoreRequiresPullableMembers(t *testing.T) {
 	for _, name := range []string{imgDelivName, imgDelivWorker, other} {
 		ref := fmt.Sprintf("docker://%s/%s/%s@%s", imgDelivHarbor, imgDelivProject, name, roots[name])
 		inspection := []string{"inspect", "--raw", "--no-creds", ref}
-		pull := []string{"validate", "keys=", "--fast", "--remote", strings.TrimPrefix(ref, "docker://")}
+		pull := []string{"validate", "keys=", "--fast", "--platform", "linux/amd64", "--remote", strings.TrimPrefix(ref, "docker://")}
 		tagCheck := []string{"inspect", "--raw", "--no-creds", fmt.Sprintf("docker://%s/%s/%s:%s", imgDelivHarbor, imgDelivProject, name, imgDelivC3)}
 		tcIdx := imgDelivSliceIndexOf(calls, tagCheck)
 		insIdx := imgDelivSliceIndexOf(calls, inspection)

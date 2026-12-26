@@ -938,7 +938,8 @@ type skopeoConfig struct {
 	OmitOCIBlob            map[string]string ` + "`json:\"omit_oci_blob,omitempty\"`" + `
 	OmitRegistryBlob       map[string]string ` + "`json:\"omit_registry_blob,omitempty\"`" + `
 	Digestfile             string            ` + "`json:\"digestfile,omitempty\"`" + `
-	Dropped                int               ` + "`json:\"dropped,omitempty\"`" + ` // connections each command loses before one holds
+	Dropped                int               ` + "`json:\"dropped,omitempty\"`" + ` // connections each read loses before one holds
+	CalledIndex            string            ` + "`json:\"called_index,omitempty\"`" + ` // the host that labels every image an index
 }
 
 func parseRef(text string) (host, repo, tag string, hasTag bool, dig string) {
@@ -1133,7 +1134,7 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		}
 		var descs []map[string]any
 		isIndex := false
-		if children, ok := manifest["manifests"].([]any); ok && len(children) > 0 {
+		if children, ok := manifest["manifests"].([]any); ok && manifest["mediaType"] != "application/vnd.oci.image.manifest.v1+json" {
 			isIndex = true
 			for _, c := range children {
 				if m, ok := c.(map[string]any); ok {
@@ -1173,7 +1174,10 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		fail("unexpected skopeo operation: []", 91)
 	}
 	op := args[0]
-	if op != "validate" && cfg.Dropped > retries {
+	if op == "copy" && retries != 0 {
+		fail("a copy tried again can replace a tag that another writer set meanwhile", 91)
+	}
+	if op != "validate" && op != "copy" && cfg.Dropped > retries {
 		fail("pinging container registry: EOF", 1)
 	}
 	if cfg.Fail != "" {
@@ -1255,6 +1259,30 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		}
 		keys := os.Getenv("REGISTRY_AUTH_FILE")
 		host, data := manifestOf(args[len(args)-1], keys, keys != "", "", false)
+		// As crane does: an index is checked whole, or its image of one platform alone; one without images passes.
+		var index struct {
+			MediaType string
+			Manifests []struct {
+				Digest   string
+				Platform struct{ OS, Architecture string }
+			}
+		}
+		_ = json.Unmarshal(data, &index)
+		called := strings.HasSuffix(index.MediaType, ".index.v1+json") || cfg.CalledIndex == host
+		platform, chosen := optVal(args, "--platform")
+		if chosen && called {
+			data = nil
+			for _, image := range index.Manifests {
+				if image.Platform.OS+"/"+image.Platform.Architecture == platform {
+					data = readBlob(host, image.Digest)
+				}
+			}
+			if data == nil {
+				fail("reading image: no child with platform "+platform, 1)
+			}
+		} else if called && len(index.Manifests) == 0 {
+			return
+		}
 		closure(data, func(d string) []byte { return readBlob(host, d) })
 
 	case "copy":

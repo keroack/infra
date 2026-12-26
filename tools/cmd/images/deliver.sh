@@ -523,15 +523,18 @@ function prepare() {
 
 # skopeo, its standard error kept for the last line a refusal names. The harbor URL's scheme is the
 # TLS mode of every read and write at both registries: http, which only a rehearsal uses, verifies
-# nothing. One lost connection among hundreds must not end a pass, so skopeo tries twice more; it
-# repeats no answer that says an image is absent or a key is refused.
+# nothing. One lost connection among hundreds must not end a pass, so a read is tried twice more; skopeo
+# repeats no answer that says an image is absent or a key is refused. A copy is never tried again: it
+# would replace a tag that another writer set after this pass found it absent.
 function copy_tool() {
-  local -a tls=()
-  if [[ "$SCHEME" == http ]]; then
-    tls=(--tls-verify=false)
-    [[ "$1" != copy ]] || tls=(--src-tls-verify=false --dest-tls-verify=false)
+  local -a options=(--retry-times 2)
+  [[ "$1" != copy ]] || options=()
+  if [[ "$SCHEME" == http && "$1" == copy ]]; then
+    options=(--src-tls-verify=false --dest-tls-verify=false)
+  elif [[ "$SCHEME" == http ]]; then
+    options+=(--tls-verify=false)
   fi
-  registry_tool skopeo "$1" --retry-times 2 "${tls[@]}" "${@:2}"
+  registry_tool skopeo "$1" "${options[@]}" "${@:2}"
 }
 
 function registry_tool() { # command
@@ -543,11 +546,25 @@ function registry_tool() { # command
 }
 
 # An image is whole for a reader who gets its manifests and configurations and is told that every layer
-# stands. skopeo can learn that of a layer only by downloading it.
-function image_stands() { # digest
+# stands. skopeo can learn that of a layer only by downloading it. A registry that is wrong about a layer
+# delays the machine that pulls it, which hashes every byte. crane goes by the label of each answer, and
+# passes one labelled an index that names no image: asked for a platform, it refuses that one, but checks
+# a single image of a true index, so the verified manifest names each here.
+function image_stands() { # digest manifest
+  local images="$1" image
   local -a tls=()
   [[ "$SCHEME" != http ]] || tls=(--insecure)
-  REGISTRY_AUTH_FILE="$KEYS" registry_tool crane validate --fast "${tls[@]}" --remote "$IMAGE@$1" > /dev/null
+  if is_index "$2"; then
+    images="$(jq -er '.manifests[].digest' "$2")" || return
+  else
+    LAST="$(document_fault "$2" "its manifest" "($EXACT)"' // (select((.manifests // []) != []) | "its manifest names other images")')" ||
+      LAST="its manifest is not one JSON object"
+    [[ -z "$LAST" ]] || return 1
+  fi
+  while IFS= read -r image; do
+    REGISTRY_AUTH_FILE="$KEYS" registry_tool crane validate --fast --platform linux/amd64 "${tls[@]}" --remote "$IMAGE@$image" \
+      > /dev/null || return
+  done <<< "$images"
 }
 
 # Registry reads, with the table's reader form selected only for member verification pulls.
@@ -778,13 +795,11 @@ list it: $ACCEPTED_TEXT"
 list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror"
           fi
           ;;
-        "restore absent served" | "restore deleted served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
-        "pass deleted served" | "pass served absent" | "restore served absent" | "restore lost served" | "restore lost absent") ;;
+        "restore absent served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
+        "pass served absent" | "restore served absent" | "restore lost served" | "restore lost absent") ;;
       esac
-      # A record lands after its images, so one that Harbor still holds says that it deleted the image, for its age.
-    done < <(jq -r --arg name "$name" '.[$name] as $r | ($r.harbor + $r.mirror | keys[]) as $tag | ($tag + ".delivery") as $record
-      | [$tag, ($r.harbor | if has($tag) then (if .[$tag] then "served", .[$tag] else "lost", "-" end)
-          elif .[$record] != null and .[$record] == $r.mirror[$record] then "deleted", "-" else "absent", "-" end),
+    done < <(jq -r --arg name "$name" '.[$name] as $r | ($r.harbor + $r.mirror | keys[]) as $tag
+      | [$tag, ($r.harbor | if has($tag) then (if .[$tag] then "served", .[$tag] else "lost", "-" end) else "absent", "-" end),
          ($r.mirror | if has($tag) then "served", .[$tag] else "absent", "-" end)] | @tsv' <<< "$REPOSITORIES")
   done
   if [[ -n "$approved" ]]; then
@@ -2702,7 +2717,7 @@ function reader_pull() { # side name digest [record]
     fi
   fi
   if ((status == 0)) && [[ "$kind" == image ]]; then
-    image_stands "$digest" || status=$?
+    image_stands "$digest" "$manifest" || status=$?
   elif ((status == 0)); then
     mkdir -p -- "$directory"
     copy_tool copy --all --preserve-digests "${SOURCE[@]}" "docker://$IMAGE@$digest" "oci:$directory" \

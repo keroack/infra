@@ -834,23 +834,13 @@ func TestHeavyARecordRefusedInSurveyFencesItsSiblingsButOtherSetsRestore(t *test
 
 func TestHeavyRestoreSeedsOnlySelectedCommit(t *testing.T) {
 	t.Parallel()
-	t.Run("Harbor never had it", func(t *testing.T) { restoresOnlyTheSelectedCommit(t, false) })
-	t.Run("Harbor deleted it for its age and kept its record", func(t *testing.T) { restoresOnlyTheSelectedCommit(t, true) })
-}
-
-func restoresOnlyTheSelectedCommit(t *testing.T, deleted bool) {
-	t.Parallel()
 	p := imgDelivNewPublisher(t)
 	for _, commit := range []string{imgDelivC2, imgDelivC3} {
 		root := p.seed("ghcr.io", commit, imgDelivDualIndex(t, "complete"), false)
 		delivery := imgDelivCompactJSONBytes(t, map[string]any{
 			"images": []any{map[string]any{"harbor": imgDelivHarborImage + ":" + commit, "digest": root}},
 		})
-		record := imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil)
-		p.seed("ghcr.io", commit+".delivery", record, false)
-		if deleted && commit == imgDelivC3 {
-			p.seed(imgDelivHarbor, commit+".delivery", record, false)
-		}
+		p.seed("ghcr.io", commit+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil), false)
 	}
 	for _, invalid := range [][]string{{"--restore-commit", imgDelivC3}, {"--restore", "--restore-commit", "abc"}} {
 		if result := p.survey(nil, invalid...); result.ExitCode == 0 || !strings.Contains(result.Stderr, "--restore-commit requires --restore and a full commit SHA") {
@@ -1387,6 +1377,35 @@ func TestHeavyMatchingRecordManifestsNeedReadableAttachmentsForDelivery(t *testi
 				}
 			})
 		}
+	}
+}
+
+// Go, and so crane, reads a field in any letter case.
+func TestHeavyRestoreRefusesAMemberThatNamesOtherImages(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"manifests", "Manifests"} {
+		t.Run(field, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			other := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("complete")})
+			p.seed(imgDelivHarbor, "other", other, false)
+			entry := imgDelivDescriptor(imgDelivManifest, other.manifest)
+			entry["platform"] = map[string]any{"os": "linux", "architecture": "amd64"}
+			img := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("lost"), manifestExtra: map[string]any{field: []any{entry}}})
+			root := p.seed(imgDelivHarbor, imgDelivC3, img, false)
+			p.seed("ghcr.io", imgDelivC3, img, false)
+			infratest.WriteText(t, filepath.Join(p.registries, imgDelivHarbor, "lost", strings.TrimPrefix(imgDelivDigest([]byte("lost")), "sha256:")), "")
+			delivery := imgDelivCompactJSONBytes(t, map[string]any{"images": []any{map[string]any{"harbor": imgDelivHarborImage + ":" + imgDelivC3, "digest": root}}})
+			p.seed("ghcr.io", imgDelivC3+".delivery", imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, delivery}}, nil), false)
+			p.skopeoControl(map[string]any{"called_index": imgDelivHarbor})
+			if res := p.survey(nil, "--restore"); res.ExitCode != 0 {
+				t.Fatalf("survey failed: %s", res.Stderr)
+			}
+			res := p.importCmd(nil, "--restore")
+			if _, restored := p.tag(imgDelivHarbor, imgDelivC3+".delivery"); res.ExitCode != 1 || restored {
+				t.Fatalf("exit %d, record restored %t, %v", res.ExitCode, restored, p.document("import")["words"])
+			}
+		})
 	}
 }
 

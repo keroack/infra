@@ -1060,6 +1060,61 @@ func TestHeavyThePassDeliversOverConnectionsThatDrop(t *testing.T) {
 	}
 }
 
+func TestHeavyThePassDeliversNoImageThatTheMirrorHoldsInPart(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		dual, other bool
+		changes     map[string]any
+		says        string
+	}{
+		"an image that the mirror labels as an index":      {false, false, map[string]any{"called_index": "ghcr.io"}, "cannot pull it from the mirror"},
+		"one whose manifest names another, complete image": {false, true, map[string]any{"called_index": "ghcr.io"}, "names other images"},
+		"the second image of an index":                     {true, false, map[string]any{}, "cannot pull it from the mirror"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			archive := imgDelivOCIArchiveOpts{image: imgDelivOCIImageOpts{layer: []byte("arm64")}}
+			var img imgDelivImage
+			if tc.other {
+				other := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("complete")})
+				p.seed("ghcr.io", "other", other, false)
+				entry := imgDelivDescriptor(imgDelivManifest, other.manifest)
+				entry["platform"] = map[string]any{"os": "linux", "architecture": "amd64"}
+				archive.image.manifestExtra = map[string]any{"manifests": []any{entry}}
+			}
+			if tc.dual {
+				img = imgDelivDualIndex(t, "unavailable layer")
+				archive = imgDelivOCIArchiveOpts{rootedImage: &img}
+				infratest.WriteText(t, p.table, infratest.ReadText(t, p.table)+fmt.Sprintf("profile %s dual\n", imgDelivName))
+			}
+			gh := imgDelivNewOfflineGitHub(t)
+			builds := imgDelivNewBuilds(t, gh, p.root, "none", nil, "", "")
+			builds.qualify(103, imgDelivC3, imgDelivBuildOpts{archive: &archive})
+			if tc.dual {
+				imgDelivAttachDualReceipt(t, builds, 103, imgDelivC3, imgDelivName, img, builds.archives[103])
+			}
+			builds.serve(imgDelivC3)
+			imgDelivOfflineDeliveryRoutes(t, p, gh)
+			if res := p.survey(nil); res.ExitCode != 0 {
+				t.Fatalf("survey failed: %s", res.Stderr)
+			}
+			if words := imgDelivWords(p.fetched(gh), "refused"); len(words) != 0 {
+				t.Fatalf("fetch refused %v", words)
+			}
+			refused := imgDelivWords(p.imported(), "refused")
+			tc.changes["omit_registry_blob"] = map[string]string{"ghcr.io": imgDelivDigest([]byte("arm64"))}
+			p.skopeoControl(tc.changes)
+			res, doc := p.mirrored()
+			refused = append(refused, imgDelivWords(doc, "refused")...)
+			if res.ExitCode != 1 || len(refused) != 1 || !strings.Contains(refused[0], tc.says) {
+				t.Fatalf("exit %d, refused %v: %s", res.ExitCode, refused, res.Stderr)
+			}
+			imgDelivAssertJSONEqual(t, doc["delivered"], []any{})
+		})
+	}
+}
+
 func TestHeavySurveyReadsTagsSideBySide(t *testing.T) {
 	t.Parallel()
 	p := imgDelivNewPublisher(t)

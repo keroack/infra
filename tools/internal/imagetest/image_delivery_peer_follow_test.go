@@ -762,55 +762,6 @@ func TestHeavyNonPeerRegionStillHoldsPassAbsentServed(t *testing.T) {
 	}
 }
 
-// Harbor keeps the record of an image that it deletes for its age, and the mirror keeps both: the record says
-// that the image was here, so no pass brings it back or holds it.
-func TestHeavyAnImageDeletedFromHarborStaysDeletedWhileItsRecordStands(t *testing.T) {
-	t.Parallel()
-	record := func(commit string) imgDelivImage {
-		return imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"` + commit + `"}`)}}, nil)
-	}
-	for _, tc := range []struct {
-		name     string
-		follower bool
-		inHarbor string
-		held     int
-	}{
-		{"where images are built", false, "c0", 0},
-		{"where images are copied from the mirror", true, "c0", 0},
-		{"another record says nothing", false, "c1", 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			p := imgDelivNewPublisher(t)
-			gh := imgDelivNewOfflineGitHub(t)
-			if tc.follower {
-				imgDelivWritePeerFollowerTable(t, p, []string{imgDelivName}, "checks", true)
-			} else {
-				infratest.WriteText(t, p.table, strings.Join(p.tableLines(imgDelivTableOpts{form: "checks"}), "\n")+"\n")
-			}
-			p.seed("ghcr.io", imgDelivC0, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("an old image")}), false)
-			p.seed("ghcr.io", imgDelivC0+".delivery", record("c0"), false)
-			p.seed(imgDelivHarbor, imgDelivC0+".delivery", record(tc.inHarbor), false)
-			builds := imgDelivNewBuilds(t, gh, p.root, "checks", nil, "", "")
-			builds.serve(imgDelivC0)
-			imgDelivOfflineDeliveryRoutes(t, p, gh)
-
-			start := len(p.calls())
-			if res, _ := p.fullPass(gh); res.ExitCode != min(tc.held, 1) {
-				t.Fatalf("exit %d:\n%s", res.ExitCode, res.Stderr)
-			}
-			survey := p.document("survey")
-			if got := imgDelivWords(survey, "held"); len(got) != tc.held {
-				t.Fatalf("held %q, want %d", got, tc.held)
-			}
-			imgDelivAssertJSONEqual(t, survey["restores"], []any{})
-			if writes := p.writes(start); len(writes) != 0 {
-				t.Fatalf("wrote %v", writes)
-			}
-		})
-	}
-}
-
 // Peer-follower import refuses (never misclassifies as held with an empty digest) when Harbor
 // copy or post-copy readback fails, fencing sibling members and delivery records for that set,
 // while preserving held classification for a genuine conflicting digest on readback.
@@ -1108,5 +1059,37 @@ func TestHeavyPeerFollowerRefusesOlderPartialDeliveryBehindMirroredNewerCommit(t
 	}
 	if len(p.writes(start)) != 0 {
 		t.Fatalf("expected zero writes, got %v", p.writes(start))
+	}
+}
+
+// A record that stands in Harbor does not say why its image is gone.
+func TestHeavyAnImageMissingFromHarborIsNeverPassedOver(t *testing.T) {
+	t.Parallel()
+	record := imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"c0"}`)}}, nil)
+	for name, tc := range map[string]struct {
+		follower       bool
+		held, restored int
+	}{
+		"held where images are built":               {false, 1, 0},
+		"brought back where the mirror is followed": {true, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			if tc.follower {
+				imgDelivWritePeerFollowerTable(t, p, []string{imgDelivName}, "checks", true)
+			} else {
+				infratest.WriteText(t, p.table, strings.Join(p.tableLines(imgDelivTableOpts{form: "checks"}), "\n")+"\n")
+			}
+			p.seed("ghcr.io", imgDelivC0, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("an image")}), false)
+			for _, host := range []string{"ghcr.io", imgDelivHarbor} {
+				p.seed(host, imgDelivC0+".delivery", record, false)
+			}
+			p.survey(nil)
+			survey := p.document("survey")
+			if held, restores := imgDelivWords(survey, "held"), survey["restores"].([]any); len(held) != tc.held || len(restores) != tc.restored {
+				t.Fatalf("held %q, restores %v", held, restores)
+			}
+		})
 	}
 }
