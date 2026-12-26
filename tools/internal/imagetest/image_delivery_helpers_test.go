@@ -938,6 +938,7 @@ type skopeoConfig struct {
 	OmitOCIBlob            map[string]string ` + "`json:\"omit_oci_blob,omitempty\"`" + `
 	OmitRegistryBlob       map[string]string ` + "`json:\"omit_registry_blob,omitempty\"`" + `
 	Digestfile             string            ` + "`json:\"digestfile,omitempty\"`" + `
+	Dropped                int               ` + "`json:\"dropped,omitempty\"`" + ` // connections each command loses before one holds
 }
 
 func parseRef(text string) (host, repo, tag string, hasTag bool, dig string) {
@@ -990,6 +991,14 @@ func runSkopeo(dir, cfgPath string, args []string) {
 	if err := json.Unmarshal(rawCfg, &cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "parse %s: %v\n", cfgPath, err)
 		os.Exit(91)
+	}
+	retries := 0
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--retry-times" {
+			retries, _ = strconv.Atoi(args[i+1])
+			args = append(append([]string{}, args[:i]...), args[i+2:]...)
+			break
+		}
 	}
 	argsNonNil := args
 	if argsNonNil == nil {
@@ -1164,6 +1173,9 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		fail("unexpected skopeo operation: []", 91)
 	}
 	op := args[0]
+	if op != "validate" && cfg.Dropped > retries {
+		fail("pinging container registry: EOF", 1)
+	}
 	if cfg.Fail != "" {
 		parts := strings.SplitN(cfg.Fail, ":", 3)
 		if len(parts) == 3 && parts[0] == op {

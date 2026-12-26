@@ -523,14 +523,15 @@ function prepare() {
 
 # skopeo, its standard error kept for the last line a refusal names. The harbor URL's scheme is the
 # TLS mode of every read and write at both registries: http, which only a rehearsal uses, verifies
-# nothing.
+# nothing. One lost connection among hundreds must not end a pass, so skopeo tries twice more; it
+# repeats no answer that says an image is absent or a key is refused.
 function copy_tool() {
   local -a tls=()
   if [[ "$SCHEME" == http ]]; then
     tls=(--tls-verify=false)
     [[ "$1" != copy ]] || tls=(--src-tls-verify=false --dest-tls-verify=false)
   fi
-  registry_tool skopeo "$1" "${tls[@]}" "${@:2}"
+  registry_tool skopeo "$1" --retry-times 2 "${tls[@]}" "${@:2}"
 }
 
 function registry_tool() { # command

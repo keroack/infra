@@ -1044,6 +1044,22 @@ func TestHeavyThePassRunAgainWritesNothing(t *testing.T) {
 	}
 }
 
+func TestHeavyThePassDeliversOverConnectionsThatDrop(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	p.skopeoControl(map[string]any{"dropped": 1})
+	gh := imgDelivNewGitHub(t)
+	imgDelivPrepareImport(t, p, gh, imgDelivPrepareImportOpts{})
+	p.imported()
+	res, doc := p.mirrored()
+	if res.ExitCode != 0 || len(imgDelivWords(doc, "refused")) != 0 {
+		t.Fatalf("mirror: exit %d, refused %v: %s", res.ExitCode, imgDelivWords(doc, "refused"), res.Stderr)
+	}
+	if _, ok := p.tag("ghcr.io", imgDelivC3+".delivery"); !ok {
+		t.Fatal("the set was not delivered")
+	}
+}
+
 func TestHeavySurveyReadsTagsSideBySide(t *testing.T) {
 	t.Parallel()
 	p := imgDelivNewPublisher(t)
