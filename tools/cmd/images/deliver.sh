@@ -53,6 +53,8 @@ readonly DENIED='unauthorized|denied|forbidden'
 readonly COMMIT='[0-9a-f]{40}'
 readonly COMMIT_TAG="^($COMMIT)(\.delivery)?$"
 readonly RECORD_TAG="^$COMMIT\.delivery$"
+# A record's second tag at Harbor, by which the region says that it deleted the record's old image.
+readonly RETIRED_TAG="^$COMMIT\.retired$"
 readonly OCI_LAYOUT='{"imageLayoutVersion":"1.0.0"}'
 readonly OCI_INDEX=application/vnd.oci.image.index.v1+json
 readonly OCI_MANIFEST=application/vnd.oci.image.manifest.v1+json
@@ -598,8 +600,8 @@ function denied() { # the read's reference
 
 # A side's tags and the digest it serves for each; Harbor records null for a tag it lists and no
 # longer serves, which skopeo answers with exit status 2.
-function read_side() { # side name
-  local tag digest at status=0
+function read_side() { # side name [again]
+  local tag digest at status=0 gone=""
   local -a tags
   side "$1" "$2"
   copy_tool list-tags "${READ[@]}" "docker://$IMAGE" > "$STEP_DIR/tags.json" || status=$?
@@ -630,7 +632,10 @@ function read_side() { # side name
       status=1 digest="" LAST="an unreadable answer"
       read -r status digest LAST < "$STEP_DIR/read-$tag/answer" || :
       rm -rf -- "$STEP_DIR/read-$tag"
-      if [[ "$1 $status" == "harbor 2" ]]; then
+      # Harbor may have retired a listed tag since the list, which a second list says.
+      if [[ "$MODE $1 ${3:-}" == "pass harbor " ]] && { ((status == 2)) || { ! denied "$IMAGE:$tag" && [[ "${LAST,,}" =~ $ABSENT ]]; }; }; then
+        gone=true
+      elif [[ "$1 $status" == "harbor 2" ]]; then
         digest="" && printf '%s\n' "$LAST" >&2
       elif [[ "$status $digest" != "0 sha256:"* ]]; then
         refused_by "$IMAGE:$tag"
@@ -638,6 +643,10 @@ function read_side() { # side name
       printf '%s\t%s\n' "$tag" "$digest" >> "$STEP_DIR/digests"
     done
   done
+  if [[ -n "$gone" ]]; then
+    read_side "$1" "$2" again
+    return
+  fi
   REPOSITORIES="$(jq -c --arg name "$2" --arg side "$1" --rawfile digests "$STEP_DIR/digests" '.[$name][$side] = ($digests
     | [splits("\n") | select(. != "") | split("\t") | {key: .[0], value: (.[1] | select(. != "") // null)}] | from_entries)' \
     <<< "$REPOSITORIES")"
@@ -731,7 +740,7 @@ function equivalent_indexes() { # name Harbor digest mirror digest
 
 # survey (4.1, 6): both registries read, each tag decided, and what import and fetch need pulled.
 function survey() {
-  local name tag harbor mirror hs ms digest held_set commit="${ARG["--restore-commit"]:-}"
+  local name tag harbor mirror hs ms retired digest held_set commit="${ARG["--restore-commit"]:-}"
   local known approved="" file fault missing
   local -a names
   local -A PULLS=([restores]='[]' [records]='[]')
@@ -766,7 +775,7 @@ function survey() {
     die "$commit has no readable Harbor image or restorable mirror image in this delivery table"
   fi
   for name in "${names[@]}"; do
-    while IFS=$'\t' read -r tag hs harbor ms mirror; do
+    while IFS=$'\t' read -r tag hs harbor ms mirror retired; do
       case "$MODE $hs $ms" in
         "pass served served" | "restore served served")
           if [[ "$harbor" == "$mirror" ]]; then
@@ -785,23 +794,31 @@ nothing written; an operator decides which digest stands and deletes the tag at 
             "$HARBOR/$name:$tag: Harbor lists it and neither Harbor nor the mirror serves it: lost"
           ;;
         "pass absent served")
-          if [[ "${ACCEPTED["$name:$tag"]:-}" == "$mirror" ]]; then
+          if [[ "$retired" == true ]]; then
+            :
+          elif [[ "${ACCEPTED["$name:$tag"]:-}" == "$mirror" ]]; then
             word accepted "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
 list it: $ACCEPTED_TEXT"
           elif [[ "$PEER_FOLLOWER" == true && "$tag" =~ $COMMIT_TAG && ! -v "ACCEPTED[$name:$tag]" ]]; then
             bounded_pull mirror "$name" "$tag" "@$mirror" restores
           else
             word held "$(set_of "$name" "$tag")" "$HARBOR/$name:$tag is $mirror in the mirror and Harbor does not \
-list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror"
+list it: held, nothing written; an operator restores it into Harbor, because the mirror may hold the last copy"
           fi
           ;;
         "restore absent served") bounded_pull mirror "$name" "$tag" "@$mirror" restores ;;
         "pass served absent" | "restore served absent" | "restore lost served" | "restore lost absent") ;;
       esac
-    done < <(jq -r --arg name "$name" '.[$name] as $r | ($r.harbor + $r.mirror | keys[]) as $tag
+    done < <(jq -r --arg name "$name" --arg retired "$RETIRED_TAG" '.[$name] as $r
+      | ($r.harbor | with_entries(select(.key | test($retired) | not))) + $r.mirror | keys[] as $tag
       | [$tag, ($r.harbor | if has($tag) then (if .[$tag] then "served", .[$tag] else "lost", "-" end) else "absent", "-" end),
-         ($r.mirror | if has($tag) then "served", .[$tag] else "absent", "-" end)] | @tsv' <<< "$REPOSITORIES")
+         ($r.mirror | if has($tag) then "served", .[$tag] else "absent", "-" end),
+         ($r.harbor[$tag + ".retired"] | . != null and . == $r.harbor[$tag + ".delivery"]
+           and . == $r.mirror[$tag + ".delivery"])] | @tsv' <<< "$REPOSITORIES")
   done
+  # Each region says it for itself: no later step sees the tag, so none copies it to the mirror.
+  REPOSITORIES="$(jq -c --arg retired "$RETIRED_TAG" \
+    'map_values(.harbor |= with_entries(select(.key | test($retired) | not)))' <<< "$REPOSITORIES")"
   if [[ -n "$approved" ]]; then
     missing="$(jq -r --arg commit "$commit" --argjson approved "$approved" --argjson restores "${PULLS[restores]}" '
       . as $repositories | [$approved | to_entries[] as $image |

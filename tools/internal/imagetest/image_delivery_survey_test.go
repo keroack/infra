@@ -310,7 +310,7 @@ func TestHeavySurveyRecordsBothRegistriesAndHoldsWhatDiffers(t *testing.T) {
 	wantTexts := []string{
 		fmt.Sprintf("%s:%s is %s in Harbor and %s in the mirror: held, nothing written; an operator decides which digest stands and deletes the tag at the other registry",
 			imgDelivHarborImage, imgDelivC2, harbor[imgDelivC2], mirror[imgDelivC2]),
-		fmt.Sprintf("%s:%s is %s in the mirror and Harbor does not list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror",
+		fmt.Sprintf("%s:%s is %s in the mirror and Harbor does not list it: held, nothing written; an operator restores it into Harbor, because the mirror may hold the last copy",
 			imgDelivHarborImage, imgDelivC3, mirror[imgDelivC3]),
 	}
 	if !slices.Equal(imgDelivWords(survey, ""), wantTexts) {
@@ -1140,7 +1140,7 @@ func TestHeavySurveyWritesLargeOutputArrays(t *testing.T) {
 					expected = append(expected, map[string]any{
 						"kind": "held",
 						"set":  fmt.Sprintf("%s:%s", imgDelivName, tag),
-						"text": fmt.Sprintf("%s:%s is %s in the mirror and Harbor does not list it: held, nothing written; an operator restores it into Harbor or deletes it at the mirror",
+						"text": fmt.Sprintf("%s:%s is %s in the mirror and Harbor does not list it: held, nothing written; an operator restores it into Harbor, because the mirror may hold the last copy",
 							imgDelivHarborImage, tag, root),
 					})
 				} else {

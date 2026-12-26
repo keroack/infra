@@ -762,6 +762,72 @@ func TestHeavyNonPeerRegionStillHoldsPassAbsentServed(t *testing.T) {
 	}
 }
 
+// Harbor's deletion of an old image first gives the image's delivery record a second tag, .retired: only
+// that says the image left on purpose, and a missing image without it is held or brought back as ever.
+func TestHeavyAnImageRetiredFromHarborStaysAway(t *testing.T) {
+	t.Parallel()
+	record := func(commit string) imgDelivImage {
+		return imgDelivRecordImage(t, []imgDelivLayerSpec{{imgDelivDelivery, []byte(`{"commit":"` + commit + `"}`)}}, nil)
+	}
+	for _, tc := range []struct {
+		name              string
+		follower          bool
+		harbor, retired   string
+		held, broughtBack int
+		// meanwhile is whether the region deletes the image between the pass's list and its reads.
+		meanwhile bool
+	}{
+		{"where images are built", false, "c0", "c0", 0, 0, false},
+		{"where images are copied from the mirror", true, "c0", "c0", 0, 0, false},
+		{"lost where images are built", false, "c0", "", 1, 0, false},
+		{"lost where images are copied from the mirror", true, "c0", "", 0, 1, false},
+		{"retired by another record", false, "c0", "c1", 1, 0, false},
+		{"retired by a record the mirror does not hold", false, "c1", "c1", 2, 0, false},
+		{"deleted meanwhile where images are built", false, "c0", "", 0, 0, true},
+		{"deleted meanwhile where images are copied from the mirror", true, "c0", "", 0, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			gh := imgDelivNewOfflineGitHub(t)
+			if tc.follower {
+				imgDelivWritePeerFollowerTable(t, p, []string{imgDelivName}, "checks", true)
+			} else {
+				infratest.WriteText(t, p.table, strings.Join(p.tableLines(imgDelivTableOpts{form: "checks"}), "\n")+"\n")
+			}
+			p.seed("ghcr.io", imgDelivC0, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("an old image")}), false)
+			p.seed("ghcr.io", imgDelivC0+".delivery", record("c0"), false)
+			p.seed(imgDelivHarbor, imgDelivC0+".delivery", record(tc.harbor), false)
+			if tc.retired != "" {
+				p.seed(imgDelivHarbor, imgDelivC0+".retired", record(tc.retired), false)
+			}
+			if tc.meanwhile {
+				p.seed(imgDelivHarbor, imgDelivC0, imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte("an old image")}), false)
+				p.skopeoControl(map[string]any{"retired_once_listed": imgDelivC0})
+			}
+			builds := imgDelivNewBuilds(t, gh, p.root, "checks", nil, "", "")
+			builds.serve(imgDelivC0)
+			imgDelivOfflineDeliveryRoutes(t, p, gh)
+
+			start := len(p.calls())
+			res, _ := p.fullPass(gh)
+			survey := p.document("survey")
+			if got := imgDelivWords(survey, "held"); len(got) != tc.held {
+				t.Errorf("held %q, want %d", got, tc.held)
+			}
+			if got := survey["restores"].([]any); len(got) != tc.broughtBack {
+				t.Errorf("brings back %v, want %d", got, tc.broughtBack)
+			}
+			if tc.held+tc.broughtBack == 0 && res.ExitCode != 0 {
+				t.Errorf("exit %d:\n%s", res.ExitCode, res.Stderr)
+			}
+			if writes := p.writes(start); tc.broughtBack == 0 && len(writes) != 0 {
+				t.Errorf("wrote %v", writes)
+			}
+		})
+	}
+}
+
 // Peer-follower import refuses (never misclassifies as held with an empty digest) when Harbor
 // copy or post-copy readback fails, fencing sibling members and delivery records for that set,
 // while preserving held classification for a genuine conflicting digest on readback.

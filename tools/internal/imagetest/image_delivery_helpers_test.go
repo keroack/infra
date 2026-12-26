@@ -931,6 +931,7 @@ type skopeoConfig struct {
 	InspectTogether        int               ` + "`json:\"inspect_together,omitempty\"`" + `
 	InspectWarning         string            ` + "`json:\"inspect_warning,omitempty\"`" + `
 	ListTwice              bool              ` + "`json:\"list_twice,omitempty\"`" + `
+	RetiredOnceListed      string            ` + "`json:\"retired_once_listed,omitempty\"`" + `
 	CopyFailureDestination string            ` + "`json:\"copy_failure_destination,omitempty\"`" + `
 	BeforeCopy             map[string]string ` + "`json:\"before_copy,omitempty\"`" + `
 	AfterCopy              map[string]string ` + "`json:\"after_copy,omitempty\"`" + `
@@ -1223,6 +1224,11 @@ func runSkopeo(dir, cfgPath string, args []string) {
 			Tags       []string ` + "`json:\"Tags\"`" + `
 		}{Repository: host + "/" + repo, Tags: names}
 		fmt.Println(string(mustMarshalNoEscape(out)))
+		// This image's deletion comes between the list and the reads: its record is marked, and it goes.
+		if tag := cfg.RetiredOnceListed; tag != "" && host == "harbor.example.test" && os.Remove(filepath.Join(d, tag)) == nil {
+			record, _ := os.ReadFile(filepath.Join(d, tag+".delivery"))
+			_ = os.WriteFile(filepath.Join(d, tag+".retired"), record, 0o644)
+		}
 
 	case "inspect":
 		if cfg.InspectTogether > 0 {
