@@ -34,7 +34,7 @@ def examples($news): [scopes[] | first(.[] | . as $one | words as $words
 def folded($title; list): "\n<details>\n<summary>\($title)</summary>\n", list, "\n</details>";
 def asked: .change // "" | if . == "" then "**The commit gives no upgrade instructions.**" else "**When you update:** \(sentence)" end;
 def link: "[`\(.sha[:7])`](\(.url))";
-def entry($label): "- \(if $label then "**\($label | text):** " else "" end)\(.what | sentence) · \(link)"
+def entry($title): "- \(if $title then "**\($title | text):** " else "" end)\(.what | sentence) · \(link)"
   + if .kind == "breaking" then "\\\n  \(asked)\(if (.change // "") != "" then "" else " \(.whole | prose)" end)" elif .told then "\\\n  \(.told | sentence)" else "" end;
 def entries: (map(.scope) | unique | length > 1) as $scoped | .[] | entry(if $scoped then .scope else null end);
 def grouped: scopes[] | if length > 1 and .[0].scope then "- **\(.[0].scope | text)**", (.[] | "  " + entry(null)) else .[] | entry(.scope) end;
@@ -77,7 +77,7 @@ def grouped: scopes[] | if length > 1 and .[0].scope then "- **\(.[0].scope | te
     ($news | if length == 1 then .[0] | "### \(if .kind == "breaking" then "⚠️ Breaking: " else "" end)\(.what | sentence)",
         (select(.kind == "breaking") | "\n\(asked)"), (.told // empty | "\n\(sentence)"), (.rest // empty | folded("Technical details"; prose))
       elif ($kinds | length) == 1 then entries
-      else $kinds[] | (.one | capital) as $label | .of[] | .told = null | entry($label) end),
+      else $kinds[] | (.one | capital) as $title | .of[] | .told = null | entry($title) end),
     "\(if $news == [] then "" else "\n" end)<sub>\($counts) \($since)\($news | if length == 1 and .[0].sha != $sha then " · [\($kinds[0].one | capital) commit](\(.[0].url))" else "" end)\($checks)\($by)"
   else "\($counts)\\\n<sub>\($own | many("commit"; "commits"))\(if $near then " to \($component)" else "" end)\($other + $automatic | if length > 0 then ", \(length) of them maintenance," else "" end) \($since)\($checks)\($by)",
     ($kinds[] | .kind as $kind | .more as $more | "\n### \(if $kind == "breaking" then "⚠️ " else "" end)\($more | capital)\n", (.of | map(.told = null)
