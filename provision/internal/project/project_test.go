@@ -1172,6 +1172,15 @@ test('native: expected failure', { expectFailure: true }, () => { throw new Erro
 	}
 }
 
+// A tag below deliver/ asks for a delivery, and a component's release tags lie below its name.
+func TestAComponentIsNotNamedForDeliveryTags(t *testing.T) {
+	files := map[string]string{"suite/pyproject.toml": "", "suite/pytest.ini": "[pytest]\n", "suite/uv.lock": ""}
+	if _, err := componentProject(t, "[components.deliver]\npath = \"suite\"\n", files); err == nil ||
+		!strings.Contains(err.Error(), "component deliver needs another name") {
+		t.Errorf("a component named deliver: %v", err)
+	}
+}
+
 // A component reads files by globs from the repository root, inside it: an empty glob, an
 // absolute one or one leaving the repository is refused.
 func TestAComponentReadsGlobsInsideTheRepository(t *testing.T) {

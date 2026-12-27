@@ -192,6 +192,9 @@ func (r *Registry) readMarker(root string, tree files, starterToolchain string) 
 			component.Path = "."
 			marker.Components[name] = component
 		}
+		if name == "deliver" {
+			return nil, fmt.Errorf("component %s needs another name: its release tags would ask for deliveries", name)
+		}
 		if !namePattern.MatchString(name) || component.Path != "." && (!fs.ValidPath(component.Path) || !componentPattern.MatchString(component.Path)) {
 			return nil, fmt.Errorf("component %s needs a name and a path inside the repository", name)
 		}

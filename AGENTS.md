@@ -177,10 +177,13 @@ changes do not bump. During initial development (`v0.y.z`), breaking changes
 and new features both bump `MINOR` (`PATCH=0`), bug fixes bump `PATCH`, and
 promotion to `v1.0.0` requires explicit owner authorization. Pre-release suffixes
 (`-(alpha|beta|rc).N`) are opt-in and only started or advanced when explicitly
-requested until promoted to stable `vMAJOR.MINOR.PATCH`. Release Git tags are
-`vX.Y.Z[-PRERELEASE]` (root projects) or `<component>/vX.Y.Z[-PRERELEASE]`
-(component projects). The `semver-versions` hook checks declared `version.txt`
-format, monotonic bumps, and release-tag parity.
+requested until promoted to stable `vMAJOR.MINOR.PATCH`. The `semver-versions` hook
+checks declared `version.txt` format, monotonic bumps, and release-tag parity.
+
+`Quality` releases: the first commit of `main` that passes it with a new version gets the
+Git tag and GitHub Release `vX.Y.Z[-PRERELEASE]`, or for a component's own `version.txt`
+`<component>/vX.Y.Z[-PRERELEASE]`, named by its key in `.keroack/project.toml`. Never
+create, move or delete a release tag by hand.
 
 ## Validation
 

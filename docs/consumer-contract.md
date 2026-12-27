@@ -305,6 +305,10 @@ commit of `main`, or of all targets if there is none. The question is part of th
 `Project checks` reports every time and no other runner is needed; `checks-arc` holds read access to
 pull requests and runs for it, and the token never reaches a build.
 
+On a push to `main`, `Project checks` then releases each declared version newer than its newest tag
+(README, Versioning), and stays green where that fails. Its job alone may write to the repository: it runs on GitHub's machine, checks
+nothing out, and reads the version files through GitHub's API.
+
 A Rust check starts from what `main`'s last passed check compiled, where its builder keeps that
 ([caching](caching.md#in-ci)). Its one step asks for the kept files and compiles in a cache mount, between a load
 and a save, where `keroack/jaaas/core-ci` stands for the repository and the target:

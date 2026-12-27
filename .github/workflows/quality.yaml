@@ -87,6 +87,8 @@ jobs:
     name: Project checks
     needs: [checks-arc, checks-hosted]
     if: always() && vars.ACT != 'true'
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -97,3 +99,64 @@ jobs:
           HOSTED: ${{ needs.checks-hosted.result }}
         run: |
           [[ ("$ARC" == success && "$HOSTED" == skipped) || ("$ARC" == skipped && "$HOSTED" == success) ]]
+      # The first commit of main whose checks pass with a new version is that version's release.
+      - name: Release new versions
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number='(0|[1-9][0-9]{0,8})'
+          semver="v$number[.]$number[.]$number(-(alpha|beta|rc)[.]$number)?"
+          function blob() {
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/$1"
+          }
+          # sort -V puts a pre-release before its release only where a tilde starts it.
+          function newest() {
+            tr - '~' | sort -V | tail -n 1 | tr '~' -
+          }
+          failed=0
+          function refuse() {
+            echo "::error::$1"
+            failed=1
+          }
+          tree="$(gh api "repos/$GH_REPO/git/trees/$GITHUB_SHA?recursive=1")"
+          marker="$(jq -r '.tree[] | select(.path == ".keroack/project.toml").sha' <<< "$tree")"
+          components="$(blob "$marker" | yq -p toml -o json '.components // {}')"
+          # The root's version.txt, then the one beside each component, under the component's name. No
+          # component is named deliver: a tag below it asks for a delivery (Infra, docs/container-builds.md).
+          versions="$(jq -r --argjson components "$components" '
+            if .truncated then error("GitHub listed only a part of the tree") end
+            | (.tree | map({key: .path, value: .}) | from_entries) as $at
+            | ["version.txt", ""], ($components | to_entries[]
+              | if .key | test("\\A[a-z0-9]+(-[a-z0-9]+)*\\z") and . != "deliver" then .
+                else error("no component name: \(.key)") end
+              | [(.value.path // "." | if $at[.].type == "blob" then sub("/?[^/]*$"; "") end)
+                + "/version.txt", .key + "/"])
+            | [$at[.[0]].sha, .[1]] | select(.[0]) | @tsv' <<< "$tree")"
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          while IFS=$'\t' read -r file component && [[ -n "$file" ]]; do
+            version="$(blob "$file" |
+              jq -Rrs --arg semver "$semver" 'select(test("\\A\($semver)\n?\\z")) | rtrimstr("\n")')" || version=""
+            if [[ -z "$version" ]]; then
+              refuse "no version could be read for ${component:-the root}"
+              continue
+            fi
+            tag="$component$version"
+            previous="$(sed -nE "\\%^$component$semver\$%p" <<< "$tags" | newest)"
+            if [[ "$(printf '%s\n' "$tag" "$previous" | newest)" == "$previous" ]]; then continue; fi
+            notes=""
+            flags=()
+            if [[ -n "$previous" ]]; then
+              notes="$(gh api "repos/$GH_REPO/compare/$previous...$GITHUB_SHA" --jq '"```text",
+                (.commits | reverse[:100][] | "\(.sha[:7]) \(.commit.message | split("[\r\n]"; null)[0][:200])"),
+                "```\n\n[All changes](\(.html_url))"')" || notes=""
+            fi
+            if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "$notes" "${flags[@]}" ||
+              refuse "$tag is not released"
+          done <<< "$versions"
+          exit "$failed"

@@ -1,8 +1,8 @@
 # Publication checklist
 
-Publication is a deliberate maintainer operation. The implementation workflow stops
-with verified local commits: it does not create a remote, push, create a release tag,
-or change GitHub organization settings.
+Publication, a repository's first push to GitHub, is a deliberate maintainer operation. The
+implementation workflow stops with verified local commits: it does not create a remote, push,
+or change GitHub organization settings. Release tags follow by themselves (README, Versioning).
 
 ## Blockers before publication
 
