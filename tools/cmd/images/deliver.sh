@@ -544,6 +544,8 @@ function registry_tool() { # command
   "$@" 2> "$STEP_DIR/tool.err" < /dev/null || status=$?
   LAST=""
   while IFS= read -r line; do LAST="$line"; done < "$STEP_DIR/tool.err"
+  # The query of a layer's address is its signature.
+  while [[ "$LAST" =~ \?[^[:space:]\"]* ]]; do LAST="${LAST/"${BASH_REMATCH[0]}"/}"; done
   return "$status"
 }
 

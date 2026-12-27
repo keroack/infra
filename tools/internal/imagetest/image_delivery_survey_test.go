@@ -876,6 +876,17 @@ func TestHeavySurveyStopsWhenARegistryRefusesARead(t *testing.T) {
 	}
 }
 
+// GHCR hands out a layer at an address whose query is its signature.
+func TestHeavyARefusalNamesAnAddressWithoutItsSignature(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	p.skopeoControl(map[string]any{"fail": "list-tags:ghcr.io:" + `Get "https://files.test/blob?se=2026&sig=c2lnbmVk%2F": EOF`})
+	res := p.survey(nil)
+	if want := `(Get "https://files.test/blob": EOF): nothing more is read this pass`; res.ExitCode != 1 || !strings.Contains(res.Stderr, want) {
+		t.Fatalf("exit %d, expected stderr to contain %q, got:\n%s", res.ExitCode, want, res.Stderr)
+	}
+}
+
 // 15. test_survey_pulls_a_record_only_of_the_records_shape (Heavy, 5i)
 func TestHeavySurveyPullsARecordOnlyOfTheRecordsShape(t *testing.T) {
 	t.Parallel()
