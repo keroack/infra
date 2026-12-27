@@ -185,6 +185,10 @@ Git tag and GitHub Release `vX.Y.Z[-PRERELEASE]`, or for a component's own `vers
 `<component>/vX.Y.Z[-PRERELEASE]`, named by its key in `.keroack/project.toml`. Never
 create, move or delete a release tag by hand.
 
+A version's release notes are its commits' messages: a subject names the thing changed and its
+effect in plain technical words, with a setting's old and new value; the body's first paragraph
+says why; a breaking change ends in a `BREAKING CHANGE:` paragraph saying what a user must change.
+
 ## Validation
 
 Run `bash setup.sh development` once: it provisions the project's tools and installs the

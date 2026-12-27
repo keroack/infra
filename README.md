@@ -628,12 +628,14 @@ released version:
   `[components.<name>]` of `.keroack/project.toml`, not its path or its image's name.
 
 `Quality` makes them. The first commit of `main` whose checks pass with a version newer than the
-component's newest tag becomes that version's GitHub Release, which carries the tag and lists the
-newest commits since the previous one. A version that no commit passed with gets none. A release
-that fails leaves the checks green and an error on the run's page: run the `Project checks` job of
-that commit again, which GitHub refuses once `main` has another workflow file, or let the next push
-to `main` that passes with the same version get it. Nobody creates, moves or deletes a release tag
-by hand.
+component's newest tag becomes that version's GitHub Release, which carries the tag. Its notes
+are the messages of the commits since the previous one: what a breaking change asks for first,
+then features, fixes and performance, each with its commit, and maintenance folded away. Notes on
+one change, or on a few of one kind, give the reasons too, save a paragraph that opens with `Bump
+version.txt`. A version that no commit passed with gets none. A release that fails leaves the checks
+green and an error on the run's page: run the `Project checks` job of that commit again, which GitHub
+refuses once `main` has another workflow file, or let the next push to `main` that passes with the
+same version get it. Nobody creates, moves or deletes a release tag by hand.
 
 The `semver-versions` pre-commit hook (`provision/packages.sh project check-versions --root .`)
 enforces three deterministic checks: strict SemVer 2.0.0 format on declared `version.txt` files

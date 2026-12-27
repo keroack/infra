@@ -115,6 +115,8 @@ func resolvedCatalog(root string, selected source, registry *Registry, marker *M
 					return nil, fmt.Errorf("unexpected Bake step shape in scaffold/templates/toolchain/bake/%s", qualityWorkflow)
 				}
 				file.data = bytes.ReplaceAll(file.data, consumerStep, ownStep)
+				// Infra records no pin of itself: it releases with the script of the pushed commit.
+				file.data = bytes.ReplaceAll(file.data, []byte("tarball/__INFRA_COMMIT__"), []byte("tarball/$GITHUB_SHA"))
 			}
 		default:
 			var exists bool

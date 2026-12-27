@@ -134,6 +134,7 @@ func TestOwnBakeRefreshRendersLocalBakeActionWithoutPinToken(t *testing.T) {
 	for _, want := range []string{
 		"vars.KEROACK_ARC_ENABLED == 'true'",
 		"    permissions:\n      actions: read\n      contents: read\n      pull-requests: read\n    runs-on: ubuntu-24.04-2c-3g\n",
+		"gh api \"repos/keroack/infra/tarball/$GITHUB_SHA\" |\n",
 	} {
 		if !strings.Contains(quality, want) {
 			t.Errorf("own Bake quality.yaml missing %q\n%s", want, quality)

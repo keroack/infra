@@ -306,8 +306,10 @@ commit of `main`, or of all targets if there is none. The question is part of th
 pull requests and runs for it, and the token never reaches a build.
 
 On a push to `main`, `Project checks` then releases each declared version newer than its newest tag
-(README, Versioning), and stays green where that fails. Its job alone may write to the repository: it runs on GitHub's machine, checks
-nothing out, and reads the version files through GitHub's API.
+(README, Versioning) with the pinned Infra's `tools/cmd/release/release.sh`, which the step fetches by
+itself, so that neither a failed download nor a failed release turns the checks red. Its job alone may
+write to the repository: it runs on GitHub's machine, checks nothing out, and the script reads the
+version files through GitHub's API. Infra itself takes the script of the pushed commit.
 
 A Rust check starts from what `main`'s last passed check compiled, where its builder keeps that
 ([caching](caching.md#in-ci)). Its one step asks for the kept files and compiles in a cache mount, between a load

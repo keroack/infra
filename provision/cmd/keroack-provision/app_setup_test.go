@@ -1253,6 +1253,9 @@ func TestAppSetupApplicationWorkflowContractsAreStructural(t *testing.T) {
 			t.Fatalf("root %s: bake run = %v", name, bake["run"])
 		}
 	}
+	// Infra releases with the script of the pushed commit, a consumer with that of its pin.
+	release := appSetupNamedSteps(t, jobs["quality"])["Release new versions"]
+	release["run"] = strings.Replace(release["run"].(string), "__INFRA_COMMIT__", "$GITHUB_SHA", 1)
 	if !reflect.DeepEqual(rootJobs["quality"], jobs["quality"]) {
 		t.Fatalf("root quality job != stub quality job")
 	}
