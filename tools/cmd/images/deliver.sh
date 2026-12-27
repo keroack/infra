@@ -22,7 +22,7 @@ declare -rA STEP_FLAGS=(
   [import]='--harbor-authfile --table --work --restore'
   [mirror]='--mirror-authfile --table --work'
 )
-declare -rA STEP_TOOLS=([survey]=skopeo [fetch]='curl tar' [import]='skopeo crane' [mirror]='skopeo crane')
+declare -rA STEP_TOOLS=([survey]='curl skopeo' [fetch]='curl tar' [import]='skopeo crane' [mirror]='skopeo crane')
 # Predecessors, required modes and traversed arrays; fetch's result has no mode.
 declare -rA STEP_NEEDS=(
   ["fetch:pass"]='survey:pass:words,records,restores'
@@ -587,6 +587,7 @@ function side() { # side name [reader]
 }
 
 function refused_by() {
+  rm -rf -- "$STEP_DIR/manifests" # an answer may repeat the request's credential
   die "$SIDE refused $1 ($LAST): nothing more is read this pass"
 }
 
@@ -600,11 +601,31 @@ function denied() { # the read's reference
   [[ "$line" =~ $DENIED ]]
 }
 
-# A side's tags and the digest it serves for each; Harbor records null for a tag it lists and no
-# longer serves, which skopeo answers with exit status 2.
+# One pull token per batch. Only the table's host sees a credential, on stdin, never a redirect.
+function manifests() {
+  local host="${IMAGE%%/*}" repo="${IMAGE#*/}" endpoint="service/token?service=harbor-registry" basic="" token
+  local scheme="$SCHEME"
+  local -a request=(curl -q -s --fail --max-time 60 -H @-)
+  LAST="no pull token"
+  if [[ -n "$KEYS" ]]; then
+    scheme=https endpoint="token?service=ghcr.io"
+    basic="$(jq -er --arg host "$host" '.auths[$host].auth | select(test("\\A[A-Za-z0-9+/]+=*\\z"))' "$KEYS" 2> /dev/null)" || return
+    basic="Authorization: Basic $basic"
+  elif [[ -f "/etc/containers/certs.d/$host/ca.crt" ]]; then
+    request+=(--cacert "/etc/containers/certs.d/$host/ca.crt")
+  fi
+  token="$(printf '%s\n' "$basic" | "${request[@]}" --max-filesize 65536 -w '\n%{http_code}' "$scheme://$host/$endpoint&scope=repository:$repo:pull" |
+    jq -esr 'select(length == 2 and .[1] == 200) | .[0].token | select(test("\\A[A-Za-z0-9._~+/-]+=*\\z"))' 2> /dev/null)" || return
+  LAST="an unreadable answer"
+  local base="$scheme://$host/v2/$repo/manifests/"
+  printf 'Authorization: Bearer %s\n' "$token" | "${request[@]}" --max-filesize 4194304 --parallel --parallel-immediate --parallel-max 32 \
+    -H "Accept: $OCI_MANIFEST, $OCI_INDEX, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+    --remote-name-all --output-dir "$STEP_DIR/manifests" -w '%{url_effective} %{http_code} %{exitcode} [%header{content-encoding:all:|}] %header{docker-content-digest:all:|}\n' "${@/#/$base}"
+}
 function read_side() { # side name [again]
-  local tag digest at status=0 gone=""
-  local -a tags
+  local tag url code encoding digest try status=0 gone="" dir="$STEP_DIR/manifests"
+  local -a tags lost whole=() served=()
+  local -A answers=()
   side "$1" "$2"
   copy_tool list-tags "${READ[@]}" "docker://$IMAGE" > "$STEP_DIR/tags.json" || status=$?
   if ((status)); then
@@ -612,46 +633,74 @@ function read_side() { # side name [again]
     refused_by "$IMAGE"
   fi
   LAST="an unreadable tag list"
-  jq -e '.Tags // [] | all(.[]; type == "string" and test("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))' \
-    "$STEP_DIR/tags.json" > /dev/null 2>&1 || refused_by "$IMAGE"
-  mapfile -t tags < <(jq -r --arg commit "${ARG["--restore-commit"]:-}" '.Tags // [] | unique[]
-    | select($commit == "" or . == $commit or . == ($commit + ".delivery"))' "$STEP_DIR/tags.json")
+  jq -sr --arg commit "${ARG["--restore-commit"]:-}" '
+    if length == 1 and (.[0] | has("Tags")) and (.[0].Tags | . == null or (type == "array" and all(.[]; test("\\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\\z"))))
+    then .[0].Tags // [] | unique[] | select($commit == "" or . == $commit or . == ($commit + ".delivery"))
+    else error("tags") end' "$STEP_DIR/tags.json" > "$STEP_DIR/tags" 2> /dev/null || refused_by "$IMAGE"
+  mapfile -t tags < "$STEP_DIR/tags"
+  mkdir -m 700 -- "$dir"
   : > "$STEP_DIR/digests"
-  # A pass reads every tag of both registries, and each read waits on the registry: eight at a time.
-  for ((at = 0; at < ${#tags[@]}; at += 8)); do
-    for tag in "${tags[@]:at:8}"; do
-      mkdir -- "$STEP_DIR/read-$tag"
-      (
-        answered=0
-        STEP_DIR="$STEP_DIR/read-$tag" copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE:$tag" \
-          > "$STEP_DIR/read-$tag/manifest" || answered=$?
-        digest="$(sha256 "$STEP_DIR/read-$tag/manifest")"
-        printf '%s %s %s\n' "$answered" "$digest" "$LAST" > "$STEP_DIR/read-$tag/answer"
-      ) &
+  if ((${#tags[@]} > 1)); then
+    # Tries are made here: curl 8.18 hangs when it retries a lost connection among parallel ones, and a
+    # retried token request would leave the failed answer in the pipe.
+    for try in 0 1 2; do
+      lost=()
+      for tag in "${tags[@]}"; do
+        [[ "${answers[$tag]-}" == [234]?? && "${answers[$tag]}" != 429 ]] || lost+=("$tag")
+      done
+      ((${#lost[@]})) || break
+      sleep "$try"
+      manifests "${lost[@]}" > "$dir/.answers" || :
+      while read -r url code status encoding digest; do
+        tag="${url##*/}" answers["${url##*/}"]="$code"
+        if [[ "$status" != 0 && "$status" != 22 ]]; then
+          answers["$tag"]="$code, curl $status"
+        elif [[ "$code" == 200 && ! "$encoding $digest" =~ ^\[\]\ sha256:[0-9a-f]{64}$ ]]; then
+          answers["$tag"]="200 without a digest, or encoded"
+        elif [[ "$code" == 200 ]]; then
+          whole+=("$tag")
+          printf '%s  %s\n' "${digest#sha256:}" "$tag" >> "$STEP_DIR/digests"
+        fi
+      done < "$dir/.answers"
     done
-    wait
-    for tag in "${tags[@]:at:8}"; do
-      status=1 digest="" LAST="an unreadable answer"
-      read -r status digest LAST < "$STEP_DIR/read-$tag/answer" || :
-      rm -rf -- "$STEP_DIR/read-$tag"
-      # Harbor may have retired a listed tag since the list, which a second list says.
-      if [[ "$MODE $1 ${3:-}" == "pass harbor " ]] && { ((status == 2)) || { ! denied "$IMAGE:$tag" && [[ "${LAST,,}" =~ $ABSENT ]]; }; }; then
-        gone=true
-      elif [[ "$1 $status" == "harbor 2" ]]; then
-        digest="" && printf '%s\n' "$LAST" >&2
-      elif [[ "$status $digest" != "0 sha256:"* ]]; then
-        refused_by "$IMAGE:$tag"
-      fi
-      printf '%s\t%s\n' "$tag" "$digest" >> "$STEP_DIR/digests"
+    ((${#answers[@]} == ${#tags[@]})) || refused_by "$IMAGE"
+    LAST="a manifest that is not whole, or not the one the registry names"
+    ((${#whole[@]} == 0)) || (cd "$dir" && sha256sum --check --strict --status "$STEP_DIR/digests") || refused_by "$IMAGE"
+    for tag in "${whole[@]}"; do # each by itself: jq joins what one file leaves open with the next
+      jq -es 'length == 1 and (.[0] | type == "object")' "$dir/$tag" > /dev/null 2>&1 || refused_by "$IMAGE:$tag"
     done
+  fi
+  for tag in "${tags[@]}"; do
+    case "${answers[$tag]-}" in
+      200) ;;
+      "" | 404)
+        # Let skopeo distinguish a lost tag from a refusal, as for an individual read.
+        status=0
+        copy_tool inspect --raw "${READ[@]}" "docker://$IMAGE:$tag" > "$dir/$tag" || status=$?
+        if ((status == 0)); then
+          served+=("$tag")
+        elif [[ "$MODE $1 ${3:-}" == "pass harbor " ]] && { ((status == 2)) || { ! denied "$IMAGE:$tag" && [[ "${LAST,,}" =~ $ABSENT ]]; }; }; then
+          gone=true
+        elif [[ "$1 $status" == "harbor 2" ]]; then
+          printf '%s\n' "$LAST" >&2
+          printf '%s\t\n' "$tag" >> "$STEP_DIR/digests"
+        else
+          refused_by "$IMAGE:$tag"
+        fi
+        ;;
+      *) LAST="HTTP ${answers[$tag]}" refused_by "$IMAGE:$tag" ;;
+    esac
   done
+  LAST="an unreadable answer"
+  ((${#served[@]} == 0)) || (cd "$dir" && sha256sum -- "${served[@]}") >> "$STEP_DIR/digests" || refused_by "$IMAGE"
+  rm -rf -- "$dir"
   if [[ -n "$gone" ]]; then
     read_side "$1" "$2" again
     return
   fi
   REPOSITORIES="$(jq -c --arg name "$2" --arg side "$1" --rawfile digests "$STEP_DIR/digests" '.[$name][$side] = ($digests
-    | [splits("\n") | select(. != "") | split("\t") | {key: .[0], value: (.[1] | select(. != "") // null)}] | from_entries)' \
-    <<< "$REPOSITORIES")"
+    | [splits("\n") | select(. != "") | if endswith("\t") then {key: rtrimstr("\t"), value: null}
+      else split("  ") | {key: .[1], value: ("sha256:" + .[0])} end] | sort_by(.key) | from_entries)' <<< "$REPOSITORIES")"
 }
 
 function set_of() { # name tag
@@ -847,7 +896,7 @@ table does not accept it: held, nothing written; an operator decides whether it 
       | to_entries[] | .key as $tag | select(($tag | test($record)) and .value != null and ($mirror | has($tag) | not))
       | [$name, .key, .value] | @tsv' <<< "$REPOSITORIES")
   fi
-  rm -f -- "$STEP_DIR/tool.err" "$STEP_DIR/tags.json" "$STEP_DIR/manifest" "$STEP_DIR/config"
+  rm -f -- "$STEP_DIR/tool.err" "$STEP_DIR/tags.json" "$STEP_DIR/tags" "$STEP_DIR/answers" "$STEP_DIR/manifest" "$STEP_DIR/config"
   replace "$WORK/survey.json" -n --arg mode "$MODE" --slurpfile repositories <(printf '%s' "$REPOSITORIES") \
     --slurpfile restores <(printf '%s' "${PULLS[restores]}") --slurpfile records <(printf '%s' "${PULLS[records]}") \
     --slurpfile words <(printf '%s' "$WORDS") \

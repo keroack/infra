@@ -871,6 +871,9 @@ func TestHeavyRestoreSeedsOnlySelectedCommit(t *testing.T) {
 			t.Fatalf("unselected tag was read: %v", call)
 		}
 	}
+	if batches := fmt.Sprint(p.curlCalls()); !strings.Contains(batches, "/manifests/"+imgDelivC3) || strings.Contains(batches, "/manifests/"+imgDelivC2) {
+		t.Fatalf("want the selected tags alone in the batches: %s", batches)
+	}
 }
 
 func TestHeavyScopedRestoreRefusesAnUnavailableImage(t *testing.T) {

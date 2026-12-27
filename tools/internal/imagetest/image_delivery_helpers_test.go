@@ -855,7 +855,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 func sha256Digest(data []byte) string {
@@ -928,9 +927,9 @@ type skopeoConfig struct {
 	Fail                   string            ` + "`json:\"fail,omitempty\"`" + `
 	InspectFailure         string            ` + "`json:\"inspect_failure,omitempty\"`" + `
 	InspectStatus          int               ` + "`json:\"inspect_status,omitempty\"`" + `
-	InspectTogether        int               ` + "`json:\"inspect_together,omitempty\"`" + `
 	InspectWarning         string            ` + "`json:\"inspect_warning,omitempty\"`" + `
 	ListTwice              bool              ` + "`json:\"list_twice,omitempty\"`" + `
+	ListAnswer             string            ` + "`json:\"list_answer,omitempty\"`" + `
 	RetiredOnceListed      string            ` + "`json:\"retired_once_listed,omitempty\"`" + `
 	CopyFailureDestination string            ` + "`json:\"copy_failure_destination,omitempty\"`" + `
 	BeforeCopy             map[string]string ` + "`json:\"before_copy,omitempty\"`" + `
@@ -1074,19 +1073,6 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		}
 		return data
 	}
-	// meet holds an inspect until inspect_together of them have started, and fails one left alone.
-	meet := func() {
-		started := filepath.Join(dir, "skopeo.together")
-		_ = os.MkdirAll(started, 0o755)
-		_ = os.WriteFile(filepath.Join(started, strconv.Itoa(os.Getpid())), nil, 0o644)
-		for range 500 {
-			if entries, _ := os.ReadDir(started); len(entries) >= cfg.InspectTogether {
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		fail("this read waited alone", 1)
-	}
 	manifestOf := func(text, authfile string, hasAuth bool, token string, hasToken bool) (string, []byte) {
 		host, repo, tag, hasTag, dig := parseRef(text)
 		if !mayRead(host, authfile, hasAuth, token, hasToken) {
@@ -1203,6 +1189,10 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		if !mayRead(host, af, hasAF, tok, hasTok) {
 			fail("Error listing repository tags: fetching tags list: unauthorized", 1)
 		}
+		if cfg.ListAnswer != "" {
+			fmt.Println(cfg.ListAnswer)
+			return
+		}
 		d := tagsDir(host, repo)
 		info, err := os.Stat(d)
 		if err != nil || !info.IsDir() {
@@ -1231,9 +1221,6 @@ func runSkopeo(dir, cfgPath string, args []string) {
 		}
 
 	case "inspect":
-		if cfg.InspectTogether > 0 {
-			meet()
-		}
 		if cfg.InspectWarning != "" {
 			fmt.Fprintln(os.Stderr, cfg.InspectWarning)
 		}
@@ -1441,6 +1428,36 @@ func runCurl(cfgPath string, args []string) {
 	if err := json.Unmarshal(rawCfg, &cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "parse %s: %v\n", cfgPath, err)
 		os.Exit(91)
+	}
+	if hasFlag(args, "@-") {
+		u, _ := url.Parse(args[len(args)-1])
+		if cfg.Log != "" { appendLine(cfg.Log, mustMarshalNoEscape(map[string]any{"arguments":args})) }
+		root := filepath.Join(filepath.Dir(cfgPath), "..", "registries", u.Host)
+		if u.Hostname() == "127.0.0.1" {
+			if ca := filepath.Join(root, "ca.crt"); u.Scheme == "https" { args = append(args, "--cacert", ca) }
+			_ = syscall.Exec(cfg.Real, append([]string{cfg.Real}, args...), os.Environ())
+			os.Exit(91)
+		}
+		out, batch := optVal(args, "--output-dir")
+		if !batch {
+			fmt.Println("{\"token\":\"fixture-token\"}\n200")
+			return
+		}
+		for _, arg := range args {
+			if !strings.Contains(arg, "/manifests/") { continue }
+			path, tag, _ := strings.Cut(arg, "/manifests/")
+			repo := strings.Split(path, "/v2/")[1]
+			d, _ := os.ReadFile(filepath.Join(root, "tags", strings.ReplaceAll(repo, "/", "%2F"), tag))
+			hex := strings.TrimPrefix(string(d), "sha256:")
+			data, err := os.ReadFile(filepath.Join(root, "blobs", hex))
+			if _, lost := os.Stat(filepath.Join(root, "lost", hex)); err != nil || lost == nil {
+				fmt.Println(arg, "404 22 [] ")
+			} else {
+				if os.WriteFile(filepath.Join(out, tag), data, 0600) != nil { os.Exit(91) }
+				fmt.Println(arg, "200 0 []", sha256Digest(data))
+			}
+		}
+		return
 	}
 	if cfg.Mode == "offline" {
 		stdinBytes, _ := io.ReadAll(os.Stdin)

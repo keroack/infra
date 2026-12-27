@@ -1,12 +1,20 @@
 package imagetest_test
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/pem"
 	"fmt"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/keroack/infra/internal/infratest"
@@ -1018,7 +1026,7 @@ func TestHeavyThePassRunAgainWritesNothing(t *testing.T) {
 		t.Fatalf("first mirror failed: %s", res.Stderr)
 	}
 	p.freshPass()
-	start := len(p.calls())
+	start, asked := len(p.calls()), len(p.curlCalls())
 	res, doc := p.fullPass(gh)
 	if res.ExitCode != 0 {
 		t.Fatalf("second pass failed: %s", res.Stderr)
@@ -1031,7 +1039,15 @@ func TestHeavyThePassRunAgainWritesNothing(t *testing.T) {
 	reads := map[string]int{}
 	for _, call := range p.calls()[start:] {
 		if slices.Contains(call, "inspect") {
-			reads[call[len(call)-1]]++
+			reads[strings.TrimPrefix(call[len(call)-1], "docker://")]++
+		}
+	}
+	address := strings.NewReplacer("https://", "", "/v2/", "/", "/manifests/", ":")
+	for _, call := range p.curlCalls()[asked:] {
+		for _, arg := range call["arguments"].([]any) {
+			if url, ok := arg.(string); ok && strings.Contains(url, "/manifests/") {
+				reads[address.Replace(url)]++
+			}
 		}
 	}
 	if len(reads) == 0 {
@@ -1118,15 +1134,232 @@ func TestHeavyThePassDeliversNoImageThatTheMirrorHoldsInPart(t *testing.T) {
 func TestHeavySurveyReadsTagsSideBySide(t *testing.T) {
 	t.Parallel()
 	p := imgDelivNewPublisher(t)
-	for i := range 10 {
-		tag := fmt.Sprintf("%040x", i)
-		image := imgDelivOCIImage(t, imgDelivOCIImageOpts{layer: []byte(tag)})
-		p.seed(imgDelivHarbor, tag, image, false)
-		p.seed("ghcr.io", tag, image, false)
+	refusals := []struct{ name, why string }{
+		{"short of its length", "HTTP 200, curl 18"},
+		{"cut short without a length", "not whole, or not the one the registry names"},
+		{"encoded", "not whole, or not the one the registry names"},
+		{"a fragment under its own digest", "not whole, or not the one the registry names"},
+		{"encoded under its own digest", "not whole, or not the one the registry names"},
+		{"whole under another's digest", "not whole, or not the one the registry names"},
+		{"no document beside two", "not whole, or not the one the registry names"},
+		{"no object", "not whole, or not the one the registry names"},
+		{"two documents", "not whole, or not the one the registry names"},
+		{"an encoding that completes the digest", "HTTP 200 without a digest, or encoded"},
+		{"an empty encoding before another", "HTTP 200 without a digest, or encoded"},
+		{"two digests", "HTTP 200 without a digest, or encoded"},
+		{"marked as encoded", "HTTP 200 without a digest, or encoded"},
+		{"without a digest", "HTTP 200 without a digest, or encoded"},
+		{"larger than its bound", "HTTP 200, curl 63"},
+		{"redirected", "HTTP 302"},
+		{"forbidden", "HTTP 403"},
+		{"always throttled", "HTTP 429"},
+		{"token redirected", "no pull token"},
+		{"token larger than its bound", "no pull token"},
 	}
-	p.skopeoControl(map[string]any{"inspect_together": 8})
-	if res := p.survey(nil); res.ExitCode != 0 {
-		t.Fatalf("survey failed: %s", res.Stderr)
+	var pass, reads atomic.Int32
+	var mutex sync.Mutex
+	asked := map[string]int{}
+	gates := map[string]chan struct{}{}
+	// count tells how often a request came in this pass, and opens its repository's gate at the eighth manifest.
+	count := func(address string) (int, chan struct{}) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		request := fmt.Sprint(pass.Load(), address)
+		repository, _, manifest := strings.Cut(request, "/manifests/")
+		if asked[request]++; !manifest {
+			return asked[request], nil
+		}
+		if gates[repository] == nil {
+			gates[repository] = make(chan struct{})
+		}
+		if asked[repository]++; asked[repository] == 8 {
+			close(gates[repository])
+		}
+		return asked[request], gates[repository]
+	}
+	trap := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("survey followed a redirect")
+	}))
+	defer trap.Close()
+	manifest := func(tag string) string { return fmt.Sprintf(`{"schemaVersion":2,"of":%q}`, tag) }
+	answer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth, now := r.Header.Get("Authorization"), int(pass.Load())
+		if mirror := r.URL.Path == "/token" || strings.Contains(r.URL.Path, "/keroack/"); mirror != (r.TLS != nil) {
+			t.Error("the mirror is asked over TLS alone, this Harbor without")
+		}
+		refusal := ""
+		if now >= 2 {
+			refusal = refusals[now-2].name
+		}
+		turn, gate := count(r.URL.Path)
+		if gate == nil {
+			want := ""
+			if r.URL.Path == "/token" {
+				want = "Basic ZmFrZTprZXk="
+			}
+			if auth != want {
+				t.Error("wrong token credential")
+			}
+			switch {
+			case now == 1 && turn == 1:
+				// The answer of a failed try must not spoil the next one.
+				w.Header().Set("Retry-After", "3600")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"errors":[]}`)
+			case refusal == "token redirected":
+				http.Redirect(w, r, trap.URL, http.StatusFound)
+			case refusal == "token larger than its bound":
+				fmt.Fprintf(w, `{"token":"fake.bearer"}%70000s`, "")
+			default:
+				fmt.Fprint(w, `{"token":"fake.bearer"}`)
+			}
+			return
+		}
+		if auth != "Bearer fake.bearer" || r.Method != "GET" || r.Header.Get("Accept") != "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, "+
+			"application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" {
+			t.Error("expected authenticated GET of the four kinds of manifest")
+		}
+		reads.Add(1)
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+		}
+		body := manifest(path.Base(r.URL.Path))
+		own := func(body string) {
+			w.Header().Set("Docker-Content-Digest", imgDelivDigest([]byte(body)))
+			fmt.Fprint(w, body)
+		}
+		w.Header().Set("Docker-Content-Digest", imgDelivDigest([]byte(body)))
+		if strings.Contains(r.URL.Path, "/keroack/") {
+			switch tag := path.Base(r.URL.Path); {
+			case tag == imgDelivC1 && now == 0 && turn == 1, tag == imgDelivC0 && refusal == "always throttled":
+				w.Header().Set("Retry-After", "3600")
+				w.WriteHeader(http.StatusTooManyRequests)
+			case tag == imgDelivC1 && refusal == "no document beside two":
+				own(" ")
+				return
+			case tag != imgDelivC0:
+			case now == 0 && turn == 1:
+				panic(http.ErrAbortHandler) // one lost connection among hundreds must not end a pass
+			case now == 1:
+				own("{ }")
+				return
+			case refusal == "whole under another's digest":
+				fmt.Fprint(w, "{ }")
+				return
+			case refusal == "no document beside two":
+				own("{}{}")
+				return
+			case refusal == "no object":
+				own("null")
+				return
+			case refusal == "two documents":
+				own("{}{}")
+				return
+			case refusal == "an encoding that completes the digest":
+				digest := imgDelivDigest([]byte(body))
+				w.Header().Set("Docker-Content-Digest", digest[:len(digest)-2])
+				w.Header().Set("Content-Encoding", digest[len(digest)-2:])
+			case refusal == "an empty encoding before another":
+				w.Header()["Content-Encoding"] = []string{"", "gzip"}
+			case refusal == "two digests":
+				w.Header().Add("Docker-Content-Digest", imgDelivDigest([]byte("{ }")))
+			case refusal == "marked as encoded":
+				w.Header().Set("Content-Encoding", "gzip")
+			case refusal == "short of its length":
+				w.Header().Set("Content-Length", "1000")
+			case refusal == "cut short without a length":
+				w.Header().Set("Connection", "close")
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				fmt.Fprint(w, "{")
+				return
+			case refusal == "a fragment under its own digest":
+				own("{")
+				return
+			case strings.HasPrefix(refusal, "encoded"):
+				var bytes bytes.Buffer
+				packed := gzip.NewWriter(&bytes)
+				fmt.Fprint(packed, body)
+				packed.Close()
+				if refusal == "encoded" {
+					fmt.Fprint(w, bytes.String())
+				} else {
+					own(bytes.String())
+				}
+				return
+			case refusal == "without a digest":
+				w.Header().Set("Docker-Content-Digest", auth)
+			case refusal == "larger than its bound":
+				fmt.Fprintf(w, "{%4194304s}", "")
+				return
+			case refusal == "redirected":
+				w.Header().Set("Location", trap.URL)
+				w.WriteHeader(http.StatusFound)
+				fmt.Fprint(w, auth)
+				return
+			case refusal == "forbidden":
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, auth)
+				return
+			}
+		}
+		fmt.Fprint(w, body)
+	})
+	server, mirror := httptest.NewServer(answer), httptest.NewTLSServer(answer)
+	defer server.Close()
+	defer mirror.Close()
+	infratest.WriteText(t, filepath.Join(p.registries, strings.TrimPrefix(mirror.URL, "https://"), "ca.crt"), string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: mirror.Certificate().Raw})))
+	hosts := map[string]string{"core": strings.TrimPrefix(server.URL, "http://"), "keroack/core": strings.TrimPrefix(mirror.URL, "https://")}
+	lines := p.tableLines(imgDelivTableOpts{})
+	lines[0], lines[1] = "harbor "+server.URL+" core", "mirror "+hosts["keroack/core"]+"/keroack private"
+	infratest.WriteText(t, p.table, strings.Join(lines, "\n")+"\n")
+	infratest.WriteText(t, p.authfiles["ghcr.io"], fmt.Sprintf(`{"auths":{"%s":{"auth":"ZmFrZTprZXk="}}}`, hosts["keroack/core"]))
+	digests := map[string]any{}
+	for repo, host := range hosts {
+		for i := range 10 {
+			tag := imgDelivSHA1Hex(fmt.Sprintf("c%d", i))
+			infratest.WriteText(t, filepath.Join(p.registries, host, "tags", strings.ReplaceAll(repo, "/", "%2F")+"%2F"+imgDelivName, tag), "")
+			digests[tag] = imgDelivDigest([]byte(manifest(tag)))
+		}
+	}
+	survey := func() infratest.CmdResult {
+		p.freshPass()
+		return p.survey(nil)
+	}
+	// Per side a list, a token and a batch; one token and batch more for the two lost answers of
+	// the first pass, one token more per side for the refused ones of the second.
+	for i, want := range []struct{ commands, reads, held int }{{8, 22, 0}, {8, 20, 1}} {
+		pass.Store(int32(i))
+		reads.Store(0)
+		before := len(p.calls()) + len(p.curlCalls())
+		if res := survey(); res.ExitCode != 0 {
+			t.Fatalf("pass %d: %s", i, res.Stderr)
+		}
+		if n, m := len(p.calls())+len(p.curlCalls())-before, int(reads.Load()); n != want.commands || m != want.reads {
+			t.Fatalf("pass %d: %d commands and %d reads, want %d and %d", i, n, m, want.commands, want.reads)
+		}
+		if i == 0 {
+			imgDelivAssertJSONEqual(t, p.document("survey")["repositories"], map[string]any{imgDelivName: map[string]any{"harbor": digests, "mirror": digests}})
+		}
+		if held := imgDelivWords(p.document("survey"), "held"); len(held) != want.held || i == 1 && !strings.Contains(held[0], imgDelivDigest([]byte("{ }"))) {
+			t.Fatalf("pass %d held %v", i, held)
+		}
+	}
+	for i, refusal := range refusals {
+		pass.Store(int32(i + 2))
+		if res := survey(); res.ExitCode != 1 || !strings.Contains(res.Stderr, "refused") || !strings.Contains(res.Stderr, refusal.why) || imgDelivPathExists(filepath.Join(p.work, "survey.json")) {
+			t.Errorf("%s: want a refusal for %q: %+v", refusal.name, refusal.why, res)
+		}
+		_ = filepath.WalkDir(p.work, func(name string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.Type().IsRegular() && strings.Contains(infratest.ReadText(t, name), "fake.bearer") {
+				t.Errorf("%s: %s keeps the credential", refusal.name, name)
+			}
+			return err
+		})
+	}
+	if log := infratest.ReadText(t, p.curlLog); strings.Contains(log, "fake.bearer") || strings.Contains(log, "ZmFrZTprZXk=") {
+		t.Fatal("credential in curl arguments")
 	}
 }
 
@@ -1141,6 +1374,44 @@ func TestHeavySurveyReadsARepeatedTagOnce(t *testing.T) {
 	if res := p.survey(nil); res.ExitCode != 0 {
 		t.Fatalf("survey failed: %s", res.Stderr)
 	}
+	reads := 0
+	for _, call := range p.calls() {
+		if slices.Contains(call, "inspect") {
+			reads++
+		}
+	}
+	if reads != 2 || len(p.curlCalls()) != 0 {
+		t.Fatalf("%d reads and %d batches of one tag listed twice, want one read per side", reads, len(p.curlCalls()))
+	}
+}
+
+func TestHeavySurveyNamesTheToolItLacks(t *testing.T) {
+	t.Parallel()
+	p := imgDelivNewPublisher(t)
+	tools := t.TempDir()
+	for _, tool := range []string{"cat", "dirname", "env", "jq", "mktemp", "sha256sum", "stat"} {
+		if err := os.Symlink(infratest.RequireExecutable(t, tool, "a prerequisite of the survey"), filepath.Join(tools, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	infratest.WriteExecutable(t, filepath.Join(tools, "skopeo"), "#!/bin/sh\n")
+	if res := p.survey(map[string]string{"PATH": tools}); res.ExitCode == 0 || !strings.Contains(res.Stderr, "curl is required") {
+		t.Fatalf("survey ended %d with %q", res.ExitCode, res.Stderr)
+	}
+}
+
+func TestHeavySurveyRefusesAListThatIsNone(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{`{}`, `{"Tags":false}`, `null`} {
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
+			p := imgDelivNewPublisher(t)
+			p.skopeoControl(map[string]any{"list_answer": answer})
+			if res := p.survey(nil); res.ExitCode == 0 || !strings.Contains(res.Stderr, "an unreadable tag list") {
+				t.Fatalf("survey ended %d with %q, want a refusal", res.ExitCode, res.Stderr)
+			}
+		})
+	}
 }
 
 func TestHeavySurveyRefusesATagItCannotHash(t *testing.T) {
@@ -1153,7 +1424,7 @@ func TestHeavySurveyRefusesATagItCannotHash(t *testing.T) {
 	p.skopeoControl(map[string]any{"inspect_warning": "sha256:" + strings.Repeat("e", 64)})
 	hash := infratest.RequireExecutable(t, "sha256sum", "the stub hashes everything else with it")
 	infratest.WriteExecutable(t, filepath.Join(filepath.Dir(p.skopeoFixture), "sha256sum"),
-		"#!/bin/sh\ncase \"$2\" in */read-*/manifest) exit 1 ;; esac\nexec "+hash+" \"$@\"\n")
+		"#!/bin/sh\ncase \"$PWD\" in */manifests) exit 1 ;; esac\nexec "+hash+" \"$@\"\n")
 	res := p.survey(nil)
 	if res.ExitCode == 0 || !strings.Contains(res.Stderr, "refused") {
 		t.Fatalf("survey ended %d with %q, want a refusal", res.ExitCode, res.Stderr)
