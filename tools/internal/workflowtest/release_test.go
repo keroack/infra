@@ -16,7 +16,7 @@ import (
 )
 
 // releaseGH answers `gh api` from the files below $API and writes each release it is asked for, one
-// argument a line, to $API/released.
+// argument a line, to $API/released. No file name holds a question mark, which Windows refuses.
 const releaseGH = `#!/bin/bash
 set -euo pipefail
 if [[ $1 == release ]]; then
@@ -32,7 +32,7 @@ for ((i = 2; i <= $#; i++)); do
     -H) i=$((i + 1)); raw=1 ;;
     --paginate) ;;
     */tags/) file="$API/${!i}all" ;;
-    *) file="$API/${!i}" ;;
+    *) file="$API/${!i/\?/_}" ;;
   esac
 done
 if [[ -n "$raw" ]]; then exec cat "$file"; fi
@@ -208,7 +208,7 @@ func TestAGreenCommitOfMainReleasesItsNewVersions(t *testing.T) {
 			}
 			_, truncated := tt.files["truncated"]
 			write("git/blobs/marker", "schema = 1\n")
-			write("git/trees/"+releaseCommit+"?recursive=1",
+			write("git/trees/"+releaseCommit+"_recursive=1",
 				fmt.Sprintf(`{"tree":[%s],"truncated":%v}`, strings.Join(tree, ","), truncated))
 			write("git/matching-refs/tags/all", tt.tags)
 			write("compare/"+tt.previous+"..."+releaseCommit, `{"html_url":"https://github.com/compare","commits":[
