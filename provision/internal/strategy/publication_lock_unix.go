@@ -55,7 +55,7 @@ func waitLock(directory, purpose, target string) (func() error, error) {
 	deadline := time.Now().Add(installationWait)
 	for {
 		release, err := takeLock(directory, purpose)
-		if !errors.Is(err, errLockHeld) {
+		if !errors.Is(err, errLockHeld) && !errors.Is(err, errLockChanged) {
 			return release, err
 		}
 		if !time.Now().Before(deadline) {
@@ -73,62 +73,52 @@ func acquireUserLock(layout Layout, purpose string) (func() error, error) {
 	return release, err
 }
 
-var errLockHeld = errors.New("the lock is held")
+var (
+	errLockHeld         = errors.New("the lock is held")
+	errLockChanged      = errors.New("lock changed during acquisition")
+	lockFilePreparation sync.Mutex
+	heldLockFiles       = make(map[string][]*os.File)
+)
 
-// takeLock takes purpose's lock in directory without waiting: errLockHeld while this process or
-// another holds it.
+// takeLock takes purpose's lock in directory without waiting.
 func takeLock(directory, purpose string) (func() error, error) {
 	root, err := physicalDirectory(directory, true)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
+	lockFilePreparation.Lock()
+	defer lockFilePreparation.Unlock()
 	name := purpose + ".lock"
-	info, err := prepareLockFile(root, name)
+	file, info, err := prepareLockFile(root, name)
 	if err != nil {
 		return nil, err
 	}
-	value, _ := publicationProcessLocks.LoadOrStore(physicalLockIdentity(info), &sync.Mutex{})
-	processLock := value.(*sync.Mutex)
-	if !processLock.TryLock() {
+	if file == nil {
 		return nil, errLockHeld
 	}
-	owned := false
-	defer func() {
-		if !owned {
-			processLock.Unlock()
-		}
-	}()
-	file, err := root.OpenFile(name, os.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	actual, err := file.Stat()
-	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(info, actual) {
-		file.Close()
-		return nil, fmt.Errorf("lock %s is not a physical file", name)
-	}
 	if err := posixlock.Exclusive(file); err != nil {
-		_ = file.Close()
+		file.Close()
 		if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EACCES) {
 			return nil, errLockHeld
 		}
 		return nil, err
 	}
-	current, err := root.Lstat(name)
-	if err != nil || !current.Mode().IsRegular() || !os.SameFile(info, current) {
+	if err := checkLockPath(root, name, info); err != nil {
 		file.Close()
-		return nil, fmt.Errorf("lock %s changed during acquisition", name)
+		return nil, err
 	}
-	owned = true
+	key := physicalLockIdentity(info)
+	heldLockFiles[key] = []*os.File{file}
 	return func() error {
-		defer processLock.Unlock()
-		unlockErr := posixlock.Unlock(file)
-		closeErr := file.Close()
-		if unlockErr != nil {
-			return unlockErr
+		lockFilePreparation.Lock()
+		defer lockFilePreparation.Unlock()
+		err := posixlock.Unlock(file)
+		for _, f := range heldLockFiles[key] {
+			err = errors.Join(err, f.Close())
 		}
-		return closeErr
+		delete(heldLockFiles, key)
+		return err
 	}, nil
 }
 
@@ -142,7 +132,12 @@ func rootLockIdentity(path string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
-	info, err := prepareLockFile(root, "."+filepath.Base(path)+".keroack-root.lock")
+	lockFilePreparation.Lock()
+	defer lockFilePreparation.Unlock()
+	file, info, err := prepareLockFile(root, "."+filepath.Base(path)+".keroack-root.lock")
+	if file != nil {
+		err = file.Close()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -154,26 +149,67 @@ func physicalLockIdentity(info os.FileInfo) string {
 	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
 }
 
-var lockFilePreparation sync.Mutex
-
-// Never open an existing lock here: closing any descriptor for its inode releases this
-// process's fcntl lock. Serialize creation with other preparations before they can take it.
-func prepareLockFile(root *os.Root, name string) (os.FileInfo, error) {
-	lockFilePreparation.Lock()
-	defer lockFilePreparation.Unlock()
-	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0o600)
-	if err == nil {
-		err = file.Close()
-	}
-	if err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, err
-	}
-	info, err := root.Lstat(name)
+// Root.OpenFile resolves in-root symlinks even with O_NOFOLLOW. Open the single
+// lock name directly relative to the pinned directory.
+var openLockFile = func(root *os.Root, name string) (*os.File, error) {
+	dir, err := root.Open(".")
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("lock %s is not a physical file", name)
+	defer dir.Close()
+	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0o600)
+	if err != nil {
+		return nil, &os.PathError{Op: "openat", Path: name, Err: err}
 	}
-	return info, nil
+	return os.NewFile(uintptr(fd), name), nil
+}
+
+// With lockFilePreparation held, return a nil file for an inode we already hold.
+// Closing any descriptor for it would drop this process's fcntl lock.
+func prepareLockFile(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+	if filepath.Base(name) != name {
+		return nil, nil, fmt.Errorf("invalid lock name %q", name)
+	}
+	info, err := root.Lstat(name)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return nil, nil, fmt.Errorf("lock %s is not a physical file", name)
+		}
+		if heldLockFiles[physicalLockIdentity(info)] != nil {
+			return nil, info, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
+	}
+	// A writable open can copy an overlayfs lower file up to a new inode.
+	file, err := openLockFile(root, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	actual, err := file.Stat()
+	if err != nil || !actual.Mode().IsRegular() {
+		file.Close()
+		return nil, nil, fmt.Errorf("lock %s is not a physical file", name)
+	}
+	if key := physicalLockIdentity(actual); heldLockFiles[key] != nil {
+		// A raced alias must stay open until its owner releases the lock.
+		heldLockFiles[key] = append(heldLockFiles[key], file)
+		return nil, actual, checkLockPath(root, name, actual)
+	}
+	if err := checkLockPath(root, name, actual); err != nil {
+		file.Close()
+		return nil, nil, err
+	}
+	return file, actual, nil
+}
+
+func checkLockPath(root *os.Root, name string, info os.FileInfo) error {
+	current, err := root.Lstat(name)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err != nil || !os.SameFile(info, current) {
+		return fmt.Errorf("%s: %w", name, errLockChanged)
+	}
+	return nil
 }
