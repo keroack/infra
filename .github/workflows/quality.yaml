@@ -1,9 +1,8 @@
 name: Quality
 
-# Infra owns this stub (its docs/consumer-contract.md): path-scoped BuildKit Bake checks declared
-# in .keroack/ci.json run on ARC for private repos and public main, and on ubuntu-24.04 for public
-# non-main branches and pull requests. A commit its pull request already passed runs none on main.
-# act uses the bound checkout on its local runner.
+# Infra owns this stub (docs/consumer-contract.md). Private repositories may opt in to GitHub-hosted
+# Bake checks on main pushes and dispatches. A commit its pull request already passed may skip Bake
+# on main. act uses the bound checkout on its local runner.
 on:
   push:
     branches: [main]
@@ -29,6 +28,7 @@ jobs:
     if: >-
       vars.ACT != 'true' && (github.event.repository.private || github.ref == 'refs/heads/main')
       && vars.KEROACK_ARC_ENABLED == 'true'
+      && (!github.event.repository.private || vars.KEROACK_HOSTED_QUALITY_ENABLED != 'true')
     permissions:
       actions: read
       contents: read
@@ -59,7 +59,10 @@ jobs:
   checks-hosted:
     name: Bake checks (hosted)
     if: >-
-      vars.ACT != 'true' && (!github.event.repository.private && github.ref != 'refs/heads/main')
+      vars.ACT != 'true' && ((!github.event.repository.private && github.ref != 'refs/heads/main')
+      || (github.event.repository.private && vars.KEROACK_HOSTED_QUALITY_ENABLED == 'true'
+      && vars.KEROACK_ARC_ENABLED == 'false'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')))
       || vars.ACT == 'true' && github.repository_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}

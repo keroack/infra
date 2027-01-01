@@ -115,6 +115,13 @@ func TestOwnBakeRefreshRendersLocalBakeActionWithoutPinToken(t *testing.T) {
 	if quality == "" {
 		t.Fatalf("own managedCatalog with .keroack/ci.json did not render %s", qualityWorkflow)
 	}
+	committed, err := os.ReadFile(filepath.Join(infraRoot, qualityWorkflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quality != string(committed) {
+		t.Errorf("rendered %s differs from Infra's checked-in workflow", qualityWorkflow)
+	}
 	if strings.Contains(quality, "uses: ./.github/actions/bake") {
 		t.Errorf("own Bake quality.yaml must not use local action syntax rejected by ARC:\n%s", quality)
 	}

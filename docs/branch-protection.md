@@ -23,10 +23,12 @@ history.
 
 Infra's `Quality` workflow (`.github/workflows/quality.yaml`) runs path-scoped
 BuildKit Bake checks declared in `.keroack/ci.json` through `checks-arc` (on ARC
-for private repositories and public `main`) or `checks-hosted` (on
-`ubuntu-24.04` for public non-`main` branches and pull requests). The aggregate
-`quality` job reports `Project checks` using `always()` and passes only when the
-selected check job succeeds and the unselected one skips.
+for private repositories and public `main` enrolled in ARC) or `checks-hosted`
+(on `ubuntu-24.04` for public non-`main` refs and opted-in private pushes and
+dispatches). The aggregate `quality` job reports `Project checks` using
+`always()` and passes only when the selected check job succeeds and the
+unselected one skips. A private repository that requires passing pull-request
+checks needs ARC under the current [Quality routing rules](consumer-contract.md#lanes).
 
 ## Consumer checks
 

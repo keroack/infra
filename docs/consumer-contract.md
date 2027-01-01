@@ -157,7 +157,7 @@ package, Infra owning `version.py`, where `pyproject.toml`'s `[tool.hatch.versio
 `Dockerfile` from the root, linking the service skills. A `python-tests` component is a package
 by the same marker at its path, with the `version.py` stub beside it (above), and its lane then
 checks its format, lints it and type-checks it with Ruff and mypy from its locked environment,
-which a test suite that is no package need not hold. A refresh removes the rule and skill links of a link set the project no longer selects, as where it stops being a service, and `--check` names each as an obsolete managed link. Such a link is the engine's where the index records it so, one stage-zero symlink to exactly the pinned Infra's rule or skill, committed or only staged, whoever made it. A refresh unlinks a link it retires before removing its index entry, so a stop or failure leaves either the entry, which the next refresh retires once any external obstruction is cleared (a stale `index.lock` included), or neither the entry nor the link. A refresh uses Git in the project's own repository alone, of which the project's root must be the top level. No inherited variable that selects a repository, as `git rev-parse --local-env-vars` lists them, moves its reads or writes elsewhere, and it stages into the index a hook of that repository is given where Git keeps it, in the repository's Git directory; an index kept elsewhere is not staged into. The rest of the environment, Git's trace destinations among it, is the user's own. A refresh assumes it is the only writer of its managed links' paths while it runs, as Git assumes of its own worktree. With another writer, a file put at such a path during the refresh may be removed, and a link recreated there may be left untracked. It leaves what the project holds under `.agents`, `.claude` and `.qwen` by another name, by that name in another form, or outside the index. Every consumer carries the unified BuildKit Bake `quality.yaml` stub (`checks-arc` on ARC for private repos and public `main`, `checks-hosted` on `ubuntu-24.04` for public non-`main` branches and PRs, gated by `Project checks`), invoking `keroack/infra/.github/actions/bake@<pin>`. A project that tracks
+which a test suite that is no package need not hold. A refresh removes the rule and skill links of a link set the project no longer selects, as where it stops being a service, and `--check` names each as an obsolete managed link. Such a link is the engine's where the index records it so, one stage-zero symlink to exactly the pinned Infra's rule or skill, committed or only staged, whoever made it. A refresh unlinks a link it retires before removing its index entry, so a stop or failure leaves either the entry, which the next refresh retires once any external obstruction is cleared (a stale `index.lock` included), or neither the entry nor the link. A refresh uses Git in the project's own repository alone, of which the project's root must be the top level. No inherited variable that selects a repository, as `git rev-parse --local-env-vars` lists them, moves its reads or writes elsewhere, and it stages into the index a hook of that repository is given where Git keeps it, in the repository's Git directory; an index kept elsewhere is not staged into. The rest of the environment, Git's trace destinations among it, is the user's own. A refresh assumes it is the only writer of its managed links' paths while it runs, as Git assumes of its own worktree. With another writer, a file put at such a path during the refresh may be removed, and a link recreated there may be left untracked. It leaves what the project holds under `.agents`, `.claude` and `.qwen` by another name, by that name in another form, or outside the index. Every consumer carries the unified BuildKit Bake [`quality.yaml` stub](#lanes), invoking `keroack/infra/.github/actions/bake@<pin>`. A project that tracks
 `.keroack/ci.json` or `.keroack/images.json` develops with act and Docker for
 [local CI](local-act-validation.md#the-quality-stub). Infra also owns `build-image.yaml` for
 projects that track `.keroack/images.json`. A Flutter part builds for the platforms whose root directory holds a tracked file;
@@ -288,7 +288,20 @@ What each part is, and how it behaves, is decided by its files, the marker and t
 
 ## Lanes
 
-Every consumer's `.github/workflows/quality.yaml` is the unified BuildKit Bake stub (`keroack/infra/.github/actions/bake@<pin>`), identical across public and private repositories except for its Infra gitlink pin and the literal hardware-labeled ARC runner rendered from `.keroack/ci.json`'s optional `"runner"` field (`^ubuntu-24\.04-[1-9][0-9]*c-[1-9][0-9]*g$`, default `ubuntu-24.04-2c-3g`); `checks-arc` enrolls via repository variable `KEROACK_ARC_ENABLED == 'true'`, and `bake.sh` checks that `ACTION_REF` matches the checkout's `third_party/keroack/infra` gitlink before running path-scoped check targets declared in `.keroack/ci.json`.
+Every consumer's `.github/workflows/quality.yaml` renders the same Bake action
+at its Infra gitlink and the ARC runner label from `.keroack/ci.json`'s optional
+`"runner"` field (`^ubuntu-24\.04-[1-9][0-9]*c-[1-9][0-9]*g$`, default
+`ubuntu-24.04-2c-3g`). Bake verifies the action revision against the gitlink.
+Public non-`main` refs use GitHub-hosted `ubuntu-24.04`. Private repositories
+and public `main` use ARC when `KEROACK_ARC_ENABLED=true`.
+
+For private Quality checks on GitHub-hosted `ubuntu-24.04`, set both repository Actions variables
+`KEROACK_HOSTED_QUALITY_ENABLED=true` and `KEROACK_ARC_ENABLED=false`. This enables Bake on
+`main` pushes and manual dispatches. Private pull requests, including forks, have no eligible
+Bake job in this mode, so `Project checks` fails on those events. Setting both variables to
+`true` in a private repository also leaves both jobs skipped and fails `Project checks`.
+Hosted Bake uses the runner's Docker Buildx and needs only the built-in read-only GitHub token.
+Image builds require ARC enrollment separately.
 
 By default, Bake initializes the public Infra submodule when it selects checks. If no check
 uses its files, set `"infra_checkout": false` at the top level of `.keroack/ci.json` to skip
@@ -302,8 +315,9 @@ run passed, whose one pull request, from this repository into
 commit, and which touches no lockfile, dependency manifest, build definition or CI file: that run refreshes the caches pull
 requests read. Any other answer, or none, runs the checks of every target that changed since the last passed
 commit of `main`, or of all targets if there is none. The question is part of the job, so
-`Project checks` reports every time and no other runner is needed; `checks-arc` holds read access to
-pull requests and runs for it, and the token never reaches a build.
+`Project checks` reports every time. `checks-arc` can read pull requests and workflow runs.
+Hosted checks fall back to all targets on a push if they cannot read run history. The token
+never reaches a build.
 
 On a push to `main`, `Project checks` then releases each declared version newer than its newest tag
 (README, Versioning) with the pinned Infra's `tools/cmd/release/release.sh`, which the step fetches by
